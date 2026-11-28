@@ -75,7 +75,7 @@ end
 
 -- ===================== MODULE: StateManager =====================
 local State = {
-	Flags = {},
+	Flags = { PTeam = true },
 	Snap = {},
 	_l = {},
 	Cfg = {
@@ -85,7 +85,7 @@ local State = {
 		FlySpeed = 50, WalkSpeed = 32,
 		HitboxSize = 12, BurrowDepth = 12, HeadBury = 4,
 		BarrierSize = 14, LegLength = 20, NeckLength = 15,
-		CagePad = 3, FallSpeed = 80, WeakBury = 0.5, WeakReach = 15,
+		CagePad = 3, FallSpeed = 80, WeakBury = 0.5, WeakReach = 15, AimFov = 150, AimRange = 300,
 		AttackInterval = 0.15, AimSmooth = 0.35,
 	},
 	Range = {
@@ -95,13 +95,14 @@ local State = {
 		FlySpeed = { 5, 300 }, WalkSpeed = { 1, 300 },
 		HitboxSize = { 2, 60 }, BurrowDepth = { 2, 100 }, HeadBury = { 0.5, 20 },
 		BarrierSize = { 6, 60 }, LegLength = { 2, 100 }, NeckLength = { 2, 100 },
-		CagePad = { 1, 30 }, FallSpeed = { 10, 300 }, WeakBury = { 0.2, 0.9 }, WeakReach = { 5, 60 },
+		CagePad = { 1, 30 }, FallSpeed = { 10, 300 }, WeakBury = { 0.2, 0.9 }, WeakReach = { 5, 60 }, AimFov = { 20, 800 }, AimRange = { 20, 2000 }, AimSmooth = { 0.02, 1 },
 	},
 }
 -- Các tính năng trong cùng nhóm không chạy cùng lúc (tránh tranh chấp CFrame/Velocity)
 local GROUPS = {
 	{ "TeleDron", "TeleKill", "FlyAir", "FlyDron", "FlyDown" },
 	{ "AllModIm", "ModelDonTho", "ModelHeadDown", "ModBack", "ModelBayMau", "ModYeu" },
+	{ "Aimbot", "PAimbot", "PAimlock" },
 }
 
 function State:Get(f) return self.Flags[f] == true end
@@ -1264,6 +1265,140 @@ function Esp:Cleanup()
 	end
 end
 
+-- ===================== MODULE: AimPlayer =====================
+-- Aim vào người chơi khác (dùng để test combat PvP trong game của bạn).
+-- Aimbot = ngắm mượt | Aimlock = khoá cứng 1 mục tiêu | Silence = không xoay camera, trả toạ độ qua _G.DbgSilentAim()
+local AimP = { cur = nil, lock = nil, sil = nil }
+
+local function sameTeam(pl)
+	local t = pl.Team
+	return t ~= nil and t == LP.Team
+end
+
+-- Trả về part để ngắm nếu người chơi hợp lệ: còn sống, trong tầm AimRange, khác đội (khi bật PTeam)
+local function aimPart(pl, hrp)
+	if pl == LP then return nil end
+	if State:Get("PTeam") and sameTeam(pl) then return nil end
+	local ch = pl.Character
+	local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then return nil end
+	local part = ch:FindFirstChild("Head") or ch:FindFirstChild("HumanoidRootPart")
+	if not part or not part:IsA("BasePart") then return nil end
+	if (part.Position - hrp.Position).Magnitude > State.Cfg.AimRange then return nil end
+	return part
+end
+
+-- Điểm ưu tiên = khoảng cách tới tâm màn hình; nil nếu ngoài vòng FOV (khi bật Aim FOV)
+local function screenScore(c, part, d)
+	local sp = c:WorldToViewportPoint(part.Position)
+	local fov = State:Get("PFov")
+	if sp.Z <= 0 then
+		if fov then return nil end
+		return 1e5 + d -- sau lưng: xếp sau mọi mục tiêu trên màn hình
+	end
+	local vs = c.ViewportSize
+	local sd = (Vector2.new(sp.X, sp.Y) - Vector2.new(vs.X / 2, vs.Y / 2)).Magnitude
+	if fov and sd > State.Cfg.AimFov then return nil end
+	return sd
+end
+
+function AimP:Best(c, hrp)
+	local best, bestScore, bestPart
+	for _, pl in ipairs(Players:GetPlayers()) do
+		local part = aimPart(pl, hrp)
+		if part then
+			local sc = screenScore(c, part, (part.Position - hrp.Position).Magnitude)
+			if sc and (not bestScore or sc < bestScore) then
+				best, bestScore, bestPart = pl, sc, part
+			end
+		end
+	end
+	return best, bestPart
+end
+
+-- Giữ mục tiêu cũ nếu còn hợp lệ (chống rung/nhảy mục tiêu); mất hợp lệ thì chọn lại
+function AimP:Target(c, hrp, slot, checkFov)
+	local pl = self[slot]
+	if pl then
+		local part = aimPart(pl, hrp)
+		if part and (not checkFov or screenScore(c, part, (part.Position - hrp.Position).Magnitude)) then
+			return pl, part
+		end
+	end
+	local best, part = self:Best(c, hrp)
+	self[slot] = best
+	return best, part
+end
+
+local function aimAt(c, pos, alpha)
+	local origin = c.CFrame.Position
+	if (pos - origin).Magnitude < 0.5 then return end
+	local goal = CFrame.lookAt(origin, pos)
+	c.CFrame = alpha >= 1 and goal or c.CFrame:Lerp(goal, alpha)
+end
+
+function AimP:Init()
+	-- Aimbot: nội suy camera, mượt
+	feature("PAimbot", function(m)
+		RunService:BindToRenderStep("DbgPAimbot", Enum.RenderPriority.Camera.Value + 1, function()
+			local c = cam()
+			local _, hrp = me()
+			if not c or not hrp then return end
+			local _, part = AimP:Target(c, hrp, "cur", true)
+			if part then aimAt(c, part.Position, State.Cfg.AimSmooth) end
+		end)
+		m:Add(function()
+			RunService:UnbindFromRenderStep("DbgPAimbot")
+			AimP.cur = nil
+		end)
+	end)
+
+	-- Aimlock: khoá cứng, giữ 1 mục tiêu tới khi chết/ra tầm/rời game rồi mới chọn lại (không xét FOV sau khi khoá)
+	feature("PAimlock", function(m)
+		RunService:BindToRenderStep("DbgPAimlock", Enum.RenderPriority.Camera.Value + 1, function()
+			local c = cam()
+			local _, hrp = me()
+			if not c or not hrp then return end
+			local _, part = AimP:Target(c, hrp, "lock", false)
+			if part then aimAt(c, part.Position, 1) end
+		end)
+		m:Add(function()
+			RunService:UnbindFromRenderStep("DbgPAimlock")
+			AimP.lock = nil
+		end)
+	end)
+
+	-- Aim Silence: KHÔNG xoay camera. Script bắn của game gọi _G.DbgSilentAim() lấy toạ độ mục tiêu.
+	-- Ví dụ trong script vũ khí: local aim = _G.DbgSilentAim and _G.DbgSilentAim()
+	--                            if aim then direction = (aim - origin).Unit end
+	feature("PSilent", function(m)
+		_G.DbgSilentAim = function()
+			local c = cam()
+			local _, hrp = me()
+			if not c or not hrp then return nil end
+			local pl, part = AimP:Target(c, hrp, "sil", true)
+			if part then return part.Position, pl end
+			return nil
+		end
+		m:Add(function()
+			_G.DbgSilentAim = nil
+			AimP.sil = nil
+		end)
+	end)
+
+	-- Aim FOV: vẽ vòng tròn giữa màn hình và chỉ ghim người chơi nằm trong vòng
+	feature("PFov", function(m)
+		local g = m:Add(new("ScreenGui", { Name = "DbgAimFov", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 60 }, PlayerGui))
+		local circle = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, BorderSizePixel = 0 }, g)
+		new("UICorner", { CornerRadius = UDim.new(1, 0) }, circle)
+		new("UIStroke", { Color = Color3.new(1, 1, 1), Thickness = 1.5, Transparency = 0.2 }, circle)
+		m:Add(RunService.RenderStepped:Connect(function()
+			local r = State.Cfg.AimFov
+			circle.Size = UDim2.fromOffset(r * 2, r * 2)
+		end))
+	end)
+end
+
 -- ===================== MODULE: MovementAndWorld =====================
 local Move = { keyUp = false, keyDown = false, btnUp = false, btnDown = false }
 function Move:Vert()
@@ -1531,7 +1666,7 @@ local C = {
 
 local function fmt(v) return string.format("%g", math.floor(v * 10 + 0.5) / 10) end
 
--- 5 tab: Main (Tele + Aim) | Model | Esp Model (chỉ Esp mob/NPC) | Player (Esp người chơi) | Khác
+-- 6 tab: Main | Model | Aim Player | Esp Model (chỉ Esp mob/NPC) | Player (Esp người chơi) | Khác
 local PAGES = {
 	{ "Main", {
 		{ "t", "Tele Dron", "TeleDron" },
@@ -1562,6 +1697,16 @@ local PAGES = {
 		{ "t", "Long Head", "LongHead" },
 		{ "n", "Long Head - Độ dài cổ", "NeckLength" },
 		{ "n", "Phạm vi mod (Im/Độn Thổ/Head...)", "ModRange" },
+	} },
+	{ "Aim Player", {
+		{ "t", "Aimbot (ngắm mượt)", "PAimbot" },
+		{ "t", "Aimlock (khoá cứng)", "PAimlock" },
+		{ "t", "Aim Silence", "PSilent" },
+		{ "t", "Aim FOV", "PFov" },
+		{ "n", "Aim FOV - Bán kính (px)", "AimFov" },
+		{ "t", "Chỉ ghim player khác đội", "PTeam" },
+		{ "n", "Aim - Tầm xa (studs)", "AimRange" },
+		{ "n", "Aim - Độ mượt (0-1)", "AimSmooth" },
 	} },
 	{ "Esp Model", {
 		{ "t", "Esp Line", "EspLine" },
@@ -1598,7 +1743,7 @@ local PAGES = {
 
 function UI:Build(root, onClose)
 	local gui = root:Add(new("ScreenGui", { Name = "DbgPanel", ResetOnSpawn = false, DisplayOrder = 100, IgnoreGuiInset = true }, PlayerGui))
-	local main = new("Frame", { Size = UDim2.fromOffset(340, 400), Position = UDim2.fromOffset(16, 60), BackgroundColor3 = C.bg, BorderSizePixel = 0, Active = true }, gui)
+	local main = new("Frame", { Size = UDim2.fromOffset(400, 400), Position = UDim2.fromOffset(16, 60), BackgroundColor3 = C.bg, BorderSizePixel = 0, Active = true }, gui)
 	new("UICorner", { CornerRadius = UDim.new(0, 8) }, main)
 
 	local bar = new("Frame", { Size = UDim2.new(1, 0, 0, 32), BackgroundColor3 = C.bar, BorderSizePixel = 0 }, main)
@@ -1638,7 +1783,7 @@ function UI:Build(root, onClose)
 	root:Add(btnCollapse.MouseButton1Click:Connect(function()
 		collapsed = not collapsed
 		body.Visible = not collapsed
-		main.Size = collapsed and UDim2.fromOffset(340, 32) or UDim2.fromOffset(340, 400)
+		main.Size = collapsed and UDim2.fromOffset(400, 32) or UDim2.fromOffset(400, 400)
 		btnCollapse.Text = collapsed and "+" or "–"
 	end))
 	root:Add(btnClose.MouseButton1Click:Connect(onClose))
@@ -1654,7 +1799,7 @@ function UI:Build(root, onClose)
 
 	for _, def in ipairs(PAGES) do
 		local name, rows = def[1], def[2]
-		local tb = new("TextButton", { Text = name, Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.text, BackgroundColor3 = C.tab, Size = UDim2.new(1 / 5, -3, 1, 0), TextScaled = false }, tabBar)
+		local tb = new("TextButton", { Text = name, Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.text, BackgroundColor3 = C.tab, Size = UDim2.new(1 / 6, -3, 1, 0), TextScaled = false }, tabBar)
 		new("UICorner", { CornerRadius = UDim.new(0, 6) }, tb)
 		tabs[name] = tb
 
@@ -1731,6 +1876,7 @@ Scanner:Init(root)
 Esp:Init(root)
 Combat:Init()
 Combat:InitExtra()
+AimP:Init()
 World:Init(root)
 UI:Build(root, shutdown)
 
