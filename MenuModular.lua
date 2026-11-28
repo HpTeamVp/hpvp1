@@ -1866,6 +1866,9 @@ local FLOAT_BTNS = {
 	{ "All Mod Im", "AllModIm" },
 	{ "Fly Air", "FlyAir" },
 	{ "Fly Down", "FlyDown" },
+	{ "No Clip", "NoClip" },
+	{ "Mod Yếu", "ModYeu" },
+	{ "Bay Màu", "ModelBayMau" },
 }
 
 function UI:Floating(root)
@@ -1878,7 +1881,7 @@ function UI:Floating(root)
 		local b = new("TextButton", {
 			Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.text, AutoButtonColor = false,
 			BackgroundTransparency = 0.12, Size = UDim2.fromOffset(W, H), Active = true,
-			Position = UDim2.fromOffset(vs.X - W - 16, 70 + (i - 1) * (H + 8)),
+			Position = UDim2.fromOffset(vs.X - W - 16 - math.floor((i - 1) / 3) * (W + 8), 70 + ((i - 1) % 3) * (H + 8)),
 		}, gui)
 		new("UICorner", { CornerRadius = UDim.new(0, 10) }, b)
 		new("UIStroke", { Color = Color3.new(1, 1, 1), Thickness = 1, Transparency = 0.6 }, b)
