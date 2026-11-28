@@ -735,16 +735,25 @@ function Combat:InitExtra()
 				acc = 0
 				for _, e in ipairs(Scanner.List) do
 					if e.dist <= State.Cfg.ModRange and not recs[e.model] then
-						local rec = { hum = e.hum, root = e.root, ps = e.hum.PlatformStand, pivot = e.model:GetPivot(), cc = {} }
+						local rec = { hum = e.hum, root = e.root, ps = e.hum.PlatformStand, pivot = e.model:GetPivot(), cc = {}, vy = 15 }
 						for _, part in ipairs(e.model:GetDescendants()) do
 							if part:IsA("BasePart") then
 								rec.cc[part] = { cc = part.CanCollide, an = part.Anchored }
 								part.CanCollide = false -- xuyên lòng đất
-								part.Anchored = false
+								part.Anchored = true -- neo cục bộ, model được dời trực tiếp bên dưới
 							end
 						end
 						e.hum.PlatformStand = true -- Humanoid không tự đứng/hover trên sàn nữa
 						recs[e.model] = rec
+					end
+				end
+				for model, rec in pairs(recs) do
+					for _, part in ipairs(model:GetDescendants()) do
+						if part:IsA("BasePart") and not rec.cc[part] then
+							rec.cc[part] = { cc = part.CanCollide, an = part.Anchored }
+							part.CanCollide = false
+							part.Anchored = true
+						end
 					end
 				end
 			end
@@ -758,10 +767,9 @@ function Combat:InitExtra()
 					local r = rec.root
 					h.PlatformStand = true
 					if r.Parent then
-						local v = r.AssemblyLinearVelocity
-						if v.Y > -State.Cfg.FallSpeed then
-							r.AssemblyLinearVelocity = Vector3.new(0, -State.Cfg.FallSpeed, 0)
-						end
+						-- Dời CẢ model mỗi frame: không phụ thuộc vật lý/quyền mạng nên không bị rơi nửa người
+						rec.vy = math.min(rec.vy + Workspace.Gravity * dt, State.Cfg.FallSpeed)
+						model:PivotTo(model:GetPivot() - Vector3.new(0, rec.vy * dt, 0))
 						local killY = math.max(Workspace.FallenPartsDestroyHeight + 50, rec.pivot.Position.Y - 600)
 						if not rec.killed and r.Position.Y < killY then
 							rec.killed = true
