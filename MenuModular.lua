@@ -1861,6 +1861,66 @@ function UI:Build(root, onClose)
 	end)
 end
 
+-- Nút nổi bật/tắt nhanh: kéo thả tự do, chạm (không kéo) để ON/OFF. Hiện cả khi menu đang thu gọn.
+local FLOAT_BTNS = {
+	{ "All Mod Im", "AllModIm" },
+	{ "Fly Air", "FlyAir" },
+	{ "Fly Down", "FlyDown" },
+}
+
+function UI:Floating(root)
+	local gui = root:Add(new("ScreenGui", { Name = "DbgFloat", ResetOnSpawn = false, DisplayOrder = 110, IgnoreGuiInset = true }, PlayerGui))
+	local vs = (cam() and cam().ViewportSize) or Vector2.new(800, 600)
+	local W, H = 76, 46
+
+	for i, d in ipairs(FLOAT_BTNS) do
+		local label, flag = d[1], d[2]
+		local b = new("TextButton", {
+			Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.text, AutoButtonColor = false,
+			BackgroundTransparency = 0.12, Size = UDim2.fromOffset(W, H), Active = true,
+			Position = UDim2.fromOffset(vs.X - W - 16, 70 + (i - 1) * (H + 8)),
+		}, gui)
+		new("UICorner", { CornerRadius = UDim.new(0, 10) }, b)
+		new("UIStroke", { Color = Color3.new(1, 1, 1), Thickness = 1, Transparency = 0.6 }, b)
+
+		local function refresh()
+			local on = State:Get(flag)
+			b.Text = label .. "\n" .. (on and "ON" or "OFF")
+			b.BackgroundColor3 = on and C.on or C.off
+		end
+		refresh()
+		State:Bind("*", function(f)
+			if f == flag then refresh() end
+		end)
+
+		-- Kéo thả tự do (giới hạn trong màn hình); nếu không kéo thì coi là chạm -> đổi ON/OFF
+		local dragging, moved, dragStart, startPos = false, false, nil, nil
+		root:Add(b.InputBegan:Connect(function(inp)
+			if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+				dragging, moved, dragStart, startPos = true, false, inp.Position, b.Position
+				inp.Changed:Connect(function()
+					if inp.UserInputState == Enum.UserInputState.End then
+						dragging = false
+						if not moved then State:Set(flag, not State:Get(flag)) end
+					end
+				end)
+			end
+		end))
+		root:Add(UIS.InputChanged:Connect(function(inp)
+			if dragging and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+				local delta = inp.Position - dragStart
+				if delta.Magnitude > 6 then moved = true end
+				if moved then
+					local size = gui.AbsoluteSize
+					local x = clamp(startPos.X.Offset + delta.X, 0, math.max(0, size.X - W))
+					local y = clamp(startPos.Y.Offset + delta.Y, 0, math.max(0, size.Y - H))
+					b.Position = UDim2.fromOffset(x, y)
+				end
+			end
+		end))
+	end
+end
+
 -- ===================== KHỞI TẠO =====================
 local root = Maid.new()
 
@@ -1879,5 +1939,6 @@ Combat:InitExtra()
 AimP:Init()
 World:Init(root)
 UI:Build(root, shutdown)
+UI:Floating(root)
 
 print("[DebugPanel] Sẵn sàng. Phím E/Q hoặc nút ▲▼ để lên/xuống khi bay.")
