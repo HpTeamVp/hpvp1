@@ -85,7 +85,7 @@ local State = {
 		FlySpeed = 50, WalkSpeed = 32,
 		HitboxSize = 12, BurrowDepth = 12, HeadBury = 4,
 		BarrierSize = 14, LegLength = 20, NeckLength = 15,
-		CagePad = 3, FallSpeed = 80,
+		CagePad = 3, FallSpeed = 80, WeakBury = 0.5, WeakReach = 15,
 		AttackInterval = 0.15, AimSmooth = 0.35,
 	},
 	Range = {
@@ -95,13 +95,13 @@ local State = {
 		FlySpeed = { 5, 300 }, WalkSpeed = { 1, 300 },
 		HitboxSize = { 2, 60 }, BurrowDepth = { 2, 100 }, HeadBury = { 0.5, 20 },
 		BarrierSize = { 6, 60 }, LegLength = { 2, 100 }, NeckLength = { 2, 100 },
-		CagePad = { 1, 30 }, FallSpeed = { 10, 300 },
+		CagePad = { 1, 30 }, FallSpeed = { 10, 300 }, WeakBury = { 0.2, 0.9 }, WeakReach = { 5, 60 },
 	},
 }
 -- Các tính năng trong cùng nhóm không chạy cùng lúc (tránh tranh chấp CFrame/Velocity)
 local GROUPS = {
 	{ "TeleDron", "TeleKill", "FlyAir", "FlyDron", "FlyDown" },
-	{ "AllModIm", "ModelDonTho", "ModelHeadDown", "ModBack", "ModelBayMau" },
+	{ "AllModIm", "ModelDonTho", "ModelHeadDown", "ModBack", "ModelBayMau", "ModYeu" },
 }
 
 function State:Get(f) return self.Flags[f] == true end
@@ -268,6 +268,15 @@ Combat.VoidHook = function(e)
 	if e.hum.Health > 0 then e.hum.Health = 0 end
 end
 
+-- >>> HOOK 'Mod Yếu': gọi khi bạn đánh trúng 1 mob đang bị kẹt nửa người <<<
+-- Mặc định: FireServer(model) tới RemoteEvent ReplicatedStorage.PanelKill (nếu có) và đặt Health = 0 cục bộ.
+-- Máu thật chỉ giảm khi Script server của bạn xử lý PanelKill.
+Combat.WeakHook = function(e)
+	local r = game:GetService("ReplicatedStorage"):FindFirstChild("PanelKill")
+	if r then r:FireServer(e.model) end
+	if e.hum.Health > 0 then e.hum.Health = 0 end
+end
+
 function Combat:Attack(t, mode)
 	local now = os.clock()
 	if now - self._last < State.Cfg.AttackInterval then return end
@@ -391,7 +400,7 @@ end
 
 -- Điều khiển mob: Im / Độn Thổ / Head Down
 local Mob = { recs = {} }
-local MODE = { AllModIm = "im", ModelDonTho = "burrow", ModelHeadDown = "head" }
+local MODE = { AllModIm = "im", ModelDonTho = "burrow", ModelHeadDown = "head", ModYeu = "half" }
 
 -- CFrame cắm ngược đầu xuống đất: chôn "bury" studs phần đầu-vai, thân giữ nguyên vị trí XZ
 local function headDownCF(model, bury)
@@ -409,6 +418,23 @@ local function headDownCF(model, bury)
 	local boxCF = CFrame.new(bbCF.X, groundY - bury + bbSize.Y / 2, bbCF.Z)
 		* CFrame.Angles(0, yaw, 0) * CFrame.Angles(math.pi, 0, 0)
 	return boxCF * bbCF:ToObjectSpace(pivot)
+end
+
+-- CFrame kẹt nửa người: đáy model chìm xuống dưới mặt đất frac * chiều cao, giữ nguyên XZ và hướng
+local function halfCF(model, frac)
+	local pivot = model:GetPivot()
+	local bbCF, bbSize = model:GetBoundingBox()
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	local fl = { model, LP.Character }
+	for _, x in ipairs(RayIgnore) do fl[#fl + 1] = x end
+	rp.FilterDescendantsInstances = fl
+	local from = bbCF.Position + Vector3.new(0, bbSize.Y / 2 + 2, 0)
+	local hit = Workspace:Raycast(from, Vector3.new(0, -1000, 0), rp)
+	local bottom = bbCF.Position.Y - bbSize.Y / 2
+	local groundY = hit and hit.Position.Y or bottom
+	local shift = (groundY - frac * bbSize.Y) - bottom
+	return pivot + Vector3.new(0, shift, 0)
 end
 
 function Mob:Apply(e, mode, param)
@@ -429,6 +455,8 @@ function Mob:Apply(e, mode, param)
 		rec.target = rec.pivot - Vector3.new(0, param, 0)
 	elseif mode == "head" then
 		rec.target = headDownCF(m, param)
+	elseif mode == "half" then
+		rec.target = halfCF(m, param)
 	end
 	if rec.target then m:PivotTo(rec.target) end
 	self.recs[m] = rec
@@ -449,7 +477,7 @@ function Mob:Restore(model)
 	local rec = self.recs[model]
 	if not rec then return end
 	self.recs[model] = nil
-	if rec.target and model.Parent then model:PivotTo(rec.pivot) end
+	if rec.target and model.Parent and not (rec.mode == "half" and rec.hum.Health <= 0) then model:PivotTo(rec.pivot) end
 	for p, a in pairs(rec.anch) do
 		if p.Parent then
 			p.Anchored = a
@@ -468,7 +496,7 @@ end
 
 function Mob:Step(mode)
 	local range = State.Cfg.ModRange
-	local param = (mode == "burrow" and State.Cfg.BurrowDepth) or (mode == "head" and State.Cfg.HeadBury) or 0
+	local param = (mode == "burrow" and State.Cfg.BurrowDepth) or (mode == "head" and State.Cfg.HeadBury) or (mode == "half" and State.Cfg.WeakBury) or 0
 	local seen = {}
 	for _, e in ipairs(Scanner.List) do
 		local rec = self.recs[e.model]
@@ -784,6 +812,40 @@ function Combat:InitExtra()
 		end)
 	end)
 
+	-- Mod Yếu (phần đòn đánh): nhận biết bạn tấn công bằng click/chạm hoặc Tool.Activated
+	local weakMaid
+	State:Bind("ModYeu", function(on)
+		if weakMaid then
+			weakMaid:Clean()
+			weakMaid = nil
+		end
+		if not on then return end
+		local wm = Maid.new()
+		weakMaid = wm
+		local hooked = {}
+		local function hook(tool)
+			if hooked[tool] then return end -- tránh nối trùng khi cầm/cất tool nhiều lần
+			hooked[tool] = true
+			wm:Add(tool.Activated:Connect(function() Combat:WeakStrike() end))
+		end
+		local function watch(char)
+			for _, ch in ipairs(char:GetChildren()) do
+				if ch:IsA("Tool") then hook(ch) end
+			end
+			wm:Add(char.ChildAdded:Connect(function(ch)
+				if ch:IsA("Tool") then hook(ch) end
+			end))
+		end
+		if LP.Character then watch(LP.Character) end
+		wm:Add(LP.CharacterAdded:Connect(watch))
+		wm:Add(UIS.InputBegan:Connect(function(i, gp)
+			if gp then return end
+			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+				Combat:WeakStrike()
+			end
+		end))
+	end)
+
 	-- Player Barrier: 6 tấm rào vô hình (rỗng bên trong) bám theo nhân vật
 	feature("PlayerBarrier", function(m)
 		local folder = m:Add(new("Folder", { Name = "DbgBarrier" }, Workspace))
@@ -858,6 +920,26 @@ function Combat:InitExtra()
 			for model in pairs(touchSnap) do restoreModel(model) end
 		end)
 	end)
+end
+
+-- Mod Yếu: tìm mob kẹt nửa người gần nhất trong tầm WeakReach rồi gọi WeakHook (đánh 1 phát là chết)
+function Combat:WeakStrike()
+	local _, hrp = me()
+	if not hrp then return end
+	local now = os.clock()
+	if now - (self._weakT or 0) < 0.15 then return end
+	self._weakT = now
+	local best, bestD, reach = nil, math.huge, State.Cfg.WeakReach
+	for model, rec in pairs(Mob.recs) do
+		if rec.mode == "half" and model.Parent and rec.hum.Health > 0 then
+			local d = (model:GetPivot().Position - hrp.Position).Magnitude
+			if d <= reach + 5 and d < bestD then best, bestD = model, d end
+		end
+	end
+	if best then
+		local rec = Mob.recs[best]
+		pcall(Combat.WeakHook, { model = best, hum = rec.hum, root = rec.hum.RootPart or best.PrimaryPart })
+	end
 end
 
 function Combat:Init()
@@ -1449,42 +1531,56 @@ local C = {
 
 local function fmt(v) return string.format("%g", math.floor(v * 10 + 0.5) / 10) end
 
+-- 5 tab: Main (Tele + Aim) | Model | Esp Model (chỉ Esp mob/NPC) | Player (Esp người chơi) | Khác
 local PAGES = {
 	{ "Main", {
 		{ "t", "Tele Dron", "TeleDron" },
 		{ "n", "Tele Dron - Khoảng cách an toàn", "SafeHeight" },
-		{ "t", "Hitbox All Mod", "HitboxAllMod" },
-		{ "n", "Hitbox - Phạm vi", "HitboxSize" },
 		{ "t", "Tele Kill", "TeleKill" },
 		{ "n", "Tele Kill - Khoảng cách sau lưng", "KillOffset" },
 		{ "t", "Aimbot", "Aimbot" },
+		{ "n", "Phạm vi quét (Scan Range)", "ScanRange" },
+	} },
+	{ "Model", {
+		{ "t", "Hitbox All Mod", "HitboxAllMod" },
+		{ "n", "Hitbox - Phạm vi", "HitboxSize" },
 		{ "t", "All Mod Im", "AllModIm" },
 		{ "t", "Model Độn Thổ", "ModelDonTho" },
 		{ "n", "Độ sâu độn thổ", "BurrowDepth" },
 		{ "t", "Model head down", "ModelHeadDown" },
 		{ "n", "Độ chôn đầu-vai", "HeadBury" },
 		{ "t", "Mod Back", "ModBack" },
-		{ "t", "Player Barrier", "PlayerBarrier" },
-		{ "n", "Barrier - Kích thước", "BarrierSize" },
+		{ "t", "Mod Yếu", "ModYeu" },
+		{ "n", "Mod Yếu - Độ chôn (0.2-0.9)", "WeakBury" },
+		{ "n", "Mod Yếu - Tầm đánh", "WeakReach" },
+		{ "t", "Model No Dame", "ModelNoDame" },
+		{ "n", "No Dame - Khoảng đệm kính", "CagePad" },
+		{ "t", "Model Bay Màu", "ModelBayMau" },
+		{ "n", "Bay Màu - Tốc độ rơi", "FallSpeed" },
 		{ "t", "Long Legs", "LongLegs" },
 		{ "n", "Long Legs - Độ dài chân", "LegLength" },
 		{ "t", "Long Head", "LongHead" },
 		{ "n", "Long Head - Độ dài cổ", "NeckLength" },
-		{ "n", "Phạm vi mod (Im/Độn Thổ/Head)", "ModRange" },
-		{ "n", "Phạm vi quét (Scan Range)", "ScanRange" },
+		{ "n", "Phạm vi mod (Im/Độn Thổ/Head...)", "ModRange" },
 	} },
-	{ "Esp", {
+	{ "Esp Model", {
 		{ "t", "Esp Line", "EspLine" },
 		{ "t", "Esp Box", "EspBox" },
 		{ "t", "Esp Name", "EspName" },
 		{ "t", "Esp Distance", "EspDistance" },
 		{ "t", "Esp Hologram", "EspHologram" },
+		{ "n", "Phạm vi quét (Scan Range)", "ScanRange" },
+	} },
+	{ "Player", {
 		{ "t", "Esp Line Player", "EspLinePlayer" },
 		{ "t", "Esp Box Player", "EspBoxPlayer" },
 		{ "t", "Esp Name Player", "EspNamePlayer" },
 		{ "t", "Hologram Player", "HologramPlayer" },
+		{ "n", "Phạm vi quét (Scan Range)", "ScanRange" },
 	} },
 	{ "Khác", {
+		{ "t", "Player Barrier", "PlayerBarrier" },
+		{ "n", "Barrier - Kích thước", "BarrierSize" },
 		{ "t", "Fly Down", "FlyDown" },
 		{ "n", "Fly Down - Độ sâu", "DownDepth" },
 		{ "t", "Fly Dron", "FlyDron" },
@@ -1497,16 +1593,12 @@ local PAGES = {
 		{ "t", "Jumping Air", "JumpingAir" },
 		{ "t", "Night Vision", "NightVision" },
 		{ "t", "Fix Lag", "FixLag" },
-		{ "t", "Model No Dame", "ModelNoDame" },
-		{ "n", "No Dame - Khoảng đệm kính", "CagePad" },
-		{ "t", "Model Bay Màu", "ModelBayMau" },
-		{ "n", "Bay Màu - Tốc độ rơi", "FallSpeed" },
 	} },
 }
 
 function UI:Build(root, onClose)
 	local gui = root:Add(new("ScreenGui", { Name = "DbgPanel", ResetOnSpawn = false, DisplayOrder = 100, IgnoreGuiInset = true }, PlayerGui))
-	local main = new("Frame", { Size = UDim2.fromOffset(300, 400), Position = UDim2.fromOffset(16, 60), BackgroundColor3 = C.bg, BorderSizePixel = 0, Active = true }, gui)
+	local main = new("Frame", { Size = UDim2.fromOffset(340, 400), Position = UDim2.fromOffset(16, 60), BackgroundColor3 = C.bg, BorderSizePixel = 0, Active = true }, gui)
 	new("UICorner", { CornerRadius = UDim.new(0, 8) }, main)
 
 	local bar = new("Frame", { Size = UDim2.new(1, 0, 0, 32), BackgroundColor3 = C.bar, BorderSizePixel = 0 }, main)
@@ -1522,7 +1614,7 @@ function UI:Build(root, onClose)
 
 	local body = new("Frame", { Position = UDim2.fromOffset(0, 32), Size = UDim2.new(1, 0, 1, -32), BackgroundTransparency = 1 }, main)
 	local tabBar = new("Frame", { Size = UDim2.new(1, -12, 0, 28), Position = UDim2.fromOffset(6, 4), BackgroundTransparency = 1 }, body)
-	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6) }, tabBar)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 3) }, tabBar)
 
 	-- Kéo thả cả bảng (chuột + cảm ứng)
 	local dragging, dragStart, startPos
@@ -1546,7 +1638,7 @@ function UI:Build(root, onClose)
 	root:Add(btnCollapse.MouseButton1Click:Connect(function()
 		collapsed = not collapsed
 		body.Visible = not collapsed
-		main.Size = collapsed and UDim2.fromOffset(300, 32) or UDim2.fromOffset(300, 400)
+		main.Size = collapsed and UDim2.fromOffset(340, 32) or UDim2.fromOffset(340, 400)
 		btnCollapse.Text = collapsed and "+" or "–"
 	end))
 	root:Add(btnClose.MouseButton1Click:Connect(onClose))
@@ -1562,7 +1654,7 @@ function UI:Build(root, onClose)
 
 	for _, def in ipairs(PAGES) do
 		local name, rows = def[1], def[2]
-		local tb = new("TextButton", { Text = name, Font = Enum.Font.GothamBold, TextSize = 13, TextColor3 = C.text, BackgroundColor3 = C.tab, Size = UDim2.new(1 / 3, -4, 1, 0) }, tabBar)
+		local tb = new("TextButton", { Text = name, Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.text, BackgroundColor3 = C.tab, Size = UDim2.new(1 / 5, -3, 1, 0), TextScaled = false }, tabBar)
 		new("UICorner", { CornerRadius = UDim.new(0, 6) }, tb)
 		tabs[name] = tb
 
