@@ -35,6 +35,7 @@ if oldHL then oldHL:Destroy() end
 -- ===================== TIỆN ÍCH =====================
 local function cam() return Workspace.CurrentCamera end
 local function clamp(v, a, b) return math.max(a, math.min(b, v)) end
+local RayIgnore = {} -- folder rào kính vô hình, loại khỏi raycast mặt đất của panel
 
 -- Trả về: character, HumanoidRootPart, Humanoid (nil nếu chưa có)
 local function me()
@@ -84,6 +85,7 @@ local State = {
 		FlySpeed = 50, WalkSpeed = 32,
 		HitboxSize = 12, BurrowDepth = 12, HeadBury = 4,
 		BarrierSize = 14, LegLength = 20, NeckLength = 15,
+		CagePad = 3, FallSpeed = 80,
 		AttackInterval = 0.15, AimSmooth = 0.35,
 	},
 	Range = {
@@ -93,12 +95,13 @@ local State = {
 		FlySpeed = { 5, 300 }, WalkSpeed = { 1, 300 },
 		HitboxSize = { 2, 60 }, BurrowDepth = { 2, 100 }, HeadBury = { 0.5, 20 },
 		BarrierSize = { 6, 60 }, LegLength = { 2, 100 }, NeckLength = { 2, 100 },
+		CagePad = { 1, 30 }, FallSpeed = { 10, 300 },
 	},
 }
 -- Các tính năng trong cùng nhóm không chạy cùng lúc (tránh tranh chấp CFrame/Velocity)
 local GROUPS = {
 	{ "TeleDron", "TeleKill", "FlyAir", "FlyDron", "FlyDown" },
-	{ "AllModIm", "ModelDonTho", "ModelHeadDown", "ModBack" },
+	{ "AllModIm", "ModelDonTho", "ModelHeadDown", "ModBack", "ModelBayMau" },
 }
 
 function State:Get(f) return self.Flags[f] == true end
@@ -258,6 +261,13 @@ Combat.BlockDamageHook = function(hum, mobs) end
 -- Ví dụ: đặt Attribute/Value hướng bắn của mob = dir, hoặc gọi Remote của game để mob đánh theo dir.
 Combat.ModBackHook = function(e, dir) end
 
+-- >>> HOOK 'Model Bay Màu': gọi 1 lần khi mob rơi tới vùng hư không <<<
+-- Mặc định chỉ đặt Health = 0 phía client. Muốn mob chết thật: FireServer lên Script server
+-- của bạn (kiểm tra rồi hum.Health = 0) hoặc để server tự huỷ khi rơi dưới FallenPartsDestroyHeight.
+Combat.VoidHook = function(e)
+	if e.hum.Health > 0 then e.hum.Health = 0 end
+end
+
 function Combat:Attack(t, mode)
 	local now = os.clock()
 	if now - self._last < State.Cfg.AttackInterval then return end
@@ -389,7 +399,9 @@ local function headDownCF(model, bury)
 	local bbCF, bbSize = model:GetBoundingBox()
 	local rp = RaycastParams.new()
 	rp.FilterType = Enum.RaycastFilterType.Exclude
-	rp.FilterDescendantsInstances = { model, LP.Character }
+	local fl = { model, LP.Character }
+	for _, x in ipairs(RayIgnore) do fl[#fl + 1] = x end
+	rp.FilterDescendantsInstances = fl
 	local from = bbCF.Position + Vector3.new(0, bbSize.Y / 2 + 2, 0)
 	local hit = Workspace:Raycast(from, Vector3.new(0, -1000, 0), rp)
 	local groundY = hit and hit.Position.Y or (bbCF.Position.Y - bbSize.Y / 2)
@@ -613,6 +625,154 @@ function Combat:InitExtra()
 		end))
 		m:Add(function()
 			for model in pairs(snap) do restore(model) end
+		end)
+	end)
+
+	-- Model No Dame: nhốt mỗi mob/NPC trong hộp kính vô hình KÍN (6 tấm CanCollide) bám theo mob.
+	-- Đạn/vật thể bay và raycast va vào kính nên không ra ngoài được. Hộp cũng chặn cả bạn: dùng kèm Tele/NoClip.
+	feature("ModelNoDame", function(m)
+		local folder = m:Add(new("Folder", { Name = "DbgNoDame" }, Workspace))
+		table.insert(RayIgnore, folder)
+		m:Add(function()
+			local i = table.find(RayIgnore, folder)
+			if i then table.remove(RayIgnore, i) end
+		end)
+		local cages = {}
+		local function drop(model)
+			local c = cages[model]
+			if not c then return end
+			cages[model] = nil
+			for _, w in ipairs(c.parts) do w:Destroy() end
+		end
+		local function make()
+			local parts = {}
+			for i = 1, 6 do
+				parts[i] = new("Part", {
+					Anchored = true, CanCollide = true, CanQuery = true, CanTouch = false,
+					CastShadow = false, Transparency = 1, Size = Vector3.one,
+				}, folder)
+			end
+			return parts
+		end
+		local t = 1 -- độ dày tấm kính
+		local function layout(c, withSize)
+			local d, W = c.dim, c.parts
+			local center = c.root.Position + c.off
+			local ox, oy, oz = d.X / 2 + t / 2, d.Y / 2 + t / 2, d.Z / 2 + t / 2
+			if withSize then
+				local sx, sy, sz = Vector3.new(t, d.Y + 2 * t, d.Z + 2 * t), Vector3.new(d.X + 2 * t, t, d.Z + 2 * t), Vector3.new(d.X + 2 * t, d.Y + 2 * t, t)
+				W[1].Size, W[2].Size, W[3].Size, W[4].Size, W[5].Size, W[6].Size = sx, sx, sy, sy, sz, sz
+			end
+			W[1].CFrame = CFrame.new(center + Vector3.new(ox, 0, 0))
+			W[2].CFrame = CFrame.new(center + Vector3.new(-ox, 0, 0))
+			W[3].CFrame = CFrame.new(center + Vector3.new(0, oy, 0))
+			W[4].CFrame = CFrame.new(center + Vector3.new(0, -oy, 0))
+			W[5].CFrame = CFrame.new(center + Vector3.new(0, 0, oz))
+			W[6].CFrame = CFrame.new(center + Vector3.new(0, 0, -oz))
+		end
+		local acc = 1
+		m:Add(RunService.Heartbeat:Connect(function(dt)
+			acc += dt
+			local refresh = acc >= 0.3
+			if refresh then
+				acc = 0
+				local seen, count = {}, 0
+				for _, e in ipairs(Scanner.List) do
+					local c = cages[e.model]
+					if count < 25 and (e.dist <= State.Cfg.ModRange or (c and e.dist <= State.Cfg.ModRange + 20)) then
+						count += 1
+						seen[e.model] = true
+						if not c then
+							c = { parts = make() }
+							cages[e.model] = c
+						end
+						local bbCF = e.model:GetBoundingBox()
+						c.root = e.root
+						c.off = bbCF.Position - e.root.Position
+						c.dim = e.model:GetExtentsSize() + Vector3.one * State.Cfg.CagePad * 2
+						layout(c, true)
+					end
+				end
+				for model in pairs(cages) do
+					if not seen[model] then drop(model) end -- mob chết/ra tầm/bị huỷ -> xoá kính
+				end
+			end
+			for _, c in pairs(cages) do
+				if c.dim and c.root.Parent then layout(c, false) end -- bám theo mob mỗi frame
+			end
+		end))
+		m:Add(function()
+			for model in pairs(cages) do drop(model) end
+		end)
+	end)
+
+	-- Model Bay Màu: tắt va chạm + bỏ neo + PlatformStand để mob xuyên đất và rơi tự do xuống hư không.
+	-- Khi tới vùng hư không gọi Combat.VoidHook. Tắt tính năng -> mob còn sống được trả về vị trí/trạng thái cũ.
+	feature("ModelBayMau", function(m)
+		local recs = {}
+		local function restore(model, rec, alive)
+			recs[model] = nil
+			for part, v in pairs(rec.cc) do
+				if part.Parent then
+					part.CanCollide, part.Anchored = v.cc, v.an
+				end
+			end
+			if rec.hum.Parent then rec.hum.PlatformStand = rec.ps end
+			if alive and model.Parent then
+				for part in pairs(rec.cc) do
+					if part.Parent then
+						part.AssemblyLinearVelocity = Vector3.zero
+						part.AssemblyAngularVelocity = Vector3.zero
+					end
+				end
+				model:PivotTo(rec.pivot)
+			end
+		end
+		local acc = 1
+		m:Add(RunService.Heartbeat:Connect(function(dt)
+			acc += dt
+			if acc >= 0.2 then
+				acc = 0
+				for _, e in ipairs(Scanner.List) do
+					if e.dist <= State.Cfg.ModRange and not recs[e.model] then
+						local rec = { hum = e.hum, root = e.root, ps = e.hum.PlatformStand, pivot = e.model:GetPivot(), cc = {} }
+						for _, part in ipairs(e.model:GetDescendants()) do
+							if part:IsA("BasePart") then
+								rec.cc[part] = { cc = part.CanCollide, an = part.Anchored }
+								part.CanCollide = false -- xuyên lòng đất
+								part.Anchored = false
+							end
+						end
+						e.hum.PlatformStand = true -- Humanoid không tự đứng/hover trên sàn nữa
+						recs[e.model] = rec
+					end
+				end
+			end
+			for model, rec in pairs(recs) do
+				local h = rec.hum
+				if not model.Parent or not h.Parent then
+					recs[model] = nil
+				elseif h.Health <= 0 then
+					restore(model, rec, false) -- đã chết: trả thuộc tính, giữ nguyên chỗ
+				else
+					local r = rec.root
+					h.PlatformStand = true
+					if r.Parent then
+						local v = r.AssemblyLinearVelocity
+						if v.Y > -State.Cfg.FallSpeed then
+							r.AssemblyLinearVelocity = Vector3.new(0, -State.Cfg.FallSpeed, 0)
+						end
+						local killY = math.max(Workspace.FallenPartsDestroyHeight + 50, rec.pivot.Position.Y - 600)
+						if not rec.killed and r.Position.Y < killY then
+							rec.killed = true
+							pcall(Combat.VoidHook, { model = model, hum = h, root = r })
+						end
+					end
+				end
+			end
+		end))
+		m:Add(function()
+			for model, rec in pairs(recs) do restore(model, rec, rec.hum.Health > 0) end
 		end)
 	end)
 
@@ -850,8 +1010,9 @@ function Esp:Label()
 	}, self.gui)
 end
 
-function Esp:Draw(rec, e, dist, c)
+function Esp:Draw(rec, e, dist, c, fl)
 	local S = State
+	local function on(k) return fl[k] ~= nil and S:Get(fl[k]) end
 	local rp = c:WorldToViewportPoint(e.root.Position)
 	local onScreen = rp.Z > 0
 
@@ -861,7 +1022,7 @@ function Esp:Draw(rec, e, dist, c)
 		rec.mt = os.clock()
 	end
 
-	local needBox = S:Get("EspBox") or S:Get("EspName") or S:Get("EspDistance")
+	local needBox = on("box") or on("name") or on("dist")
 	local x0, y0, x1, y1
 	if needBox and onScreen then
 		local mnx, mny, mxx, mxy = math.huge, math.huge, -math.huge, -math.huge
@@ -886,8 +1047,8 @@ function Esp:Draw(rec, e, dist, c)
 	end
 
 	-- Line: từ cạnh trên giữa màn hình
-	local line = self:Comp(rec, "line", S:Get("EspLine"), function()
-		return new("Frame", { BackgroundColor3 = RED, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Visible = false }, self.gui)
+	local line = self:Comp(rec, "line", on("line"), function()
+		return new("Frame", { BackgroundColor3 = fl.color, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Visible = false }, self.gui)
 	end)
 	if line then
 		if onScreen then
@@ -904,9 +1065,9 @@ function Esp:Draw(rec, e, dist, c)
 	end
 
 	-- Box 2D dựng từ 8 góc bounding box 3D
-	local box = self:Comp(rec, "box", S:Get("EspBox"), function()
+	local box = self:Comp(rec, "box", on("box"), function()
 		local f = new("Frame", { BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false }, self.gui)
-		new("UIStroke", { Color = RED, Thickness = 1.5 }, f)
+		new("UIStroke", { Color = fl.color, Thickness = 1.5 }, f)
 		return f
 	end)
 	if box then
@@ -923,7 +1084,7 @@ function Esp:Draw(rec, e, dist, c)
 	local top = y0 or (rp.Y - 25)
 	local bot = y1 or (rp.Y + 25)
 
-	local name = self:Comp(rec, "name", S:Get("EspName"), function() return self:Label() end)
+	local name = self:Comp(rec, "name", on("name"), function() return self:Label() end)
 	if name then
 		name.Text = e.model.Name
 		name.AnchorPoint = Vector2.new(0.5, 1)
@@ -931,7 +1092,7 @@ function Esp:Draw(rec, e, dist, c)
 		name.Visible = onScreen
 	end
 
-	local dl = self:Comp(rec, "dist", S:Get("EspDistance"), function() return self:Label() end)
+	local dl = self:Comp(rec, "dist", on("dist"), function() return self:Label() end)
 	if dl then
 		dl.Text = string.format("%.0f studs (%.0fm)", dist, dist * 0.28)
 		dl.TextColor3 = Color3.fromRGB(255, 230, 120)
@@ -941,9 +1102,9 @@ function Esp:Draw(rec, e, dist, c)
 	end
 
 	-- Hologram (Highlight tối đa ~31 cùng lúc trong Roblox -> giới hạn 18)
-	if S:Get("EspHologram") then
+	if on("hl") then
 		if not rec.hl and self.hlN < self.hlMax then
-			rec.hl = mkHL(e.model, self.folder, Color3.fromRGB(80, 255, 200))
+			rec.hl = mkHL(e.model, self.folder, fl.hlColor)
 			self.hlN += 1
 		end
 	elseif rec.hl then
@@ -953,28 +1114,51 @@ function Esp:Draw(rec, e, dist, c)
 	end
 end
 
+-- Bảng cờ: mob dùng Esp*, người chơi khác dùng *Player (màu xanh để phân biệt)
+local MOB_FL = { line = "EspLine", box = "EspBox", name = "EspName", dist = "EspDistance", hl = "EspHologram", color = RED, hlColor = Color3.fromRGB(80, 255, 200) }
+local PLAYER_FL = { line = "EspLinePlayer", box = "EspBoxPlayer", name = "EspNamePlayer", hl = "HologramPlayer", color = Color3.fromRGB(80, 160, 255), hlColor = Color3.fromRGB(80, 160, 255) }
+
 function Esp:Update(dt)
 	local c = cam()
 	if not c then return end
 	local S = State
 	local _, hrp = me()
-	local anyDraw = S:Get("EspLine") or S:Get("EspBox") or S:Get("EspName") or S:Get("EspDistance") or S:Get("EspHologram")
+	local function anyOn(fl)
+		for _, v in pairs(fl) do
+			if type(v) == "string" and S:Get(v) then return true end
+		end
+		return false
+	end
 	local alive = {}
-	if hrp and anyDraw then
-		for _, e in ipairs(Scanner.List) do
-			local dist = (e.root.Position - hrp.Position).Magnitude
-			if dist <= S.Cfg.ScanRange and Scanner:Check(e.hum) then
-				alive[e.model] = true
-				local rec = self.recs[e.model]
-				if not rec then
-					rec = { mt = 0, center = Vector3.zero, size = Vector3.new(2, 5, 1) }
-					self.recs[e.model] = rec
+	local function track(e, dist, fl)
+		alive[e.model] = true
+		local rec = self.recs[e.model]
+		if not rec then
+			rec = { mt = 0, center = Vector3.zero, size = Vector3.new(2, 5, 1) }
+			self.recs[e.model] = rec
+		end
+		self:Draw(rec, e, dist, c, fl)
+	end
+	if hrp then
+		if anyOn(MOB_FL) then
+			for _, e in ipairs(Scanner.List) do
+				local dist = (e.root.Position - hrp.Position).Magnitude
+				if dist <= S.Cfg.ScanRange and Scanner:Check(e.hum) then track(e, dist, MOB_FL) end
+			end
+		end
+		if anyOn(PLAYER_FL) then
+			for _, pl in ipairs(Players:GetPlayers()) do
+				local ch = pl ~= LP and pl.Character
+				local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+				local r = ch and (ch:FindFirstChild("HumanoidRootPart") or ch.PrimaryPart)
+				if hum and r and hum.Health > 0 then
+					local dist = (r.Position - hrp.Position).Magnitude
+					if dist <= S.Cfg.ScanRange then track({ model = ch, hum = hum, root = r }, dist, PLAYER_FL) end
 				end
-				self:Draw(rec, e, dist, c)
 			end
 		end
 	end
-	-- Dọn chỉ báo của mục tiêu chết/ra tầm/bị huỷ/tắt tính năng
+	-- Dọn chỉ báo của mục tiêu chết/ra tầm/rời game/tắt tính năng
 	for model, rec in pairs(self.recs) do
 		if not alive[model] then
 			self:Kill(rec)
@@ -1028,7 +1212,9 @@ end
 local function groundY(hrp)
 	local rp = RaycastParams.new()
 	rp.FilterType = Enum.RaycastFilterType.Exclude
-	rp.FilterDescendantsInstances = { LP.Character }
+	local fl = { LP.Character }
+	for _, x in ipairs(RayIgnore) do fl[#fl + 1] = x end
+	rp.FilterDescendantsInstances = fl
 	local r = Workspace:Raycast(hrp.Position, Vector3.new(0, -1000, 0), rp)
 	return r and r.Position.Y
 end
@@ -1285,6 +1471,10 @@ local PAGES = {
 		{ "t", "Esp Name", "EspName" },
 		{ "t", "Esp Distance", "EspDistance" },
 		{ "t", "Esp Hologram", "EspHologram" },
+		{ "t", "Esp Line Player", "EspLinePlayer" },
+		{ "t", "Esp Box Player", "EspBoxPlayer" },
+		{ "t", "Esp Name Player", "EspNamePlayer" },
+		{ "t", "Hologram Player", "HologramPlayer" },
 	} },
 	{ "Khác", {
 		{ "t", "Fly Down", "FlyDown" },
@@ -1299,6 +1489,10 @@ local PAGES = {
 		{ "t", "Jumping Air", "JumpingAir" },
 		{ "t", "Night Vision", "NightVision" },
 		{ "t", "Fix Lag", "FixLag" },
+		{ "t", "Model No Dame", "ModelNoDame" },
+		{ "n", "No Dame - Khoảng đệm kính", "CagePad" },
+		{ "t", "Model Bay Màu", "ModelBayMau" },
+		{ "n", "Bay Màu - Tốc độ rơi", "FallSpeed" },
 	} },
 }
 
