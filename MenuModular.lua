@@ -37,6 +37,73 @@ local function cam() return Workspace.CurrentCamera end
 local function clamp(v, a, b) return math.max(a, math.min(b, v)) end
 local RayIgnore = {} -- folder rào kính vô hình, loại khỏi raycast mặt đất của panel
 
+-- ===================== NHẬN DIỆN ĐỘI (dùng chung cho Esp Player và Aim Player) =====================
+-- Đọc đội theo nhiều cách: Player.Team -> Attribute của Player/Character -> ValueBase con của Player
+-- (và leaderstats). Game dùng tên khác thì thêm vào TEAM_NAMES, hoặc gán TeamAPI.Hook = function(pl) return <khoá đội> end
+local TEAM_NAMES = { "Team", "team", "TeamName", "TeamID", "TeamId", "Faction", "Side", "Squad", "Clan" }
+local TeamAPI = { Hook = function(pl) return nil end }
+local _teamCache = {}
+
+local function teamKey(pl, fresh)
+	local c = _teamCache[pl]
+	local now = os.clock()
+	if c and not fresh and now - c.t < 0.5 then return c.k end
+	local k
+	local ok, hk = pcall(TeamAPI.Hook, pl)
+	if ok and hk ~= nil then
+		k = hk
+	elseif pl.Team then
+		k = pl.Team
+	else
+		local ch = pl.Character
+		for _, n in ipairs(TEAM_NAMES) do
+			local v = pl:GetAttribute(n)
+			if v == nil and ch then v = ch:GetAttribute(n) end
+			if v ~= nil then
+				k = v
+				break
+			end
+		end
+		if k == nil then
+			for _, holder in ipairs({ pl, pl:FindFirstChild("leaderstats") }) do
+				for _, n in ipairs(TEAM_NAMES) do
+					local o = holder:FindFirstChild(n)
+					if o and o:IsA("ValueBase") and o.Value ~= nil and o.Value ~= "" then
+						k = o.Value
+						break
+					end
+				end
+				if k ~= nil then break end
+			end
+		end
+	end
+	_teamCache[pl] = { k = k, t = now }
+	return k
+end
+
+-- Cùng đội = cả hai đều xác định được đội và khoá đội trùng nhau
+local function sameTeam(pl)
+	if pl == LP then return true end
+	local a, b = teamKey(LP), teamKey(pl)
+	return a ~= nil and b ~= nil and a == b
+end
+
+local function dumpTeams()
+	print("===== [Panel] DEBUG ĐỘI =====")
+	for _, pl in ipairs(Players:GetPlayers()) do
+		local parts = { "Team=" .. tostring(pl.Team) .. " Neutral=" .. tostring(pl.Neutral) }
+		for k, v in pairs(pl:GetAttributes()) do parts[#parts + 1] = "attr." .. k .. "=" .. tostring(v) end
+		if pl.Character then
+			for k, v in pairs(pl.Character:GetAttributes()) do parts[#parts + 1] = "char." .. k .. "=" .. tostring(v) end
+		end
+		for _, o in ipairs(pl:GetChildren()) do
+			if o:IsA("ValueBase") then parts[#parts + 1] = "value." .. o.Name .. "=" .. tostring(o.Value) end
+		end
+		print(pl.Name .. (pl == LP and " (BẠN)" or "") .. " | key=" .. tostring(teamKey(pl, true)) .. " | " .. table.concat(parts, ", "))
+	end
+end
+Players.PlayerRemoving:Connect(function(pl) _teamCache[pl] = nil end)
+
 -- Trả về: character, HumanoidRootPart, Humanoid (nil nếu chưa có)
 local function me()
 	local c = LP.Character
@@ -1240,7 +1307,7 @@ function Esp:Update(dt)
 		if anyOn(PLAYER_FL) then
 			for _, pl in ipairs(Players:GetPlayers()) do
 				-- Chỉ Esp người KHÁC ĐỘI (bỏ qua đồng đội khi bật EspTeam)
-				local ch = pl ~= LP and not (S:Get("EspTeam") and pl.Team ~= nil and pl.Team == LP.Team) and pl.Character
+				local ch = pl ~= LP and not (S:Get("EspTeam") and sameTeam(pl)) and pl.Character
 				local hum = ch and ch:FindFirstChildOfClass("Humanoid")
 				local r = ch and (ch:FindFirstChild("HumanoidRootPart") or ch.PrimaryPart)
 				if hum and r and hum.Health > 0 then
@@ -1270,11 +1337,6 @@ end
 -- Aim vào người chơi khác (dùng để test combat PvP trong game của bạn).
 -- Aimbot = ngắm mượt | Aimlock = khoá cứng 1 mục tiêu | Silence = không xoay camera, trả toạ độ qua _G.DbgSilentAim()
 local AimP = { cur = nil, lock = nil, sil = nil }
-
-local function sameTeam(pl)
-	local t = pl.Team
-	return t ~= nil and t == LP.Team
-end
 
 -- Trả về part để ngắm nếu người chơi hợp lệ: còn sống, trong tầm AimRange, khác đội (khi bật PTeam)
 local function aimPart(pl, hrp)
@@ -1339,6 +1401,11 @@ local function aimAt(c, pos, alpha)
 end
 
 function AimP:Init()
+	-- Debug đội: bật để in Output thông tin đội của từng người chơi (tắt rồi bật lại để in lần nữa)
+	feature("TeamDebug", function(m)
+		dumpTeams()
+	end)
+
 	-- Aimbot: nội suy camera, mượt
 	feature("PAimbot", function(m)
 		RunService:BindToRenderStep("DbgPAimbot", Enum.RenderPriority.Camera.Value + 1, function()
@@ -1720,6 +1787,7 @@ local PAGES = {
 	} },
 	{ "Player", {
 		{ "t", "Chỉ Esp người khác đội", "EspTeam" },
+		{ "t", "Debug đội (in Output)", "TeamDebug" },
 		{ "t", "Esp Line Player", "EspLinePlayer" },
 		{ "t", "Esp Box Player", "EspBoxPlayer" },
 		{ "t", "Esp Name Player", "EspNamePlayer" },
