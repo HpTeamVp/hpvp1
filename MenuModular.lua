@@ -1812,9 +1812,25 @@ local PAGES = {
 	} },
 }
 
+-- Thu thập MỌI công tắc đang có (kể cả tab Khác, Model...) để tạo tab "Btn sw": mỗi dòng ở đây
+-- là 1 công tắc bật/tắt NÚT NỔI riêng cho chức năng đó (không phải chính chức năng).
+local ALL_TOGGLES = {}
+for _, def in ipairs(PAGES) do
+	for _, r in ipairs(def[2]) do
+		if r[1] == "t" and r[3] ~= "FloatBtns" then
+			ALL_TOGGLES[#ALL_TOGGLES + 1] = { r[2], r[3] }
+		end
+	end
+end
+do
+	local rows = {}
+	for _, t in ipairs(ALL_TOGGLES) do rows[#rows + 1] = { "t", t[1], "FB_" .. t[2] } end
+	table.insert(PAGES, { "Btn sw", rows })
+end
+
 function UI:Build(root, onClose)
 	local gui = root:Add(new("ScreenGui", { Name = "DbgPanel", ResetOnSpawn = false, DisplayOrder = 100, IgnoreGuiInset = true }, PlayerGui))
-	local main = new("Frame", { Size = UDim2.fromOffset(400, 400), Position = UDim2.fromOffset(16, 60), BackgroundColor3 = C.bg, BorderSizePixel = 0, Active = true }, gui)
+	local main = new("Frame", { Size = UDim2.fromOffset(430, 420), Position = UDim2.fromOffset(16, 60), BackgroundColor3 = C.bg, BorderSizePixel = 0, Active = true }, gui)
 	new("UICorner", { CornerRadius = UDim.new(0, 8) }, main)
 
 	local bar = new("Frame", { Size = UDim2.new(1, 0, 0, 32), BackgroundColor3 = C.bar, BorderSizePixel = 0 }, main)
@@ -1854,7 +1870,7 @@ function UI:Build(root, onClose)
 	root:Add(btnCollapse.MouseButton1Click:Connect(function()
 		collapsed = not collapsed
 		body.Visible = not collapsed
-		main.Size = collapsed and UDim2.fromOffset(400, 32) or UDim2.fromOffset(400, 400)
+		main.Size = collapsed and UDim2.fromOffset(430, 32) or UDim2.fromOffset(430, 420)
 		btnCollapse.Text = collapsed and "+" or "–"
 	end))
 	root:Add(btnClose.MouseButton1Click:Connect(onClose))
@@ -1870,7 +1886,7 @@ function UI:Build(root, onClose)
 
 	for _, def in ipairs(PAGES) do
 		local name, rows = def[1], def[2]
-		local tb = new("TextButton", { Text = name, Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.text, BackgroundColor3 = C.tab, Size = UDim2.new(1 / 6, -3, 1, 0), TextScaled = false }, tabBar)
+		local tb = new("TextButton", { Text = name, Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.text, BackgroundColor3 = C.tab, Size = UDim2.new(1 / 7, -3, 1, 0), TextScaled = false }, tabBar)
 		new("UICorner", { CornerRadius = UDim.new(0, 6) }, tb)
 		tabs[name] = tb
 
@@ -1933,67 +1949,83 @@ function UI:Build(root, onClose)
 end
 
 -- Nút nổi bật/tắt nhanh: kéo thả tự do, chạm (không kéo) để ON/OFF. Hiện cả khi menu đang thu gọn.
-local FLOAT_BTNS = {
-	{ "All Mod Im", "AllModIm" },
-	{ "Fly Air", "FlyAir" },
-	{ "Fly Down", "FlyDown" },
-	{ "No Clip", "NoClip" },
-	{ "Mod Yếu", "ModYeu" },
-	{ "Bay Màu", "ModelBayMau" },
-}
+-- Mỗi chức năng có 1 công tắc riêng ở tab "Btn sw" (flag "FB_"..tên) để bật/tắt nút nổi của nó;
+-- nút được tạo/huỷ qua feature() nên Maid tự dọn mọi kết nối, không rò rỉ dù bật/tắt nhiều lần.
+local FloatPos = {}       -- nhớ vị trí đã kéo trong phiên chạy, để bật lại đúng chỗ cũ
+local floatOrder = 0      -- thứ tự để xếp ô mặc định khi chưa từng kéo
+local DEFAULT_FLOAT = { AllModIm = true, FlyAir = true, FlyDown = true, NoClip = true, ModYeu = true, ModelBayMau = true }
 
 function UI:Floating(root)
 	local gui = root:Add(new("ScreenGui", { Name = "DbgFloat", ResetOnSpawn = false, DisplayOrder = 110, IgnoreGuiInset = true, Enabled = State:Get("FloatBtns") }, PlayerGui))
-	-- Công tắc "Kích hoạt Nút nổi" ở đầu tab Main: ON = hiện 6 nút, OFF = ẩn
+	-- Công tắc "Kích hoạt Nút nổi" ở đầu tab Main: ON = hiện các nút đã chọn, OFF = ẩn hết
 	State:Bind("FloatBtns", function(on) gui.Enabled = on end)
-	local vs = (cam() and cam().ViewportSize) or Vector2.new(800, 600)
 	local W, H = 76, 46
 
-	for i, d in ipairs(FLOAT_BTNS) do
-		local label, flag = d[1], d[2]
-		local b = new("TextButton", {
-			Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.text, AutoButtonColor = false,
-			BackgroundTransparency = 0.12, Size = UDim2.fromOffset(W, H), Active = true,
-			Position = UDim2.fromOffset(vs.X - W - 16 - math.floor((i - 1) / 3) * (W + 8), 70 + ((i - 1) % 3) * (H + 8)),
-		}, gui)
-		new("UICorner", { CornerRadius = UDim.new(0, 10) }, b)
-		new("UIStroke", { Color = Color3.new(1, 1, 1), Thickness = 1, Transparency = 0.6 }, b)
-
-		local function refresh()
-			local on = State:Get(flag)
-			b.Text = label .. "\n" .. (on and "ON" or "OFF")
-			b.BackgroundColor3 = on and C.on or C.off
-		end
-		refresh()
-		State:Bind("*", function(f)
-			if f == flag then refresh() end
-		end)
-
-		-- Kéo thả tự do (giới hạn trong màn hình); nếu không kéo thì coi là chạm -> đổi ON/OFF
-		local dragging, moved, dragStart, startPos = false, false, nil, nil
-		root:Add(b.InputBegan:Connect(function(inp)
-			if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-				dragging, moved, dragStart, startPos = true, false, inp.Position, b.Position
-				inp.Changed:Connect(function()
-					if inp.UserInputState == Enum.UserInputState.End then
-						dragging = false
-						if not moved then State:Set(flag, not State:Get(flag)) end
-					end
-				end)
+	local function makeFloatButton(label, flag)
+		feature("FB_" .. flag, function(m)
+			local pos = FloatPos[flag]
+			if not pos then
+				local vs = (cam() and cam().ViewportSize) or Vector2.new(800, 600)
+				local col, row = math.floor(floatOrder / 3), floatOrder % 3
+				pos = UDim2.fromOffset(vs.X - W - 16 - col * (W + 8), 70 + row * (H + 8))
+				floatOrder += 1
 			end
-		end))
-		root:Add(UIS.InputChanged:Connect(function(inp)
-			if dragging and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
-				local delta = inp.Position - dragStart
-				if delta.Magnitude > 6 then moved = true end
-				if moved then
-					local size = gui.AbsoluteSize
-					local x = clamp(startPos.X.Offset + delta.X, 0, math.max(0, size.X - W))
-					local y = clamp(startPos.Y.Offset + delta.Y, 0, math.max(0, size.Y - H))
-					b.Position = UDim2.fromOffset(x, y)
+			local b = m:Add(new("TextButton", {
+				Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.text, AutoButtonColor = false,
+				BackgroundTransparency = 0.12, Size = UDim2.fromOffset(W, H), Position = pos, Active = true,
+			}, gui))
+			new("UICorner", { CornerRadius = UDim.new(0, 10) }, b)
+			new("UIStroke", { Color = Color3.new(1, 1, 1), Thickness = 1, Transparency = 0.6 }, b)
+
+			-- Dò trạng thái bằng Heartbeat (trong Maid) thay vì State:Bind("*",...) để không rò rỉ
+			-- listener khi nút bị tạo/huỷ nhiều lần lúc bật/tắt ở tab Btn sw.
+			local last = nil
+			local function refresh()
+				local on = State:Get(flag)
+				if on == last then return end
+				last = on
+				b.Text = label .. "\n" .. (on and "ON" or "OFF")
+				b.BackgroundColor3 = on and C.on or C.off
+			end
+			refresh()
+			m:Add(RunService.Heartbeat:Connect(refresh))
+
+			-- Kéo thả tự do (giới hạn trong màn hình); nếu không kéo thì coi là chạm -> đổi ON/OFF
+			local dragging, moved, dragStart, startPos = false, false, nil, nil
+			m:Add(b.InputBegan:Connect(function(inp)
+				if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+					dragging, moved, dragStart, startPos = true, false, inp.Position, b.Position
+					inp.Changed:Connect(function()
+						if inp.UserInputState == Enum.UserInputState.End then
+							dragging = false
+							if not moved then State:Set(flag, not State:Get(flag)) end
+						end
+					end)
 				end
-			end
-		end))
+			end))
+			m:Add(UIS.InputChanged:Connect(function(inp)
+				if dragging and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+					local delta = inp.Position - dragStart
+					if delta.Magnitude > 6 then moved = true end
+					if moved then
+						local size = gui.AbsoluteSize
+						local x = clamp(startPos.X.Offset + delta.X, 0, math.max(0, size.X - W))
+						local y = clamp(startPos.Y.Offset + delta.Y, 0, math.max(0, size.Y - H))
+						b.Position = UDim2.fromOffset(x, y)
+						FloatPos[flag] = b.Position
+					end
+				end
+			end))
+			m:Add(function() FloatPos[flag] = b.Position end) -- lưu chỗ cuối để bật lại đúng vị trí
+		end)
+	end
+
+	for _, t in ipairs(ALL_TOGGLES) do
+		makeFloatButton(t[1], t[2])
+	end
+	-- Mở sẵn 6 nút mặc định (All Mod Im, Fly Air, Fly Down, No Clip, Mod Yếu, Bay Màu)
+	for flag in pairs(DEFAULT_FLOAT) do
+		State:Set("FB_" .. flag, true)
 	end
 end
 
