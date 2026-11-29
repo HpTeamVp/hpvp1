@@ -75,7 +75,7 @@ end
 
 -- ===================== MODULE: StateManager =====================
 local State = {
-	Flags = { PTeam = true },
+	Flags = { PTeam = true, EspTeam = true },
 	Snap = {},
 	_l = {},
 	Cfg = {
@@ -1239,7 +1239,8 @@ function Esp:Update(dt)
 		end
 		if anyOn(PLAYER_FL) then
 			for _, pl in ipairs(Players:GetPlayers()) do
-				local ch = pl ~= LP and pl.Character
+				-- Chỉ Esp người KHÁC ĐỘI (bỏ qua đồng đội khi bật EspTeam)
+				local ch = pl ~= LP and not (S:Get("EspTeam") and pl.Team ~= nil and pl.Team == LP.Team) and pl.Character
 				local hum = ch and ch:FindFirstChildOfClass("Humanoid")
 				local r = ch and (ch:FindFirstChild("HumanoidRootPart") or ch.PrimaryPart)
 				if hum and r and hum.Health > 0 then
@@ -1718,6 +1719,7 @@ local PAGES = {
 		{ "n", "Phạm vi quét (Scan Range)", "ScanRange" },
 	} },
 	{ "Player", {
+		{ "t", "Chỉ Esp người khác đội", "EspTeam" },
 		{ "t", "Esp Line Player", "EspLinePlayer" },
 		{ "t", "Esp Box Player", "EspBoxPlayer" },
 		{ "t", "Esp Name Player", "EspNamePlayer" },
