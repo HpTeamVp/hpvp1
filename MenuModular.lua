@@ -1669,6 +1669,7 @@ local function fmt(v) return string.format("%g", math.floor(v * 10 + 0.5) / 10) 
 -- 6 tab: Main | Model | Aim Player | Esp Model (chỉ Esp mob/NPC) | Player (Esp người chơi) | Khác
 local PAGES = {
 	{ "Main", {
+		{ "t", "Kích hoạt Nút nổi", "FloatBtns" },
 		{ "t", "Tele Dron", "TeleDron" },
 		{ "n", "Tele Dron - Khoảng cách an toàn", "SafeHeight" },
 		{ "t", "Tele Kill", "TeleKill" },
@@ -1872,7 +1873,9 @@ local FLOAT_BTNS = {
 }
 
 function UI:Floating(root)
-	local gui = root:Add(new("ScreenGui", { Name = "DbgFloat", ResetOnSpawn = false, DisplayOrder = 110, IgnoreGuiInset = true }, PlayerGui))
+	local gui = root:Add(new("ScreenGui", { Name = "DbgFloat", ResetOnSpawn = false, DisplayOrder = 110, IgnoreGuiInset = true, Enabled = State:Get("FloatBtns") }, PlayerGui))
+	-- Công tắc "Kích hoạt Nút nổi" ở đầu tab Main: ON = hiện 6 nút, OFF = ẩn
+	State:Bind("FloatBtns", function(on) gui.Enabled = on end)
 	local vs = (cam() and cam().ViewportSize) or Vector2.new(800, 600)
 	local W, H = 76, 46
 
