@@ -152,7 +152,7 @@ local State = {
 		FlySpeed = 50, WalkSpeed = 32,
 		HitboxSize = 12, BurrowDepth = 12, HeadBury = 4,
 		BarrierSize = 14, LegLength = 20, NeckLength = 15,
-		CagePad = 3, FallSpeed = 80, WeakBury = 0.5, WeakReach = 15, AimFov = 150, AimRange = 300, ShopSpeed = 60,
+		CagePad = 3, FallSpeed = 80, WeakBury = 0.5, WeakReach = 15, AimFov = 150, AimRange = 300, ShopSpeed = 60, ShopSpread = 15,
 		AttackInterval = 0.15, AimSmooth = 0.35,
 	},
 	Range = {
@@ -162,7 +162,7 @@ local State = {
 		FlySpeed = { 5, 300 }, WalkSpeed = { 1, 300 },
 		HitboxSize = { 2, 60 }, BurrowDepth = { 2, 100 }, HeadBury = { 0.5, 20 },
 		BarrierSize = { 6, 60 }, LegLength = { 2, 100 }, NeckLength = { 2, 100 },
-		CagePad = { 1, 30 }, FallSpeed = { 10, 300 }, WeakBury = { 0.2, 0.9 }, WeakReach = { 5, 60 }, AimFov = { 20, 800 }, AimRange = { 20, 2000 }, AimSmooth = { 0.02, 1 }, ShopSpeed = { 10, 400 },
+		CagePad = { 1, 30 }, FallSpeed = { 10, 300 }, WeakBury = { 0.2, 0.9 }, WeakReach = { 5, 60 }, AimFov = { 20, 800 }, AimRange = { 20, 2000 }, AimSmooth = { 0.02, 1 }, ShopSpeed = { 10, 400 }, ShopSpread = { 2, 60 },
 	},
 }
 -- Các tính năng trong cùng nhóm không chạy cùng lúc (tránh tranh chấp CFrame/Velocity)
@@ -1509,11 +1509,16 @@ end
 -- Vị trí thả kế tiếp quanh chân người chơi: rải theo hình xoắn ốc góc vàng, bán kính tăng dần
 -- theo số lượng đã thả -> không bao giờ 2 vật phẩm rơi trùng đúng 1 điểm (tránh nổ vật lý bắn
 -- văng vật phẩm ra xa/xuống hư không).
+-- FIX "nhặt 1 cái, cả đám biến mất": nhiều game có sẵn cơ chế tự nhặt gộp mọi vật cùng loại trong
+-- 1 bán kính quanh chỗ tương tác (để đỡ phải nhặt từng cái). Gom hết log/coal/fuel sát ngay chân
+-- người chơi vô tình lọt vào đúng bán kính đó, nên nhặt 1 cái sẽ bị quét gộp theo cả cụm. Cách né:
+-- rải vật phẩm RỘNG hơn (chỉnh ở ô "Khoảng rải vật phẩm"), để chỉ còn tối đa 1-2 cái trong tầm
+-- nhặt gộp của game tại một thời điểm.
 local function nextDropOffset()
 	dropIndex += 1
 	local i = dropIndex
 	local ang = i * 2.399963 -- góc vàng (radian), rải đều không trùng hướng
-	local r = math.min(1.5 + i * 0.4, 8)
+	local r = math.min(2 + i * 0.6, State.Cfg.ShopSpread)
 	return Vector3.new(math.cos(ang) * r, 3 + (i % 5) * 0.3, math.sin(ang) * r)
 end
 
@@ -1958,6 +1963,7 @@ local PAGES = {
 		{ "t", "Kích hoạt Nút nổi", "FloatBtns" },
 		{ "t", "Test: Hút Log/Coal/Fuel về Player", "ShopPull" },
 		{ "n", "Tốc độ hút Shop", "ShopSpeed" },
+		{ "n", "Khoảng rải vật phẩm (né nhặt gộp)", "ShopSpread" },
 		{ "t", "Tele Dron", "TeleDron" },
 		{ "n", "Tele Dron - Khoảng cách an toàn", "SafeHeight" },
 		{ "t", "Tele Kill", "TeleKill" },
