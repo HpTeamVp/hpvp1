@@ -1468,13 +1468,25 @@ function AimP:Init()
 end
 
 -- ===================== MODULE: ShopMagnet (test) =====================
--- Quét TOÀN BẢN ĐỒ (không giới hạn 150 studs) tìm mọi BasePart/Model có chữ "shop" trong tên
--- (không phân biệt hoa thường), rồi kéo về quanh chân người chơi. Chỉ dùng để test vật phẩm shop.
-local ShopMagnet = {}
+-- Kéo MỌI vật phẩm (không lọc theo tên) nằm trong workspace.Items.Log về quanh chân người chơi.
+-- Đổi ITEM_PATH nếu vật phẩm nằm ở chỗ khác trong game của bạn, ví dụ { "Items" } cho workspace.Items.
+local ShopMagnet = { warned = false }
+local ITEM_PATH = { "Items", "Log" } -- workspace.Items.Log
 
-local function shopTop(inst)
+local function itemFolder()
+	local cur = Workspace
+	for _, name in ipairs(ITEM_PATH) do
+		cur = cur and cur:FindFirstChild(name)
+		if not cur then return nil end
+	end
+	return cur
+end
+
+local function shopTop(inst, root)
 	if inst:IsA("Model") then return inst end
-	return inst:FindFirstAncestorOfClass("Model") or inst
+	local m = inst:FindFirstAncestorOfClass("Model")
+	if m and m:IsDescendantOf(root) then return m end -- chỉ gom nhóm nếu Model đó vẫn nằm trong folder vật phẩm
+	return inst
 end
 
 local function shopSnap(top)
@@ -1509,15 +1521,19 @@ end
 
 function ShopMagnet:Init()
 	feature("ShopPull", function(m)
+		local folder = itemFolder()
+		if not folder then
+			warn(("[Panel] Không thấy workspace.%s - kiểm tra lại ITEM_PATH trong module ShopMagnet"):format(table.concat(ITEM_PATH, ".")))
+			return
+		end
+
 		local cand = {}
 		local function add(inst)
-			if (inst:IsA("BasePart") or inst:IsA("Model")) and string.find(string.lower(inst.Name), "shop") then
-				cand[inst] = true
-			end
+			if inst:IsA("BasePart") or inst:IsA("Model") then cand[inst] = true end
 		end
-		for _, inst in ipairs(Workspace:GetDescendants()) do add(inst) end
-		m:Add(Workspace.DescendantAdded:Connect(add))
-		m:Add(Workspace.DescendantRemoving:Connect(function(inst) cand[inst] = nil end))
+		for _, inst in ipairs(folder:GetDescendants()) do add(inst) end
+		m:Add(folder.DescendantAdded:Connect(add))
+		m:Add(folder.DescendantRemoving:Connect(function(inst) cand[inst] = nil end))
 
 		local recs = {} -- top (Model/BasePart) -> { snap, offset }
 		m:Add(RunService.Heartbeat:Connect(function(dt)
@@ -1525,7 +1541,7 @@ function ShopMagnet:Init()
 			if not hrp then return end
 			for inst in pairs(cand) do
 				if inst.Parent then
-					local top = shopTop(inst)
+					local top = shopTop(inst, folder)
 					if not recs[top] then
 						local ang, r = math.random() * math.pi * 2, math.random(3, 8)
 						recs[top] = { snap = shopSnap(top), offset = Vector3.new(math.cos(ang) * r, 2, math.sin(ang) * r) }
@@ -1828,7 +1844,7 @@ local function fmt(v) return string.format("%g", math.floor(v * 10 + 0.5) / 10) 
 local PAGES = {
 	{ "Main", {
 		{ "t", "Kích hoạt Nút nổi", "FloatBtns" },
-		{ "t", "Test: Hút đồ Shop", "ShopPull" },
+		{ "t", "Test: Hút đồ (Items.Log)", "ShopPull" },
 		{ "n", "Tốc độ hút Shop", "ShopSpeed" },
 		{ "t", "Tele Dron", "TeleDron" },
 		{ "n", "Tele Dron - Khoảng cách an toàn", "SafeHeight" },
