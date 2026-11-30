@@ -1476,7 +1476,7 @@ end
 -- chân người chơi, tới nơi thì trả vật lý (hết lơ lửng) và gọi StopDraggingItem.
 local ShopMagnet = {}
 local ITEM_PARENT_PATH = { "Items" } -- workspace.Items (cha chứa mọi vật phẩm thả trong map)
-local KEYWORDS = { "log", "coal" }    -- khớp theo TIỀN TỐ tên, thêm từ khoá nếu muốn hút thêm loại khác
+local KEYWORDS = { "log", "coal", "fuel canister" } -- khớp theo TIỀN TỐ tên, thêm từ khoá nếu muốn hút thêm loại khác
 local CAMPFIRE_NAME = "campfire"
 local DROP_RADIUS = 2
 
@@ -1569,8 +1569,14 @@ end
 
 local function campfireSpot(cf)
 	local pos = cf:IsA("Model") and cf:GetPivot().Position or cf.Position
-	local h = cf:IsA("Model") and select(2, pcall(function() return cf:GetExtentsSize() end)) or cf.Size
-	return pos, (h and h.Y or 2)
+	local h = 2 -- mặc định an toàn nếu không đọc được kích thước
+	if cf:IsA("Model") then
+		local ok, size = pcall(function() return cf:GetExtentsSize() end)
+		if ok and size then h = size.Y end
+	elseif cf:IsA("BasePart") then
+		h = cf.Size.Y
+	end
+	return pos, h
 end
 
 -- >>> HOOK: báo hệ thống kéo-thả của game là BẮT ĐẦU kéo 1 vật phẩm <<<
@@ -1651,7 +1657,7 @@ function ShopMagnet:Init()
 							else
 								offset = Vector3.new(math.cos(ang) * r + math.cos(ang) * 4, 3, math.sin(ang) * r + math.sin(ang) * 4) -- quanh chân người chơi
 							end
-							recs[top] = { snap = shopSnap(top), offset = offset, useCampfire = useCampfire }
+							recs[top] = { snap = shopSnap(top), offset = offset, useCampfire = useCampfire, t0 = os.clock() }
 							pcall(Combat.StartDragHook, top) -- báo game bắt đầu kéo món đồ này
 						end)
 					end
@@ -1670,7 +1676,8 @@ function ShopMagnet:Init()
 						local cur = shopPos(top)
 						local delta = target - cur
 						local dist = delta.Magnitude
-						if dist < 2.5 then
+						local timedOut = os.clock() - rec.t0 > 15 -- quá 15s chưa tới nơi -> ép hạ cánh tại chỗ, không để lơ lửng mãi
+						if dist < 2.5 or timedOut then
 							-- FIX lơ lửng: đặt đúng lên bề mặt thật rồi trả vật lý để nó tự rơi/ổn định
 							local half = shopHalfHeight(top)
 							local gy = surfaceY(cur, top)
