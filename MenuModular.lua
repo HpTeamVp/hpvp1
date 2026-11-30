@@ -1468,47 +1468,33 @@ function AimP:Init()
 end
 
 -- ===================== MODULE: ShopMagnet (test) =====================
--- Kéo MỌI vật phẩm trong các thư mục liệt kê ở ITEM_PATHS về gần "Campfire" (nếu tìm thấy) hoặc
--- quanh chân người chơi, rồi TỰ ĐỘNG THẢ XUỐNG (trả lại vật lý) để nó rơi và nằm yên trên bề mặt
--- thật (sàn/lửa trại), không còn lơ lửng neo cứng trên không.
+-- Quét TOÀN BẢN ĐỒ (không giới hạn thư mục/phạm vi) tìm MỌI BasePart/Model có tên chứa "log" hoặc
+-- "coal" (không phân biệt hoa thường), kéo hết về Campfire nếu tìm thấy (để làm nhiên liệu), hoặc
+-- về quanh chân người chơi nếu chưa có Campfire; khi tới nơi thì trả vật lý (hết lơ lửng) và gọi
+-- StopDraggingItem để báo hệ thống kéo-thả của game là đã thả xong món đồ này.
 local ShopMagnet = {}
-local ITEM_PATHS = {
-	{ "Items", "Log" },  -- workspace.Items.Log
-	{ "Items", "Coal" }, -- workspace.Items.Coal
-}
-local CAMPFIRE_NAME = "campfire" -- khớp không phân biệt hoa thường, so khớp theo tên chứa chuỗi này
-local DROP_RADIUS = 2            -- bán kính rải xung quanh điểm thả (tránh chồng khít lên nhau)
+local KEYWORDS = { "log", "coal" } -- thêm từ khoá vào đây nếu muốn hút thêm loại vật phẩm khác
+local CAMPFIRE_NAME = "campfire"
+local DROP_RADIUS = 2
 
--- Tìm theo đúng tên trước, không thấy thì dò không phân biệt hoa thường (phòng khi gõ sai tên Instance)
-local function resolvePath(path)
-	local cur = Workspace
-	for _, name in ipairs(path) do
-		if not cur then return nil end
-		local nxt = cur:FindFirstChild(name)
-		if not nxt then
-			local low = string.lower(name)
-			for _, ch in ipairs(cur:GetChildren()) do
-				if string.lower(ch.Name) == low then
-					nxt = ch
-					break
-				end
-			end
-		end
-		cur = nxt
+local function matchesKeyword(name)
+	local low = string.lower(name)
+	for _, k in ipairs(KEYWORDS) do
+		if string.find(low, k) then return true end
 	end
-	return cur
+	return false
 end
 
--- Gom theo Model nếu Model đó nằm trong 1 trong các folder đang theo dõi, để kéo nguyên khối
-local function shopTop(inst, folders)
-	if inst:IsA("Model") then return inst end
-	local mdl = inst:FindFirstAncestorOfClass("Model")
-	if mdl then
-		for _, f in ipairs(folders) do
-			if mdl:IsDescendantOf(f) then return mdl end
-		end
+-- CHỈ gom theo Model cha khi chính Model cha đó CŨNG khớp từ khoá (ví dụ Model "LogPile" chứa
+-- nhiều part gỗ) -> không bao giờ lỡ gom nhầm cả bản đồ lớn vào làm "1 vật phẩm" như trước.
+local function shopTop(inst)
+	local top = inst
+	local parent = top.Parent
+	while parent and parent ~= Workspace and parent:IsA("Model") and matchesKeyword(parent.Name) do
+		top = parent
+		parent = top.Parent
 	end
-	return inst
+	return top
 end
 
 local function shopSnap(top)
@@ -1550,8 +1536,8 @@ local function shopHalfHeight(top)
 	return top.Size.Y / 2
 end
 
--- Raycast thẳng xuống để tìm bề mặt thật (sàn, hoặc mặt trên của Campfire) tại 1 toạ độ X/Z,
--- loại trừ chính vật phẩm + nhân vật + các folder rào/kính của panel (RayIgnore) khỏi tia quét.
+-- Raycast thẳng xuống để tìm bề mặt thật (sàn, hoặc mặt trên Campfire), loại trừ chính vật phẩm,
+-- nhân vật và các folder rào/kính của panel (RayIgnore) khỏi tia quét.
 local function surfaceY(pos, self_)
 	local rp = RaycastParams.new()
 	rp.FilterType = Enum.RaycastFilterType.Exclude
@@ -1562,7 +1548,6 @@ local function surfaceY(pos, self_)
 	return hit and hit.Position.Y or pos.Y
 end
 
--- Tìm "Campfire": quét tên chứa CAMPFIRE_NAME (không phân biệt hoa thường) trong Workspace
 local function findCampfire()
 	for _, inst in ipairs(Workspace:GetDescendants()) do
 		if (inst:IsA("Model") or inst:IsA("BasePart")) and string.find(string.lower(inst.Name), CAMPFIRE_NAME) then
@@ -1578,38 +1563,40 @@ local function campfireSpot(cf)
 	return pos, (h and h.Y or 2)
 end
 
+-- >>> HOOK: báo hệ thống kéo-thả của game là đã thả xong 1 vật phẩm <<<
+-- Mặc định thử gọi _G.StopDraggingItem(item) nếu game có hàm toàn cục này, rồi thử RemoteEvent
+-- "StopDraggingItem" trong ReplicatedStorage. Game bạn dùng cách khác thì sửa thẳng hàm này.
+Combat.StopDragHook = function(item)
+	local g = rawget(_G, "StopDraggingItem")
+	if typeof(g) == "function" then
+		pcall(g, item)
+		return
+	end
+	local evt = game:GetService("ReplicatedStorage"):FindFirstChild("StopDraggingItem")
+	if evt and evt:IsA("RemoteEvent") then
+		pcall(function() evt:FireServer(item) end)
+	end
+end
+
 function ShopMagnet:Init()
 	feature("ShopPull", function(m)
-		local folders = {}
-		for _, path in ipairs(ITEM_PATHS) do
-			local f = resolvePath(path)
-			if f then
-				folders[#folders + 1] = f
-			else
-				warn(("[Panel] Không thấy workspace.%s - kiểm tra lại ITEM_PATHS trong module ShopMagnet"):format(table.concat(path, ".")))
-			end
-		end
-		if #folders == 0 then return end
-
 		-- Vật phẩm đã thả xong sẽ không bị hút lại nữa, trừ khi nó biến mất rồi xuất hiện lại
 		-- (ví dụ người chơi nhặt lên, hoặc item despawn rồi spawn mới). Bảng yếu để không rò rỉ bộ nhớ.
 		local settled = setmetatable({}, { __mode = "k" })
 		local cand = {}
 		local function add(inst)
-			if inst:IsA("BasePart") or inst:IsA("Model") then cand[inst] = true end
+			if (inst:IsA("BasePart") or inst:IsA("Model")) and matchesKeyword(inst.Name) then cand[inst] = true end
 		end
-		for _, folder in ipairs(folders) do
-			for _, inst in ipairs(folder:GetDescendants()) do add(inst) end
-			m:Add(folder.DescendantAdded:Connect(add))
-			m:Add(folder.DescendantRemoving:Connect(function(inst)
-				cand[inst] = nil
-				settled[inst] = nil -- item mất khỏi folder (nhặt/despawn) -> xoá đánh dấu
-			end))
-		end
+		for _, inst in ipairs(Workspace:GetDescendants()) do add(inst) end
+		m:Add(Workspace.DescendantAdded:Connect(add))
+		m:Add(Workspace.DescendantRemoving:Connect(function(inst)
+			cand[inst] = nil
+			settled[inst] = nil
+		end))
 
 		-- Tìm lại Campfire định kỳ (phòng khi nó spawn muộn hơn lúc bật tính năng)
 		local campfire, cfAcc = findCampfire(), 2
-		local recs = {} -- top (Model/BasePart) -> { snap, offset }
+		local recs = {} -- top (Model/BasePart) -> { snap, offset, useCampfire }
 		m:Add(RunService.Heartbeat:Connect(function(dt)
 			local _, hrp = me()
 			if not hrp then return end
@@ -1622,17 +1609,17 @@ function ShopMagnet:Init()
 
 			for inst in pairs(cand) do
 				if inst.Parent then
-					local top = shopTop(inst, folders)
+					local top = shopTop(inst)
 					if not recs[top] and not settled[top] then
 						local ang, r = math.random() * math.pi * 2, math.random() * DROP_RADIUS
-						local offset
-						if campfire and campfire.Parent then
+						local offset, useCampfire = nil, campfire ~= nil and campfire.Parent ~= nil
+						if useCampfire then
 							local _, h = campfireSpot(campfire)
 							offset = Vector3.new(math.cos(ang) * r, h / 2 + 2, math.sin(ang) * r) -- thả từ trên xuống lửa
 						else
 							offset = Vector3.new(math.cos(ang) * r + math.cos(ang) * 4, 3, math.sin(ang) * r + math.sin(ang) * 4) -- quanh chân người chơi
 						end
-						recs[top] = { snap = shopSnap(top), offset = offset, useCampfire = campfire ~= nil and campfire.Parent ~= nil }
+						recs[top] = { snap = shopSnap(top), offset = offset, useCampfire = useCampfire }
 					end
 				else
 					cand[inst] = nil
@@ -1649,14 +1636,14 @@ function ShopMagnet:Init()
 					local delta = target - cur
 					local dist = delta.Magnitude
 					if dist < 2.5 then
-						-- FIX lơ lửng: đặt đúng lên bề mặt thật rồi TRẢ VẬT LÝ để nó tự rơi/ổn định,
-						-- thay vì giữ neo cứng lưng chừng không trung như trước.
+						-- FIX lơ lửng: đặt đúng lên bề mặt thật rồi trả vật lý để nó tự rơi/ổn định
 						local half = shopHalfHeight(top)
 						local gy = surfaceY(cur, top)
 						shopSetPos(top, Vector3.new(cur.X, gy + half + 0.05, cur.Z))
 						shopRestore(rec.snap)
 						recs[top] = nil
 						settled[top] = true
+						pcall(Combat.StopDragHook, top) -- báo game đã thả xong món đồ này
 					else
 						shopSetPos(top, cur + delta.Unit * math.min(dist, State.Cfg.ShopSpeed * dt))
 					end
@@ -1940,7 +1927,7 @@ local function fmt(v) return string.format("%g", math.floor(v * 10 + 0.5) / 10) 
 local PAGES = {
 	{ "Main", {
 		{ "t", "Kích hoạt Nút nổi", "FloatBtns" },
-		{ "t", "Test: Hút đồ (Items.Log)", "ShopPull" },
+		{ "t", "Test: Hút Coal & Log (toàn map)", "ShopPull" },
 		{ "n", "Tốc độ hút Shop", "ShopSpeed" },
 		{ "t", "Tele Dron", "TeleDron" },
 		{ "n", "Tele Dron - Khoảng cách an toàn", "SafeHeight" },
