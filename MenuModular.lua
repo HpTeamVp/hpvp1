@@ -1619,14 +1619,15 @@ function ShopMagnet:Init()
 		-- (ví dụ người chơi nhặt lên, hoặc item despawn rồi spawn mới). Bảng yếu để không rò rỉ bộ nhớ.
 		local settled = setmetatable({}, { __mode = "k" })
 		local cand = {}
-		-- CHỈ xét CON TRỰC TIẾP của Items (mỗi con = 1 vật phẩm) -> bắt được MỌI bản sao trùng
-		-- tiền tố (Log, Log2, Coal3, Fuel Canister2...), không gộp nhầm nhiều vật thành "1 vật".
+		-- Quét MỌI cấp (không chỉ con trực tiếp) trong workspace.Items, phòng khi vật phẩm nằm
+		-- trong thư mục con lồng sâu hơn. Mỗi vật khớp tên vẫn là "1 vật" riêng (không gộp theo
+		-- Model cha) -> bắt được MỌI bản sao trùng tiền tố (Log, Log2, Coal3, Fuel Canister2...).
 		local function add(inst)
 			if (inst:IsA("BasePart") or inst:IsA("Model")) and nameMatches(inst.Name) then cand[inst] = true end
 		end
-		for _, ch in ipairs(folder:GetChildren()) do add(ch) end
-		m:Add(folder.ChildAdded:Connect(add))
-		m:Add(folder.ChildRemoved:Connect(function(inst)
+		for _, inst in ipairs(folder:GetDescendants()) do add(inst) end
+		m:Add(folder.DescendantAdded:Connect(add))
+		m:Add(folder.DescendantRemoving:Connect(function(inst)
 			cand[inst] = nil
 			settled[inst] = nil -- item mất khỏi folder (nhặt/despawn) -> xoá đánh dấu
 		end))
