@@ -1468,24 +1468,43 @@ function AimP:Init()
 end
 
 -- ===================== MODULE: ShopMagnet (test) =====================
--- Kéo MỌI vật phẩm (không lọc theo tên) nằm trong workspace.Items.Log về quanh chân người chơi.
--- Đổi ITEM_PATH nếu vật phẩm nằm ở chỗ khác trong game của bạn, ví dụ { "Items" } cho workspace.Items.
-local ShopMagnet = { warned = false }
-local ITEM_PATH = { "Items" } -- lọc mọi thứ trong workspace.Items.*
+-- Kéo MỌI vật phẩm trong các thư mục liệt kê ở ITEM_PATHS về quanh chân người chơi rồi DỪNG LẠI
+-- tại chỗ (không thả rơi vật lý). Thêm/bớt dòng trong ITEM_PATHS để đổi nơi cần hút.
+local ShopMagnet = {}
+local ITEM_PATHS = {
+	{ "Items", "Log" },  -- workspace.Items.Log
+	{ "Items", "Coal" }, -- workspace.Items.Coal
+}
 
-local function itemFolder()
+-- Tìm theo đúng tên trước, không thấy thì dò không phân biệt hoa thường (phòng khi gõ sai tên Instance)
+local function resolvePath(path)
 	local cur = Workspace
-	for _, name in ipairs(ITEM_PATH) do
-		cur = cur and cur:FindFirstChild(name)
+	for _, name in ipairs(path) do
 		if not cur then return nil end
+		local nxt = cur:FindFirstChild(name)
+		if not nxt then
+			local low = string.lower(name)
+			for _, ch in ipairs(cur:GetChildren()) do
+				if string.lower(ch.Name) == low then
+					nxt = ch
+					break
+				end
+			end
+		end
+		cur = nxt
 	end
 	return cur
 end
 
-local function shopTop(inst, root)
+-- Gom theo Model nếu Model đó nằm trong 1 trong các folder đang theo dõi, để kéo nguyên khối
+local function shopTop(inst, folders)
 	if inst:IsA("Model") then return inst end
-	local m = inst:FindFirstAncestorOfClass("Model")
-	if m and m:IsDescendantOf(root) then return m end -- chỉ gom nhóm nếu Model đó vẫn nằm trong folder vật phẩm
+	local mdl = inst:FindFirstAncestorOfClass("Model")
+	if mdl then
+		for _, f in ipairs(folders) do
+			if mdl:IsDescendantOf(f) then return mdl end
+		end
+	end
 	return inst
 end
 
@@ -1521,22 +1540,32 @@ end
 
 function ShopMagnet:Init()
 	feature("ShopPull", function(m)
-		-- Vật phẩm đã thả xong sẽ không bị hút lại nữa (chỉ gỡ đánh dấu khi nó biến mất khỏi folder,
-		-- ví dụ người chơi nhặt lên hoặc item despawn). Bảng yếu để không rò rỉ bộ nhớ.
-		local settled = setmetatable({}, { __mode = "k" })
-		local folder = itemFolder()
-		if not folder then
-			warn(("[Panel] Không thấy workspace.%s - kiểm tra lại ITEM_PATH trong module ShopMagnet"):format(table.concat(ITEM_PATH, ".")))
-			return
+		local folders = {}
+		for _, path in ipairs(ITEM_PATHS) do
+			local f = resolvePath(path)
+			if f then
+				folders[#folders + 1] = f
+			else
+				warn(("[Panel] Không thấy workspace.%s - kiểm tra lại ITEM_PATHS trong module ShopMagnet"):format(table.concat(path, ".")))
+			end
 		end
+		if #folders == 0 then return end
 
+		-- Vật phẩm đã thả xong sẽ không bị hút lại nữa, trừ khi nó biến mất rồi xuất hiện lại
+		-- (ví dụ người chơi nhặt lên, hoặc item despawn rồi spawn mới). Bảng yếu để không rò rỉ bộ nhớ.
+		local settled = setmetatable({}, { __mode = "k" })
 		local cand = {}
 		local function add(inst)
 			if inst:IsA("BasePart") or inst:IsA("Model") then cand[inst] = true end
 		end
-		for _, inst in ipairs(folder:GetDescendants()) do add(inst) end
-		m:Add(folder.DescendantAdded:Connect(add))
-		m:Add(folder.DescendantRemoving:Connect(function(inst) cand[inst] = nil end))
+		for _, folder in ipairs(folders) do
+			for _, inst in ipairs(folder:GetDescendants()) do add(inst) end
+			m:Add(folder.DescendantAdded:Connect(add))
+			m:Add(folder.DescendantRemoving:Connect(function(inst)
+				cand[inst] = nil
+				settled[inst] = nil -- item mất khỏi folder (nhặt/despawn) -> xoá đánh dấu
+			end))
+		end
 
 		local recs = {} -- top (Model/BasePart) -> { snap, offset }
 		m:Add(RunService.Heartbeat:Connect(function(dt)
@@ -1544,14 +1573,13 @@ function ShopMagnet:Init()
 			if not hrp then return end
 			for inst in pairs(cand) do
 				if inst.Parent then
-					local top = shopTop(inst, folder)
+					local top = shopTop(inst, folders)
 					if not recs[top] and not settled[top] then
 						local ang, r = math.random() * math.pi * 2, math.random(3, 8)
 						recs[top] = { snap = shopSnap(top), offset = Vector3.new(math.cos(ang) * r, 2, math.sin(ang) * r) }
 					end
 				else
 					cand[inst] = nil
-					settled[inst] = nil -- item mất khỏi folder (nhặt/despawn) -> xoá đánh dấu
 				end
 			end
 			for top, rec in pairs(recs) do
@@ -1563,9 +1591,9 @@ function ShopMagnet:Init()
 					local delta = target - cur
 					local dist = delta.Magnitude
 					if dist < 3 then
-						shopRestore(rec.snap) -- đã tới nơi: trả lại vật lý bình thường, để rơi xuống đất
+						-- Đã tới nơi: DỪNG LẠI tại chỗ (giữ neo, không trả vật lý/không rơi), không hút lại nữa
 						recs[top] = nil
-						settled[top] = true -- đã thả rồi, không hút lại khi folder vẫn còn thấy nó
+						settled[top] = true
 					else
 						shopSetPos(top, cur + delta.Unit * math.min(dist, State.Cfg.ShopSpeed * dt))
 					end
