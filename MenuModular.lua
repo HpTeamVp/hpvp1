@@ -1468,19 +1468,26 @@ function AimP:Init()
 end
 
 -- ===================== MODULE: ShopMagnet (test) =====================
--- Quét ĐÚNG 2 thư mục workspace.Items.Log và workspace.Items.Coal (không dò tên theo từ khoá nữa,
--- để tránh bắt nhầm vật không liên quan). Mỗi vật phẩm: gọi RequestStartDragging khi bắt đầu kéo,
--- bay về Campfire (nếu có) hoặc quanh chân người chơi, tới nơi thì trả vật lý (hết lơ lửng) và
--- gọi StopDraggingItem để báo hệ thống kéo-thả của game là đã thả xong.
+-- Quét workspace.Items, lấy TẤT CẢ con trực tiếp có tên bắt đầu bằng "Log" hoặc "Coal" (không
+-- phân biệt hoa/thường) - khớp theo TIỀN TỐ nên bắt được cả những bản sao Roblox tự đặt tên thêm
+-- số khi trùng tên (Log, Log2, Log3, Coal, Coal2...). FIX so với bản trước: bản trước dùng
+-- FindFirstChild("Log")/("Coal") nên chỉ lấy đúng 1 item đầu tiên, bỏ sót mọi bản sao còn lại.
+-- Mỗi vật phẩm: gọi RequestStartDragging khi bắt đầu kéo, bay về Campfire (nếu có) hoặc quanh
+-- chân người chơi, tới nơi thì trả vật lý (hết lơ lửng) và gọi StopDraggingItem.
 local ShopMagnet = {}
-local ITEM_PATHS = {
-	{ "Items", "Log" },  -- workspace.Items.Log
-	{ "Items", "Coal" }, -- workspace.Items.Coal
-}
+local ITEM_PARENT_PATH = { "Items" } -- workspace.Items (cha chứa mọi vật phẩm thả trong map)
+local KEYWORDS = { "log", "coal" }    -- khớp theo TIỀN TỐ tên, thêm từ khoá nếu muốn hút thêm loại khác
 local CAMPFIRE_NAME = "campfire"
 local DROP_RADIUS = 2
 
--- Tìm theo đúng tên trước, không thấy thì dò không phân biệt hoa thường (phòng khi gõ sai tên Instance)
+local function nameMatches(name)
+	local low = string.lower(name)
+	for _, k in ipairs(KEYWORDS) do
+		if low:sub(1, #k) == k then return true end -- tiền tố: "log", "log2", "logpile"... đều khớp "log"
+	end
+	return false
+end
+
 local function resolvePath(path)
 	local cur = Workspace
 	for _, name in ipairs(path) do
@@ -1498,19 +1505,6 @@ local function resolvePath(path)
 		cur = nxt
 	end
 	return cur
-end
-
--- Gom theo Model cha CHỈ KHI Model đó nằm trong 1 trong các folder đang theo dõi, để kéo nguyên
--- khối 1 vật phẩm nhiều part -> không bao giờ lỡ gom nhầm cả bản đồ vào làm "1 vật phẩm".
-local function shopTop(inst, folders)
-	if inst:IsA("Model") then return inst end
-	local mdl = inst:FindFirstAncestorOfClass("Model")
-	if mdl then
-		for _, f in ipairs(folders) do
-			if mdl:IsDescendantOf(f) then return mdl end
-		end
-	end
-	return inst
 end
 
 local function shopSnap(top)
@@ -1609,32 +1603,27 @@ end
 
 function ShopMagnet:Init()
 	feature("ShopPull", function(m)
-		local folders = {}
-		for _, path in ipairs(ITEM_PATHS) do
-			local f = resolvePath(path)
-			if f then
-				folders[#folders + 1] = f
-			else
-				warn(("[Panel] Không thấy workspace.%s - kiểm tra lại ITEM_PATHS trong module ShopMagnet"):format(table.concat(path, ".")))
-			end
+		local folder = resolvePath(ITEM_PARENT_PATH)
+		if not folder then
+			warn(("[Panel] Không thấy workspace.%s - kiểm tra lại ITEM_PARENT_PATH trong module ShopMagnet"):format(table.concat(ITEM_PARENT_PATH, ".")))
+			return
 		end
-		if #folders == 0 then return end
 
 		-- Vật phẩm đã thả xong sẽ không bị hút lại nữa, trừ khi nó biến mất rồi xuất hiện lại
 		-- (ví dụ người chơi nhặt lên, hoặc item despawn rồi spawn mới). Bảng yếu để không rò rỉ bộ nhớ.
 		local settled = setmetatable({}, { __mode = "k" })
 		local cand = {}
+		-- CHỈ xét CON TRỰC TIẾP của Items (mỗi con = 1 vật phẩm) -> không gộp nhầm nhiều vật phẩm
+		-- khác nhau thành "1 vật", và bắt được MỌI bản sao trùng tiền tố (Log, Log2, Coal3...).
 		local function add(inst)
-			if inst:IsA("BasePart") or inst:IsA("Model") then cand[inst] = true end
+			if (inst:IsA("BasePart") or inst:IsA("Model")) and nameMatches(inst.Name) then cand[inst] = true end
 		end
-		for _, folder in ipairs(folders) do
-			for _, inst in ipairs(folder:GetDescendants()) do add(inst) end
-			m:Add(folder.DescendantAdded:Connect(add))
-			m:Add(folder.DescendantRemoving:Connect(function(inst)
-				cand[inst] = nil
-				settled[inst] = nil -- item mất khỏi folder (nhặt/despawn) -> xoá đánh dấu
-			end))
-		end
+		for _, ch in ipairs(folder:GetChildren()) do add(ch) end
+		m:Add(folder.ChildAdded:Connect(add))
+		m:Add(folder.ChildRemoved:Connect(function(inst)
+			cand[inst] = nil
+			settled[inst] = nil -- item mất khỏi folder (nhặt/despawn) -> xoá đánh dấu
+		end))
 
 		-- Tìm lại Campfire định kỳ (phòng khi nó spawn muộn hơn lúc bật tính năng)
 		local campfire, cfAcc = findCampfire(), 2
@@ -1649,23 +1638,25 @@ function ShopMagnet:Init()
 				campfire = findCampfire()
 			end
 
-			for inst in pairs(cand) do
-				if inst.Parent then
-					local top = shopTop(inst, folders)
+			-- Mỗi item xử lý trong pcall riêng: 1 item lỗi không làm hỏng/ dừng cả lượt quét các item khác
+			for top in pairs(cand) do
+				if top.Parent then
 					if not recs[top] and not settled[top] then
-						local ang, r = math.random() * math.pi * 2, math.random() * DROP_RADIUS
-						local offset, useCampfire = nil, campfire ~= nil and campfire.Parent ~= nil
-						if useCampfire then
-							local _, h = campfireSpot(campfire)
-							offset = Vector3.new(math.cos(ang) * r, h / 2 + 2, math.sin(ang) * r) -- thả từ trên xuống lửa
-						else
-							offset = Vector3.new(math.cos(ang) * r + math.cos(ang) * 4, 3, math.sin(ang) * r + math.sin(ang) * 4) -- quanh chân người chơi
-						end
-						recs[top] = { snap = shopSnap(top), offset = offset, useCampfire = useCampfire }
-						pcall(Combat.StartDragHook, top) -- báo game bắt đầu kéo món đồ này
+						pcall(function()
+							local ang, r = math.random() * math.pi * 2, math.random() * DROP_RADIUS
+							local offset, useCampfire = nil, campfire ~= nil and campfire.Parent ~= nil
+							if useCampfire then
+								local _, h = campfireSpot(campfire)
+								offset = Vector3.new(math.cos(ang) * r, h / 2 + 2, math.sin(ang) * r) -- thả từ trên xuống lửa
+							else
+								offset = Vector3.new(math.cos(ang) * r + math.cos(ang) * 4, 3, math.sin(ang) * r + math.sin(ang) * 4) -- quanh chân người chơi
+							end
+							recs[top] = { snap = shopSnap(top), offset = offset, useCampfire = useCampfire }
+							pcall(Combat.StartDragHook, top) -- báo game bắt đầu kéo món đồ này
+						end)
 					end
 				else
-					cand[inst] = nil
+					cand[top] = nil
 				end
 			end
 
@@ -1673,23 +1664,26 @@ function ShopMagnet:Init()
 				if not top.Parent then
 					recs[top] = nil -- vật phẩm bị huỷ giữa chừng
 				else
-					local base = (rec.useCampfire and campfire and campfire.Parent) and campfireSpot(campfire) or hrp.Position
-					local target = base + rec.offset
-					local cur = shopPos(top)
-					local delta = target - cur
-					local dist = delta.Magnitude
-					if dist < 2.5 then
-						-- FIX lơ lửng: đặt đúng lên bề mặt thật rồi trả vật lý để nó tự rơi/ổn định
-						local half = shopHalfHeight(top)
-						local gy = surfaceY(cur, top)
-						shopSetPos(top, Vector3.new(cur.X, gy + half + 0.05, cur.Z))
-						shopRestore(rec.snap)
-						recs[top] = nil
-						settled[top] = true
-						pcall(Combat.StopDragHook, top) -- báo game đã thả xong món đồ này
-					else
-						shopSetPos(top, cur + delta.Unit * math.min(dist, State.Cfg.ShopSpeed * dt))
-					end
+					local ok = pcall(function()
+						local base = (rec.useCampfire and campfire and campfire.Parent) and campfireSpot(campfire) or hrp.Position
+						local target = base + rec.offset
+						local cur = shopPos(top)
+						local delta = target - cur
+						local dist = delta.Magnitude
+						if dist < 2.5 then
+							-- FIX lơ lửng: đặt đúng lên bề mặt thật rồi trả vật lý để nó tự rơi/ổn định
+							local half = shopHalfHeight(top)
+							local gy = surfaceY(cur, top)
+							shopSetPos(top, Vector3.new(cur.X, gy + half + 0.05, cur.Z))
+							shopRestore(rec.snap)
+							recs[top] = nil
+							settled[top] = true
+							pcall(Combat.StopDragHook, top) -- báo game đã thả xong món đồ này
+						else
+							shopSetPos(top, cur + delta.Unit * math.min(dist, State.Cfg.ShopSpeed * dt))
+						end
+					end)
+					if not ok then recs[top] = nil end -- item lỗi giữa chừng -> bỏ qua, không kẹt vòng lặp
 				end
 			end
 		end))
@@ -1970,7 +1964,7 @@ local function fmt(v) return string.format("%g", math.floor(v * 10 + 0.5) / 10) 
 local PAGES = {
 	{ "Main", {
 		{ "t", "Kích hoạt Nút nổi", "FloatBtns" },
-		{ "t", "Test: Hút Coal & Log (Items.Log/Coal)", "ShopPull" },
+		{ "t", "Test: Hút hết Coal & Log (Items.*)", "ShopPull" },
 		{ "n", "Tốc độ hút Shop", "ShopSpeed" },
 		{ "t", "Tele Dron", "TeleDron" },
 		{ "n", "Tele Dron - Khoảng cách an toàn", "SafeHeight" },
