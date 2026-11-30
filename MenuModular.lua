@@ -152,7 +152,7 @@ local State = {
 		FlySpeed = 50, WalkSpeed = 32,
 		HitboxSize = 12, BurrowDepth = 12, HeadBury = 4,
 		BarrierSize = 14, LegLength = 20, NeckLength = 15,
-		CagePad = 3, FallSpeed = 80, WeakBury = 0.5, WeakReach = 15, AimFov = 150, AimRange = 300,
+		CagePad = 3, FallSpeed = 80, WeakBury = 0.5, WeakReach = 15, AimFov = 150, AimRange = 300, ShopSpeed = 60,
 		AttackInterval = 0.15, AimSmooth = 0.35,
 	},
 	Range = {
@@ -162,7 +162,7 @@ local State = {
 		FlySpeed = { 5, 300 }, WalkSpeed = { 1, 300 },
 		HitboxSize = { 2, 60 }, BurrowDepth = { 2, 100 }, HeadBury = { 0.5, 20 },
 		BarrierSize = { 6, 60 }, LegLength = { 2, 100 }, NeckLength = { 2, 100 },
-		CagePad = { 1, 30 }, FallSpeed = { 10, 300 }, WeakBury = { 0.2, 0.9 }, WeakReach = { 5, 60 }, AimFov = { 20, 800 }, AimRange = { 20, 2000 }, AimSmooth = { 0.02, 1 },
+		CagePad = { 1, 30 }, FallSpeed = { 10, 300 }, WeakBury = { 0.2, 0.9 }, WeakReach = { 5, 60 }, AimFov = { 20, 800 }, AimRange = { 20, 2000 }, AimSmooth = { 0.02, 1 }, ShopSpeed = { 10, 400 },
 	},
 }
 -- Các tính năng trong cùng nhóm không chạy cùng lúc (tránh tranh chấp CFrame/Velocity)
@@ -1467,6 +1467,96 @@ function AimP:Init()
 	end)
 end
 
+-- ===================== MODULE: ShopMagnet (test) =====================
+-- Quét TOÀN BẢN ĐỒ (không giới hạn 150 studs) tìm mọi BasePart/Model có chữ "shop" trong tên
+-- (không phân biệt hoa thường), rồi kéo về quanh chân người chơi. Chỉ dùng để test vật phẩm shop.
+local ShopMagnet = {}
+
+local function shopTop(inst)
+	if inst:IsA("Model") then return inst end
+	return inst:FindFirstAncestorOfClass("Model") or inst
+end
+
+local function shopSnap(top)
+	local snap, parts = {}, (top:IsA("Model") and top:GetDescendants() or { top })
+	for _, p in ipairs(parts) do
+		if p:IsA("BasePart") then
+			snap[p] = { an = p.Anchored, cc = p.CanCollide }
+			p.Anchored = true
+			p.CanCollide = false -- không va chạm/đẩy người chơi trong lúc bay về
+		end
+	end
+	return snap
+end
+
+local function shopRestore(snap)
+	for p, v in pairs(snap) do
+		if p.Parent then p.Anchored, p.CanCollide = v.an, v.cc end
+	end
+end
+
+local function shopPos(top)
+	return top:IsA("Model") and top:GetPivot().Position or top.Position
+end
+
+local function shopSetPos(top, pos)
+	if top:IsA("Model") then
+		top:PivotTo(top:GetPivot().Rotation + pos) -- giữ nguyên hướng, chỉ đổi vị trí
+	else
+		top.CFrame = top.CFrame.Rotation + pos
+	end
+end
+
+function ShopMagnet:Init()
+	feature("ShopPull", function(m)
+		local cand = {}
+		local function add(inst)
+			if (inst:IsA("BasePart") or inst:IsA("Model")) and string.find(string.lower(inst.Name), "shop") then
+				cand[inst] = true
+			end
+		end
+		for _, inst in ipairs(Workspace:GetDescendants()) do add(inst) end
+		m:Add(Workspace.DescendantAdded:Connect(add))
+		m:Add(Workspace.DescendantRemoving:Connect(function(inst) cand[inst] = nil end))
+
+		local recs = {} -- top (Model/BasePart) -> { snap, offset }
+		m:Add(RunService.Heartbeat:Connect(function(dt)
+			local _, hrp = me()
+			if not hrp then return end
+			for inst in pairs(cand) do
+				if inst.Parent then
+					local top = shopTop(inst)
+					if not recs[top] then
+						local ang, r = math.random() * math.pi * 2, math.random(3, 8)
+						recs[top] = { snap = shopSnap(top), offset = Vector3.new(math.cos(ang) * r, 2, math.sin(ang) * r) }
+					end
+				else
+					cand[inst] = nil
+				end
+			end
+			for top, rec in pairs(recs) do
+				if not top.Parent then
+					recs[top] = nil -- vật phẩm bị huỷ giữa chừng
+				else
+					local target = hrp.Position + rec.offset
+					local cur = shopPos(top)
+					local delta = target - cur
+					local dist = delta.Magnitude
+					if dist < 3 then
+						shopRestore(rec.snap) -- đã tới nơi: trả lại vật lý bình thường, để rơi xuống đất
+						recs[top] = nil
+					else
+						shopSetPos(top, cur + delta.Unit * math.min(dist, State.Cfg.ShopSpeed * dt))
+					end
+				end
+			end
+		end))
+		m:Add(function()
+			for _, rec in pairs(recs) do shopRestore(rec.snap) end -- tắt giữa chừng: trả lại vật lý tại chỗ đang bay
+		end)
+	end)
+end
+
 -- ===================== MODULE: MovementAndWorld =====================
 local Move = { keyUp = false, keyDown = false, btnUp = false, btnDown = false }
 function Move:Vert()
@@ -1738,6 +1828,8 @@ local function fmt(v) return string.format("%g", math.floor(v * 10 + 0.5) / 10) 
 local PAGES = {
 	{ "Main", {
 		{ "t", "Kích hoạt Nút nổi", "FloatBtns" },
+		{ "t", "Test: Hút đồ Shop", "ShopPull" },
+		{ "n", "Tốc độ hút Shop", "ShopSpeed" },
 		{ "t", "Tele Dron", "TeleDron" },
 		{ "n", "Tele Dron - Khoảng cách an toàn", "SafeHeight" },
 		{ "t", "Tele Kill", "TeleKill" },
@@ -2045,6 +2137,7 @@ Esp:Init(root)
 Combat:Init()
 Combat:InitExtra()
 AimP:Init()
+ShopMagnet:Init()
 World:Init(root)
 UI:Build(root, shutdown)
 UI:Floating(root)
