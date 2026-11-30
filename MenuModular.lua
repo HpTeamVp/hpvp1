@@ -1468,13 +1468,16 @@ function AimP:Init()
 end
 
 -- ===================== MODULE: ShopMagnet (test) =====================
--- Kéo MỌI vật phẩm trong các thư mục liệt kê ở ITEM_PATHS về quanh chân người chơi rồi DỪNG LẠI
--- tại chỗ (không thả rơi vật lý). Thêm/bớt dòng trong ITEM_PATHS để đổi nơi cần hút.
+-- Kéo MỌI vật phẩm trong các thư mục liệt kê ở ITEM_PATHS về gần "Campfire" (nếu tìm thấy) hoặc
+-- quanh chân người chơi, rồi TỰ ĐỘNG THẢ XUỐNG (trả lại vật lý) để nó rơi và nằm yên trên bề mặt
+-- thật (sàn/lửa trại), không còn lơ lửng neo cứng trên không.
 local ShopMagnet = {}
 local ITEM_PATHS = {
 	{ "Items", "Log" },  -- workspace.Items.Log
 	{ "Items", "Coal" }, -- workspace.Items.Coal
 }
+local CAMPFIRE_NAME = "campfire" -- khớp không phân biệt hoa thường, so khớp theo tên chứa chuỗi này
+local DROP_RADIUS = 2            -- bán kính rải xung quanh điểm thả (tránh chồng khít lên nhau)
 
 -- Tìm theo đúng tên trước, không thấy thì dò không phân biệt hoa thường (phòng khi gõ sai tên Instance)
 local function resolvePath(path)
@@ -1538,6 +1541,43 @@ local function shopSetPos(top, pos)
 	end
 end
 
+-- Chiều cao item (để đặt đáy vật phẩm chạm đúng mặt bề mặt, không lún/không lơ lửng)
+local function shopHalfHeight(top)
+	if top:IsA("Model") then
+		local ok, size = pcall(function() return top:GetExtentsSize() end)
+		return ok and size.Y / 2 or 1
+	end
+	return top.Size.Y / 2
+end
+
+-- Raycast thẳng xuống để tìm bề mặt thật (sàn, hoặc mặt trên của Campfire) tại 1 toạ độ X/Z,
+-- loại trừ chính vật phẩm + nhân vật + các folder rào/kính của panel (RayIgnore) khỏi tia quét.
+local function surfaceY(pos, self_)
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	local fl = { LP.Character, self_ }
+	for _, x in ipairs(RayIgnore) do fl[#fl + 1] = x end
+	rp.FilterDescendantsInstances = fl
+	local hit = Workspace:Raycast(pos + Vector3.new(0, 6, 0), Vector3.new(0, -300, 0), rp)
+	return hit and hit.Position.Y or pos.Y
+end
+
+-- Tìm "Campfire": quét tên chứa CAMPFIRE_NAME (không phân biệt hoa thường) trong Workspace
+local function findCampfire()
+	for _, inst in ipairs(Workspace:GetDescendants()) do
+		if (inst:IsA("Model") or inst:IsA("BasePart")) and string.find(string.lower(inst.Name), CAMPFIRE_NAME) then
+			return inst
+		end
+	end
+	return nil
+end
+
+local function campfireSpot(cf)
+	local pos = cf:IsA("Model") and cf:GetPivot().Position or cf.Position
+	local h = cf:IsA("Model") and select(2, pcall(function() return cf:GetExtentsSize() end)) or cf.Size
+	return pos, (h and h.Y or 2)
+end
+
 function ShopMagnet:Init()
 	feature("ShopPull", function(m)
 		local folders = {}
@@ -1567,31 +1607,54 @@ function ShopMagnet:Init()
 			end))
 		end
 
+		-- Tìm lại Campfire định kỳ (phòng khi nó spawn muộn hơn lúc bật tính năng)
+		local campfire, cfAcc = findCampfire(), 2
 		local recs = {} -- top (Model/BasePart) -> { snap, offset }
 		m:Add(RunService.Heartbeat:Connect(function(dt)
 			local _, hrp = me()
 			if not hrp then return end
+
+			cfAcc += dt
+			if cfAcc >= 2 and not (campfire and campfire.Parent) then
+				cfAcc = 0
+				campfire = findCampfire()
+			end
+
 			for inst in pairs(cand) do
 				if inst.Parent then
 					local top = shopTop(inst, folders)
 					if not recs[top] and not settled[top] then
-						local ang, r = math.random() * math.pi * 2, math.random(3, 8)
-						recs[top] = { snap = shopSnap(top), offset = Vector3.new(math.cos(ang) * r, 2, math.sin(ang) * r) }
+						local ang, r = math.random() * math.pi * 2, math.random() * DROP_RADIUS
+						local offset
+						if campfire and campfire.Parent then
+							local _, h = campfireSpot(campfire)
+							offset = Vector3.new(math.cos(ang) * r, h / 2 + 2, math.sin(ang) * r) -- thả từ trên xuống lửa
+						else
+							offset = Vector3.new(math.cos(ang) * r + math.cos(ang) * 4, 3, math.sin(ang) * r + math.sin(ang) * 4) -- quanh chân người chơi
+						end
+						recs[top] = { snap = shopSnap(top), offset = offset, useCampfire = campfire ~= nil and campfire.Parent ~= nil }
 					end
 				else
 					cand[inst] = nil
 				end
 			end
+
 			for top, rec in pairs(recs) do
 				if not top.Parent then
 					recs[top] = nil -- vật phẩm bị huỷ giữa chừng
 				else
-					local target = hrp.Position + rec.offset
+					local base = (rec.useCampfire and campfire and campfire.Parent) and campfireSpot(campfire) or hrp.Position
+					local target = base + rec.offset
 					local cur = shopPos(top)
 					local delta = target - cur
 					local dist = delta.Magnitude
-					if dist < 3 then
-						-- Đã tới nơi: DỪNG LẠI tại chỗ (giữ neo, không trả vật lý/không rơi), không hút lại nữa
+					if dist < 2.5 then
+						-- FIX lơ lửng: đặt đúng lên bề mặt thật rồi TRẢ VẬT LÝ để nó tự rơi/ổn định,
+						-- thay vì giữ neo cứng lưng chừng không trung như trước.
+						local half = shopHalfHeight(top)
+						local gy = surfaceY(cur, top)
+						shopSetPos(top, Vector3.new(cur.X, gy + half + 0.05, cur.Z))
+						shopRestore(rec.snap)
 						recs[top] = nil
 						settled[top] = true
 					else
