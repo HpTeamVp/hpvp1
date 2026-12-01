@@ -667,7 +667,53 @@ function Morph:Step(kind)
 	end
 end
 
+-- >>> HOOK: cách gây sát thương thật của game (dùng cho Kill Aura) <<<
+-- Mặc định gọi đúng RemoteFunction/tool game bạn đưa: lấy "Old Axe" trong Inventory của LocalPlayer
+-- rồi InvokeServer vào ToolDamageObject. CHỈNH lại args nếu game cần thêm/khác tham số (ví dụ thêm
+-- hitPart, số sát thương, vị trí...) - unpack(args) tương ứng với unpack(args) phía game thật.
+Combat.KillAuraHook = function(axe, model)
+	local remote = game:GetService("ReplicatedStorage"):FindFirstChild("RemoteEvents")
+	remote = remote and remote:FindFirstChild("ToolDamageObject")
+	if not remote then return end
+	local args = { axe, model } -- CHỈNH LẠI thứ tự/số lượng tham số nếu game cần khác
+	remote:InvokeServer(unpack(args))
+end
+
 function Combat:InitExtra()
+	-- Kill Aura: quét workspace.Characters (không dùng TargetScanner chung, vì đề bài yêu cầu dò
+	-- đúng đường dẫn này), tự động gây sát thương mọi mob còn sống trong Phạm vi quét bằng
+	-- RemoteFunction thật của game (qua KillAuraHook), lặp theo AttackInterval.
+	feature("KillAura", function(m)
+		local function getAxe()
+			local inv = LP:FindFirstChild("Inventory")
+			return inv and inv:FindFirstChild("Old Axe")
+		end
+		local axe = getAxe()
+		local acc = 1
+		m:Add(RunService.Heartbeat:Connect(function(dt)
+			acc += dt
+			if acc < State.Cfg.AttackInterval then return end
+			acc = 0
+
+			local _, hrp = me()
+			local folder = Workspace:FindFirstChild("Characters")
+			if not hrp or not folder then return end
+			if not axe or not axe.Parent then axe = getAxe() end -- axe có thể thêm vào Inventory muộn hơn
+
+			for _, hum in ipairs(folder:GetDescendants()) do
+				if hum:IsA("Humanoid") and hum.Health > 0 then
+					local model = hum.Parent
+					if model and model:IsA("Model") and model ~= LP.Character and not Players:GetPlayerFromCharacter(model) then
+						local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+						if root and (root.Position - hrp.Position).Magnitude <= State.Cfg.ScanRange then
+							pcall(Combat.KillAuraHook, axe, model)
+						end
+					end
+				end
+			end
+		end))
+	end)
+
 	for flag, kind in pairs({ LongLegs = "legs", LongHead = "head" }) do
 		feature(flag, function(m)
 			local acc = 1
@@ -1962,6 +2008,7 @@ local function fmt(v) return string.format("%g", math.floor(v * 10 + 0.5) / 10) 
 local PAGES = {
 	{ "Main", {
 		{ "t", "Kích hoạt Nút nổi", "FloatBtns" },
+		{ "t", "Kill Aura", "KillAura" },
 		{ "t", "Test: Hút Log/Coal/Fuel về Player", "ShopPull" },
 		{ "n", "Tốc độ hút Shop", "ShopSpeed" },
 		{ "n", "Khoảng rải vật phẩm (né nhặt gộp)", "ShopSpread" },
