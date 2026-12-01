@@ -672,11 +672,15 @@ end
 -- rồi InvokeServer vào ToolDamageObject. CHỈNH lại args nếu game cần thêm/khác tham số (ví dụ thêm
 -- hitPart, số sát thương, vị trí...) - unpack(args) tương ứng với unpack(args) phía game thật.
 Combat.KillAuraHook = function(axe, model)
+	-- FIX quan trọng: nếu axe = nil, bảng { nil, model } có "lỗ hổng" ở vị trí 1, khiến
+	-- unpack(args) kiểu cũ trả về RỖNG (đây chính là lý do log server thấy lời gọi nhưng
+	-- tham số trống). table.pack lưu kèm số lượng thật (n) nên unpack luôn đúng, kể cả có nil.
+	if not axe then return end -- không có rìu thật thì không gửi lệnh (gửi thiếu tham số vô ích)
 	local remote = game:GetService("ReplicatedStorage"):FindFirstChild("RemoteEvents")
 	remote = remote and remote:FindFirstChild("ToolDamageObject")
 	if not remote then return end
-	local args = { axe, model } -- CHỈNH LẠI thứ tự/số lượng tham số nếu game cần khác
-	remote:InvokeServer(unpack(args))
+	local args = table.pack(axe, model) -- CHỈNH LẠI thứ tự/số lượng tham số nếu game cần khác
+	remote:InvokeServer(table.unpack(args, 1, args.n))
 end
 
 function Combat:InitExtra()
@@ -689,6 +693,20 @@ function Combat:InitExtra()
 			return inv and inv:FindFirstChild("Old Axe")
 		end
 		local axe = getAxe()
+		-- Chẩn đoán 1 lần lúc bật: nếu không thấy rìu, in ra để biết Inventory có tồn tại không
+		-- và những gì đang thật sự nằm trong đó (phòng khi tên "Old Axe" không khớp thật 100%).
+		if axe then
+			print("[KillAura] Đã tìm thấy rìu:", axe:GetFullName())
+		else
+			local inv = LP:FindFirstChild("Inventory")
+			if not inv then
+				warn("[KillAura] Không thấy LocalPlayer.Inventory - kiểm tra lại đường dẫn trong KillAura")
+			else
+				local names = {}
+				for _, c in ipairs(inv:GetChildren()) do names[#names + 1] = c.Name end
+				warn("[KillAura] Không thấy \"Old Axe\" trong Inventory. Các item hiện có: " .. table.concat(names, ", "))
+			end
+		end
 		local acc = 1
 		m:Add(RunService.Heartbeat:Connect(function(dt)
 			acc += dt
