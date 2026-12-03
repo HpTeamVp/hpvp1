@@ -1768,30 +1768,57 @@ function AutoFarmFire:Init()
 			end))
 		end
 
+		-- FIX "kéo vài vật phẩm rồi dừng": trước đây lỗi bên trong pcall bị nuốt hoàn toàn, nên
+		-- nếu 1 item lỗi lặp lại mỗi frame, nó cứ âm thầm thất bại mãi mà không ai biết lý do.
+		-- Giờ in rõ lỗi thật ra Output (chỉ 1 lần mỗi item, không spam) để biết chính xác vì sao.
+		local warned = setmetatable({}, { __mode = "k" })
+		local function warnOnce(top, err)
+			if warned[top] then return end
+			warned[top] = true
+			warn("[AutoFarmFire] Lỗi xử lý 1 item (" .. top:GetFullName() .. "): " .. tostring(err))
+		end
+
+		-- Mỗi 3 giây in nhanh số lượng đang theo dõi, để biết item có bị "kẹt" ở bước nào
+		local diagAcc = 0
+
 		local recs = {} -- top (Model/BasePart) -> { snap, offset, t0, acc }
 		m:Add(RunService.Heartbeat:Connect(function(dt)
-			if not fire.Parent then return end -- MainFire bị huỷ/chưa load thì tạm dừng, không lỗi vặt
+			if not fire.Parent then
+				fire = resolvePath(FIRE_PATH) -- MainFire có thể bị thay instance mới -> dò lại thay vì kẹt vĩnh viễn
+				return
+			end
 
 			-- Mỗi item xử lý trong pcall riêng: 1 item lỗi không làm hỏng/dừng cả lượt quét item khác
 			for top in pairs(cand) do
 				if top.Parent then
 					if not recs[top] and not settled[top] then
-						pcall(function()
+						local ok, err = pcall(function()
 							local _, h = fireSpot(fire)
 							recs[top] = { snap = itemSnap(top), offset = nextFireOffset(h), t0 = os.clock(), acc = 1 }
 							pcall(Combat.StartDragHook, top) -- báo game bắt đầu kéo món đồ này
 						end)
+						if not ok then warnOnce(top, err) end
 					end
 				else
 					cand[top] = nil
 				end
 			end
 
+			diagAcc += dt
+			if diagAcc >= 3 then
+				diagAcc = 0
+				local nCand, nRecs, nSettled = 0, 0, 0
+				for _ in pairs(cand) do nCand += 1 end
+				for _ in pairs(recs) do nRecs += 1 end
+				for _ in pairs(settled) do nSettled += 1 end
+				print(("[AutoFarmFire] cand=%d đang kéo=%d đã thả=%d"):format(nCand, nRecs, nSettled))
+			end
+
 			for top, rec in pairs(recs) do
 				if not top.Parent then
 					recs[top] = nil -- vật phẩm bị huỷ giữa chừng
 				else
-					local ok = pcall(function()
+					local ok, err = pcall(function()
 						local firePos = fireSpot(fire)
 						local target = firePos + rec.offset
 						local cur = itemPos(top)
@@ -1818,7 +1845,10 @@ function AutoFarmFire:Init()
 							itemSetPos(top, cur + delta.Unit * math.min(dist, State.Cfg.ShopSpeed * dt))
 						end
 					end)
-					if not ok then recs[top] = nil end -- item lỗi giữa chừng -> bỏ qua, không kẹt vòng lặp
+					if not ok then
+						warnOnce(top, err) -- in rõ lỗi thật, không nuốt im lặng nữa
+						recs[top] = nil
+					end
 				end
 			end
 		end))
