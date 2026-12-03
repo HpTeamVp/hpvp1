@@ -691,15 +691,24 @@ function Combat:InitExtra()
 	-- đúng đường dẫn này), tự động gây sát thương mọi mob còn sống trong Phạm vi quét bằng
 	-- RemoteFunction thật của game (qua KillAuraHook), lặp theo AttackInterval.
 	feature("KillAura", function(m)
+		-- Danh sách vũ khí hợp lệ cho Kill Aura (đều dùng chung cấu trúc tham số như Old Axe).
+		-- Thêm tên vũ khí mới vào đây nếu game có thêm loại khác dùng cùng ToolDamageObject.
+		local WEAPON_NAMES = { "Old Axe", "Good Axe" }
+
 		local function getAxe()
 			local inv = LP:FindFirstChild("Inventory")
-			return inv and inv:FindFirstChild("Old Axe")
+			if not inv then return nil end
+			for _, name in ipairs(WEAPON_NAMES) do
+				local tool = inv:FindFirstChild(name)
+				if tool then return tool end
+			end
+			return nil
 		end
 		local axe = getAxe()
-		-- Chẩn đoán 1 lần lúc bật: nếu không thấy rìu, in ra để biết Inventory có tồn tại không
-		-- và những gì đang thật sự nằm trong đó (phòng khi tên "Old Axe" không khớp thật 100%).
+		-- Chẩn đoán 1 lần lúc bật: nếu không thấy vũ khí nào trong danh sách, in ra để biết
+		-- Inventory có tồn tại không và những gì đang thật sự nằm trong đó.
 		if axe then
-			print("[KillAura] Đã tìm thấy rìu:", axe:GetFullName())
+			print("[KillAura] Đã tìm thấy vũ khí:", axe:GetFullName())
 		else
 			local inv = LP:FindFirstChild("Inventory")
 			if not inv then
@@ -707,7 +716,8 @@ function Combat:InitExtra()
 			else
 				local names = {}
 				for _, c in ipairs(inv:GetChildren()) do names[#names + 1] = c.Name end
-				warn("[KillAura] Không thấy \"Old Axe\" trong Inventory. Các item hiện có: " .. table.concat(names, ", "))
+				warn(("[KillAura] Không thấy vũ khí nào trong WEAPON_NAMES (%s). Item hiện có: %s")
+					:format(table.concat(WEAPON_NAMES, ", "), table.concat(names, ", ")))
 			end
 		end
 		local acc = 1
