@@ -152,7 +152,7 @@ local State = {
 		FlySpeed = 50, WalkSpeed = 32,
 		HitboxSize = 12, BurrowDepth = 12, HeadBury = 4,
 		BarrierSize = 14, LegLength = 20, NeckLength = 15,
-		CagePad = 3, FallSpeed = 80, WeakBury = 0.5, WeakReach = 15, AimFov = 150, AimRange = 300,
+		CagePad = 3, FallSpeed = 80, WeakBury = 0.5, WeakReach = 15, AimFov = 150, AimRange = 300, ShopSpeed = 60, ShopSpread = 15,
 		AttackInterval = 0.15, AimSmooth = 0.35,
 	},
 	Range = {
@@ -162,7 +162,7 @@ local State = {
 		FlySpeed = { 5, 300 }, WalkSpeed = { 1, 300 },
 		HitboxSize = { 2, 60 }, BurrowDepth = { 2, 100 }, HeadBury = { 0.5, 20 },
 		BarrierSize = { 6, 60 }, LegLength = { 2, 100 }, NeckLength = { 2, 100 },
-		CagePad = { 1, 30 }, FallSpeed = { 10, 300 }, WeakBury = { 0.2, 0.9 }, WeakReach = { 5, 60 }, AimFov = { 20, 800 }, AimRange = { 20, 2000 }, AimSmooth = { 0.02, 1 },
+		CagePad = { 1, 30 }, FallSpeed = { 10, 300 }, WeakBury = { 0.2, 0.9 }, WeakReach = { 5, 60 }, AimFov = { 20, 800 }, AimRange = { 20, 2000 }, AimSmooth = { 0.02, 1 }, ShopSpeed = { 10, 400 }, ShopSpread = { 2, 60 },
 	},
 }
 -- Các tính năng trong cùng nhóm không chạy cùng lúc (tránh tranh chấp CFrame/Velocity)
@@ -667,7 +667,74 @@ function Morph:Step(kind)
 	end
 end
 
+-- >>> HOOK: cách gây sát thương thật của game (dùng cho Kill Aura) <<<
+-- Tham số bắt được thật từ SniffToolDamage.lua khi tự tay chém (theo đúng thứ tự):
+--   [1] Model mục tiêu (vd Workspace.Characters.Bunny)
+--   [2] Tool đang cầm (vd Players.<tên>.Inventory.Old Axe)
+--   [3] boolean = false (có thể là cờ "đòn mạnh/chí mạng" - để false cho đòn thường)
+--   [4] CFrame lúc chém - ĐỔI theo vị trí/hướng người chơi mỗi lần, nên phải tính lại mỗi lần gọi
+--   [5] số 1.886274111 - chưa rõ ý nghĩa (tầm đánh? hệ số?), tạm giữ nguyên giá trị bắt được
+-- Nếu chém vài phát thực tế mà số [5] đổi theo khoảng cách/mục tiêu, báo lại để tính đúng công thức.
+Combat.KillAuraHook = function(axe, model)
+	if not axe then return end -- không có rìu thật thì không gửi lệnh (gửi thiếu tham số vô ích)
+	local remote = game:GetService("ReplicatedStorage"):FindFirstChild("RemoteEvents")
+	remote = remote and remote:FindFirstChild("ToolDamageObject")
+	if not remote then return end
+	local _, hrp = me()
+	if not hrp then return end
+	local args = table.pack(model, axe, false, hrp.CFrame, 1.886274111) -- CHỈNH LẠI nếu game cần khác
+	remote:InvokeServer(table.unpack(args, 1, args.n))
+end
+
 function Combat:InitExtra()
+	-- Kill Aura: quét workspace.Characters (không dùng TargetScanner chung, vì đề bài yêu cầu dò
+	-- đúng đường dẫn này), tự động gây sát thương mọi mob còn sống trong Phạm vi quét bằng
+	-- RemoteFunction thật của game (qua KillAuraHook), lặp theo AttackInterval.
+	feature("KillAura", function(m)
+		local function getAxe()
+			local inv = LP:FindFirstChild("Inventory")
+			return inv and inv:FindFirstChild("Old Axe")
+		end
+		local axe = getAxe()
+		-- Chẩn đoán 1 lần lúc bật: nếu không thấy rìu, in ra để biết Inventory có tồn tại không
+		-- và những gì đang thật sự nằm trong đó (phòng khi tên "Old Axe" không khớp thật 100%).
+		if axe then
+			print("[KillAura] Đã tìm thấy rìu:", axe:GetFullName())
+		else
+			local inv = LP:FindFirstChild("Inventory")
+			if not inv then
+				warn("[KillAura] Không thấy LocalPlayer.Inventory - kiểm tra lại đường dẫn trong KillAura")
+			else
+				local names = {}
+				for _, c in ipairs(inv:GetChildren()) do names[#names + 1] = c.Name end
+				warn("[KillAura] Không thấy \"Old Axe\" trong Inventory. Các item hiện có: " .. table.concat(names, ", "))
+			end
+		end
+		local acc = 1
+		m:Add(RunService.Heartbeat:Connect(function(dt)
+			acc += dt
+			if acc < State.Cfg.AttackInterval then return end
+			acc = 0
+
+			local _, hrp = me()
+			local folder = Workspace:FindFirstChild("Characters")
+			if not hrp or not folder then return end
+			if not axe or not axe.Parent then axe = getAxe() end -- axe có thể thêm vào Inventory muộn hơn
+
+			for _, hum in ipairs(folder:GetDescendants()) do
+				if hum:IsA("Humanoid") and hum.Health > 0 then
+					local model = hum.Parent
+					if model and model:IsA("Model") and model ~= LP.Character and not Players:GetPlayerFromCharacter(model) then
+						local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+						if root and (root.Position - hrp.Position).Magnitude <= State.Cfg.ScanRange then
+							pcall(Combat.KillAuraHook, axe, model)
+						end
+					end
+				end
+			end
+		end))
+	end)
+
 	for flag, kind in pairs({ LongLegs = "legs", LongHead = "head" }) do
 		feature(flag, function(m)
 			local acc = 1
@@ -1467,6 +1534,230 @@ function AimP:Init()
 	end)
 end
 
+-- ===================== MODULE: ShopMagnet (test) =====================
+-- Quét workspace.Items, lấy TẤT CẢ con trực tiếp có tên bắt đầu bằng "Log", "Coal" hoặc
+-- "Fuel Canister" (không phân biệt hoa/thường, khớp theo TIỀN TỐ nên bắt được cả những bản sao
+-- Roblox tự thêm số khi trùng tên: Log2, Coal3, Fuel Canister2...). Mỗi vật phẩm: gọi
+-- RequestStartDragging lúc bắt đầu kéo, bay thẳng về quanh chân người chơi, tới nơi thì trả vật
+-- lý (hết lơ lửng) rồi gọi StopDraggingItem.
+local ShopMagnet = {}
+local ITEM_PARENT_PATH = { "Items" }                    -- workspace.Items
+local KEYWORDS = { "log", "coal", "fuel canister" }     -- thêm từ khoá nếu muốn hút thêm loại khác
+local DROP_RADIUS = 2
+local dropIndex = 0 -- đếm số vật đã thả để rải theo hình xoắn ốc quanh người chơi, tránh chồng lấn
+
+local function nameMatches(name)
+	local low = string.lower(name)
+	for _, k in ipairs(KEYWORDS) do
+		if low:sub(1, #k) == k then return true end -- tiền tố: "log", "log2", "fuel canister2"... đều khớp
+	end
+	return false
+end
+
+local function resolvePath(path)
+	local cur = Workspace
+	for _, name in ipairs(path) do
+		if not cur then return nil end
+		local nxt = cur:FindFirstChild(name)
+		if not nxt then
+			local low = string.lower(name)
+			for _, ch in ipairs(cur:GetChildren()) do
+				if string.lower(ch.Name) == low then
+					nxt = ch
+					break
+				end
+			end
+		end
+		cur = nxt
+	end
+	return cur
+end
+
+-- Vị trí thả kế tiếp quanh chân người chơi: rải theo hình xoắn ốc góc vàng, bán kính tăng dần
+-- theo số lượng đã thả -> không bao giờ 2 vật phẩm rơi trùng đúng 1 điểm (tránh nổ vật lý bắn
+-- văng vật phẩm ra xa/xuống hư không).
+-- FIX "nhặt 1 cái, cả đám biến mất": nhiều game có sẵn cơ chế tự nhặt gộp mọi vật cùng loại trong
+-- 1 bán kính quanh chỗ tương tác (để đỡ phải nhặt từng cái). Gom hết log/coal/fuel sát ngay chân
+-- người chơi vô tình lọt vào đúng bán kính đó, nên nhặt 1 cái sẽ bị quét gộp theo cả cụm. Cách né:
+-- rải vật phẩm RỘNG hơn (chỉnh ở ô "Khoảng rải vật phẩm"), để chỉ còn tối đa 1-2 cái trong tầm
+-- nhặt gộp của game tại một thời điểm.
+local function nextDropOffset()
+	dropIndex += 1
+	local i = dropIndex
+	local ang = i * 2.399963 -- góc vàng (radian), rải đều không trùng hướng
+	local r = math.min(2 + i * 0.6, State.Cfg.ShopSpread)
+	return Vector3.new(math.cos(ang) * r, 3 + (i % 5) * 0.3, math.sin(ang) * r)
+end
+
+local function shopSnap(top)
+	local snap, parts = {}, (top:IsA("Model") and top:GetDescendants() or { top })
+	for _, p in ipairs(parts) do
+		if p:IsA("BasePart") then
+			snap[p] = { an = p.Anchored, cc = p.CanCollide }
+			p.Anchored = true
+			p.CanCollide = false -- không va chạm/đẩy người chơi trong lúc bay về
+		end
+	end
+	return snap
+end
+
+local function shopRestore(snap)
+	for p, v in pairs(snap) do
+		if p.Parent then p.Anchored, p.CanCollide = v.an, v.cc end
+	end
+end
+
+local function shopPos(top)
+	return top:IsA("Model") and top:GetPivot().Position or top.Position
+end
+
+local function shopSetPos(top, pos)
+	if top:IsA("Model") then
+		top:PivotTo(top:GetPivot().Rotation + pos) -- giữ nguyên hướng, chỉ đổi vị trí
+	else
+		top.CFrame = top.CFrame.Rotation + pos
+	end
+end
+
+-- Chiều cao item (để đặt đáy vật phẩm chạm đúng mặt bề mặt, không lún/không lơ lửng)
+local function shopHalfHeight(top)
+	if top:IsA("Model") then
+		local ok, size = pcall(function() return top:GetExtentsSize() end)
+		return (ok and size) and size.Y / 2 or 1
+	end
+	return top.Size.Y / 2
+end
+
+-- Raycast thẳng xuống để tìm bề mặt thật (sàn), loại trừ chính vật phẩm, nhân vật và các folder
+-- rào/kính của panel (RayIgnore) khỏi tia quét.
+local function surfaceY(pos, self_)
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	local fl = { LP.Character, self_ }
+	for _, x in ipairs(RayIgnore) do fl[#fl + 1] = x end
+	rp.FilterDescendantsInstances = fl
+	local hit = Workspace:Raycast(pos + Vector3.new(0, 6, 0), Vector3.new(0, -300, 0), rp)
+	return hit and hit.Position.Y or pos.Y
+end
+
+-- >>> HOOK: báo hệ thống kéo-thả của game là BẮT ĐẦU kéo 1 vật phẩm <<<
+-- Mặc định thử gọi _G.RequestStartDragging(item) nếu có, rồi thử RemoteEvent cùng tên.
+Combat.StartDragHook = function(item)
+	local g = rawget(_G, "RequestStartDragging")
+	if typeof(g) == "function" then
+		pcall(g, item)
+		return
+	end
+	local evt = game:GetService("ReplicatedStorage"):FindFirstChild("RequestStartDragging")
+	if evt and evt:IsA("RemoteEvent") then
+		pcall(function() evt:FireServer(item) end)
+	end
+end
+
+-- >>> HOOK: gọi liên tục trong lúc đang kéo để đồng bộ vị trí với hệ thống kéo-thả của game <<<
+-- Để trống theo mặc định. Nếu vật phẩm hay bị biến mất giữa chừng, rất có thể server của bạn kiểm
+-- tra vị trí mỗi khi kéo; hãy cắm đúng Remote cập nhật vị trí của game vào đây, ví dụ:
+-- ReplicatedStorage.UpdateDraggingItem:FireServer(item, pos)
+Combat.DragUpdateHook = function(item, pos) end
+
+-- >>> HOOK: báo hệ thống kéo-thả của game là đã THẢ XONG 1 vật phẩm <<<
+-- Mặc định thử gọi _G.StopDraggingItem(item) nếu có, rồi thử RemoteEvent cùng tên.
+Combat.StopDragHook = function(item)
+	local g = rawget(_G, "StopDraggingItem")
+	if typeof(g) == "function" then
+		pcall(g, item)
+		return
+	end
+	local evt = game:GetService("ReplicatedStorage"):FindFirstChild("StopDraggingItem")
+	if evt and evt:IsA("RemoteEvent") then
+		pcall(function() evt:FireServer(item) end)
+	end
+end
+
+function ShopMagnet:Init()
+	feature("ShopPull", function(m)
+		local folder = resolvePath(ITEM_PARENT_PATH)
+		if not folder then
+			warn(("[Panel] Không thấy workspace.%s - kiểm tra lại ITEM_PARENT_PATH trong module ShopMagnet"):format(table.concat(ITEM_PARENT_PATH, ".")))
+			return
+		end
+
+		-- Vật phẩm đã thả xong sẽ không bị hút lại nữa, trừ khi nó biến mất rồi xuất hiện lại
+		-- (ví dụ người chơi nhặt lên, hoặc item despawn rồi spawn mới). Bảng yếu để không rò rỉ bộ nhớ.
+		local settled = setmetatable({}, { __mode = "k" })
+		local cand = {}
+		-- Quét MỌI cấp (không chỉ con trực tiếp) trong workspace.Items, phòng khi vật phẩm nằm
+		-- trong thư mục con lồng sâu hơn. Mỗi vật khớp tên vẫn là "1 vật" riêng (không gộp theo
+		-- Model cha) -> bắt được MỌI bản sao trùng tiền tố (Log, Log2, Coal3, Fuel Canister2...).
+		local function add(inst)
+			if (inst:IsA("BasePart") or inst:IsA("Model")) and nameMatches(inst.Name) then cand[inst] = true end
+		end
+		for _, inst in ipairs(folder:GetDescendants()) do add(inst) end
+		m:Add(folder.DescendantAdded:Connect(add))
+		m:Add(folder.DescendantRemoving:Connect(function(inst)
+			cand[inst] = nil
+			settled[inst] = nil -- item mất khỏi folder (nhặt/despawn) -> xoá đánh dấu
+		end))
+
+		local recs = {} -- top (Model/BasePart) -> { snap, offset, t0, acc }
+		m:Add(RunService.Heartbeat:Connect(function(dt)
+			local _, hrp = me()
+			if not hrp then return end
+
+			-- Mỗi item xử lý trong pcall riêng: 1 item lỗi không làm hỏng/dừng cả lượt quét item khác
+			for top in pairs(cand) do
+				if top.Parent then
+					if not recs[top] and not settled[top] then
+						pcall(function()
+							recs[top] = { snap = shopSnap(top), offset = nextDropOffset(), t0 = os.clock(), acc = 1 }
+							pcall(Combat.StartDragHook, top) -- báo game bắt đầu kéo món đồ này
+						end)
+					end
+				else
+					cand[top] = nil
+				end
+			end
+
+			for top, rec in pairs(recs) do
+				if not top.Parent then
+					recs[top] = nil -- vật phẩm bị huỷ giữa chừng
+				else
+					local ok = pcall(function()
+						local target = hrp.Position + rec.offset
+						local cur = shopPos(top)
+						local delta = target - cur
+						local dist = delta.Magnitude
+						local timedOut = os.clock() - rec.t0 > 15 -- quá 15s chưa tới nơi -> ép hạ cánh tại chỗ, không để lơ lửng mãi
+
+						rec.acc += dt
+						if rec.acc >= 0.1 then -- báo vị trí cho server ~10 lần/giây, không spam mỗi khung hình
+							rec.acc = 0
+							pcall(Combat.DragUpdateHook, top, cur)
+						end
+
+						if dist < 2.5 or timedOut then
+							-- FIX lơ lửng: đặt đúng lên bề mặt thật rồi trả vật lý để nó tự rơi/ổn định
+							local half = shopHalfHeight(top)
+							local gy = surfaceY(cur, top)
+							shopSetPos(top, Vector3.new(cur.X, gy + half + 0.05, cur.Z))
+							shopRestore(rec.snap)
+							recs[top] = nil
+							settled[top] = true
+							pcall(Combat.StopDragHook, top) -- báo game đã thả xong món đồ này
+						else
+							shopSetPos(top, cur + delta.Unit * math.min(dist, State.Cfg.ShopSpeed * dt))
+						end
+					end)
+					if not ok then recs[top] = nil end -- item lỗi giữa chừng -> bỏ qua, không kẹt vòng lặp
+				end
+			end
+		end))
+		m:Add(function()
+			for _, rec in pairs(recs) do shopRestore(rec.snap) end -- tắt giữa chừng: trả lại vật lý tại chỗ đang bay
+		end)
+	end)
+end
+
 -- ===================== MODULE: MovementAndWorld =====================
 local Move = { keyUp = false, keyDown = false, btnUp = false, btnDown = false }
 function Move:Vert()
@@ -1738,6 +2029,10 @@ local function fmt(v) return string.format("%g", math.floor(v * 10 + 0.5) / 10) 
 local PAGES = {
 	{ "Main", {
 		{ "t", "Kích hoạt Nút nổi", "FloatBtns" },
+		{ "t", "Kill Aura", "KillAura" },
+		{ "t", "Test: Hút Log/Coal/Fuel về Player", "ShopPull" },
+		{ "n", "Tốc độ hút Shop", "ShopSpeed" },
+		{ "n", "Khoảng rải vật phẩm (né nhặt gộp)", "ShopSpread" },
 		{ "t", "Tele Dron", "TeleDron" },
 		{ "n", "Tele Dron - Khoảng cách an toàn", "SafeHeight" },
 		{ "t", "Tele Kill", "TeleKill" },
@@ -2045,6 +2340,7 @@ Esp:Init(root)
 Combat:Init()
 Combat:InitExtra()
 AimP:Init()
+ShopMagnet:Init()
 World:Init(root)
 UI:Build(root, shutdown)
 UI:Floating(root)
