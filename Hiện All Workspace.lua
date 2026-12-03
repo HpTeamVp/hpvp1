@@ -2,18 +2,21 @@ local Players = game:GetService("Players")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
--- Xóa GUI cũ nếu bị trùng
 if playerGui:FindFirstChild("WorkspaceInspectorGui") then
 	playerGui.WorkspaceInspectorGui:Destroy()
 end
 
--- 1. TẠO SCREEN GUI
+-- Cấu hình tối ưu chống lag/đứng máy
+local MAX_ITEMS_PER_LOAD = 300 -- Giới hạn số dòng tạo mỗi lần để tránh đơ GUI
+local INCLUDE_PARTS = false    -- Đổi thành true nếu bắt buộc muốn hiện cả Part (có thể gây lag trên map lớn)
+
+-- 1. SCREEN GUI
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "WorkspaceInspectorGui"
 screenGui.ResetOnSpawn = false
 screenGui.Parent = playerGui
 
--- 2. KHUNG CHÍNH (MAIN FRAME)
+-- 2. MAIN FRAME
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainFrame"
 mainFrame.Size = UDim2.new(0, 420, 0, 350)
@@ -21,24 +24,18 @@ mainFrame.Position = UDim2.new(0.02, 0, 0.2, 0)
 mainFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 35)
 mainFrame.BorderSizePixel = 0
 mainFrame.Active = true
-mainFrame.Draggable = true -- Cho phép kéo thả menu bằng chuột
+mainFrame.Draggable = true
 mainFrame.Parent = screenGui
+Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 8)
 
-local mainCorner = Instance.new("UICorner")
-mainCorner.CornerRadius = UDim.new(0, 8)
-mainCorner.Parent = mainFrame
-
--- 3. THANH TIÊU ĐỀ (TOP BAR)
+-- 3. TOP BAR
 local topBar = Instance.new("Frame")
 topBar.Name = "TopBar"
 topBar.Size = UDim2.new(1, 0, 0, 35)
 topBar.BackgroundColor3 = Color3.fromRGB(45, 45, 55)
 topBar.BorderSizePixel = 0
 topBar.Parent = mainFrame
-
-local topCorner = Instance.new("UICorner")
-topCorner.CornerRadius = UDim.new(0, 8)
-topCorner.Parent = topBar
+Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 8)
 
 local titleLabel = Instance.new("TextLabel")
 titleLabel.Size = UDim2.new(1, -120, 1, 0)
@@ -51,7 +48,6 @@ titleLabel.Font = Enum.Font.GothamBold
 titleLabel.TextSize = 13
 titleLabel.Parent = topBar
 
--- Nút Làm mới (Refresh)
 local refreshBtn = Instance.new("TextButton")
 refreshBtn.Size = UDim2.new(0, 55, 0, 25)
 refreshBtn.Position = UDim2.new(1, -95, 0.5, -12.5)
@@ -63,7 +59,6 @@ refreshBtn.TextSize = 12
 refreshBtn.Parent = topBar
 Instance.new("UICorner", refreshBtn).CornerRadius = UDim.new(0, 5)
 
--- Nút Thu nhỏ / Phóng to (- / +)
 local toggleBtn = Instance.new("TextButton")
 toggleBtn.Size = UDim2.new(0, 28, 0, 25)
 toggleBtn.Position = UDim2.new(1, -33, 0.5, -12.5)
@@ -75,7 +70,7 @@ toggleBtn.TextSize = 16
 toggleBtn.Parent = topBar
 Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 5)
 
--- 4. KHUNG NỘI DUNG (CONTENT FRAME)
+-- 4. CONTENT FRAME
 local contentFrame = Instance.new("Frame")
 contentFrame.Name = "Content"
 contentFrame.Size = UDim2.new(1, 0, 1, -35)
@@ -83,12 +78,11 @@ contentFrame.Position = UDim2.new(0, 0, 0, 35)
 contentFrame.BackgroundTransparency = 1
 contentFrame.Parent = mainFrame
 
--- Ô tìm kiếm (Search Box)
 local searchBox = Instance.new("TextBox")
 searchBox.Size = UDim2.new(1, -20, 0, 30)
 searchBox.Position = UDim2.new(0, 10, 0, 8)
 searchBox.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
-searchBox.PlaceholderText = "Gõ tên vật phẩm để tìm (vd: Morse)..."
+searchBox.PlaceholderText = "Gõ tên để lọc (vd: Morse)..."
 searchBox.Text = ""
 searchBox.TextColor3 = Color3.fromRGB(255, 255, 255)
 searchBox.Font = Enum.Font.Gotham
@@ -97,12 +91,11 @@ searchBox.ClearTextOnFocus = false
 searchBox.Parent = contentFrame
 Instance.new("UICorner", searchBox).CornerRadius = UDim.new(0, 6)
 
--- Ô hiển thị đường dẫn để dễ bôi đen Copy (trong trường hợp chơi trên Studio không hỗ trợ setclipboard)
 local copyBox = Instance.new("TextBox")
 copyBox.Size = UDim2.new(1, -20, 0, 28)
 copyBox.Position = UDim2.new(0, 10, 0, 44)
 copyBox.BackgroundColor3 = Color3.fromRGB(40, 60, 45)
-copyBox.Text = "Bấm vào vật phẩm bên dưới để hiện đường dẫn..."
+copyBox.Text = "Bấm vào dòng bên dưới để lấy đường dẫn..."
 copyBox.TextColor3 = Color3.fromRGB(150, 255, 150)
 copyBox.Font = Enum.Font.Code
 copyBox.TextSize = 12
@@ -111,14 +104,12 @@ copyBox.ClearTextOnFocus = false
 copyBox.Parent = contentFrame
 Instance.new("UICorner", copyBox).CornerRadius = UDim.new(0, 6)
 
--- Danh sách cuộn (ScrollingFrame)
 local scrollFrame = Instance.new("ScrollingFrame")
 scrollFrame.Size = UDim2.new(1, -20, 1, -88)
 scrollFrame.Position = UDim2.new(0, 10, 0, 78)
 scrollFrame.BackgroundColor3 = Color3.fromRGB(22, 22, 26)
 scrollFrame.BorderSizePixel = 0
 scrollFrame.ScrollBarThickness = 6
-scrollFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
 scrollFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
 scrollFrame.Parent = contentFrame
 Instance.new("UICorner", scrollFrame).CornerRadius = UDim.new(0, 6)
@@ -128,36 +119,67 @@ uiList.Padding = UDim.new(0, 4)
 uiList.SortOrder = Enum.SortOrder.LayoutOrder
 uiList.Parent = scrollFrame
 
--- 5. LOGIC CHỨC NĂNG
+-- Cập nhật CanvasSize thủ công mượt hơn AutomaticCanvasSize trên danh sách lớn
+uiList:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+	scrollFrame.CanvasSize = UDim2.new(0, 0, 0, uiList.AbsoluteContentSize.Y + 8)
+end)
 
--- Hàm định dạng đường dẫn chuẩn (vd: workspace.items.Morse)
+-- 5. LOGIC TẢI DANH SÁCH
+local loadToken = 0
+
 local function getFormattedPath(obj)
 	local path = obj:GetFullName()
-	-- Đổi "Workspace." ở đầu thành chữ thường "workspace."
 	path = string.gsub(path, "^Workspace%.", "workspace.")
 	return path
 end
 
--- Hàm tải danh sách vật phẩm
-local function loadWorkspaceItems(filterText)
-	-- Xóa danh sách cũ
+local function isValidTarget(obj)
+	if obj == workspace.Terrain or obj:IsA("Camera") then
+		return false
+	end
+	if obj:IsA("Model") or obj:IsA("Folder") then
+		return true
+	end
+	if INCLUDE_PARTS and obj:IsA("BasePart") then
+		return true
+	end
+	return false
+end
+
+local function clearButtons()
 	for _, child in ipairs(scrollFrame:GetChildren()) do
 		if child:IsA("TextButton") then
 			child:Destroy()
 		end
 	end
+end
 
+local function loadWorkspaceItems(filterText)
+	loadToken += 1
+	local currentToken = loadToken
+
+	clearButtons()
 	filterText = string.lower(filterText or "")
+	copyBox.Text = "Đang tải danh sách..."
 
-	for _, obj in ipairs(workspace:GetDescendants()) do
-		-- Bỏ qua Terrain và Camera cho đỡ rối
-		if obj ~= workspace.Terrain and not obj:IsA("Camera") then
-			-- Lọc chỉ hiện Model, Folder, Part, MeshPart (bạn có thể xóa điều kiện if này nếu muốn hiện tất cả)
-			if obj:IsA("Model") or obj:IsA("Folder") or obj:IsA("BasePart") then
+	task.spawn(function()
+		local descendants = workspace:GetDescendants()
+		local createdCount = 0
+
+		for _, obj in ipairs(descendants) do
+			if currentToken ~= loadToken then
+				return
+			end
+
+			if isValidTarget(obj) then
 				local fullPath = getFormattedPath(obj)
-				
-				-- Kiểm tra từ khóa tìm kiếm
 				if filterText == "" or string.find(string.lower(fullPath), filterText, 1, true) then
+					createdCount += 1
+					if createdCount > MAX_ITEMS_PER_LOAD then
+						copyBox.Text = "Hiện tối đa " .. MAX_ITEMS_PER_LOAD .. " mục. Hãy gõ tên để lọc chính xác hơn!"
+						break
+					end
+
 					local itemBtn = Instance.new("TextButton")
 					itemBtn.Size = UDim2.new(1, -10, 0, 26)
 					itemBtn.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
@@ -169,25 +191,31 @@ local function loadWorkspaceItems(filterText)
 					itemBtn.Parent = scrollFrame
 					Instance.new("UICorner", itemBtn).CornerRadius = UDim.new(0, 4)
 
-					-- Sự kiện khi bấm vào 1 dòng
 					itemBtn.MouseButton1Click:Connect(function()
 						copyBox.Text = fullPath
 						copyBox:CaptureFocus()
 						copyBox.SelectionStart = 1
 						copyBox.CursorPosition = #fullPath + 1
-						
-						-- Hỗ trợ tự động copy nếu chạy trên môi trường có setclipboard
 						if setclipboard then
 							pcall(function() setclipboard(fullPath) end)
 						end
 					end)
+
+					-- Nhường khung hình sau mỗi 40 nút để tránh đứng máy
+					if createdCount % 40 == 0 then
+						task.wait()
+					end
 				end
 			end
 		end
-	end
+
+		if currentToken == loadToken and createdCount <= MAX_ITEMS_PER_LOAD then
+			copyBox.Text = "Đã tải " .. createdCount .. " mục. Bấm dòng bất kỳ để copy."
+		end
+	end)
 end
 
--- Xử lý nút Thu nhỏ / Phóng to
+-- Thu nhỏ / Phóng to
 local isMinimized = false
 toggleBtn.MouseButton1Click:Connect(function()
 	isMinimized = not isMinimized
@@ -204,14 +232,25 @@ toggleBtn.MouseButton1Click:Connect(function()
 	end
 end)
 
--- Xử lý nút Refresh và Ô tìm kiếm
+-- Làm mới và Tìm kiếm (có delay nhẹ khi gõ để không tải liên tục từng ký tự)
 refreshBtn.MouseButton1Click:Connect(function()
 	loadWorkspaceItems(searchBox.Text)
 end)
 
+local searchDebounce = 0
 searchBox:GetPropertyChangedSignal("Text"):Connect(function()
-	loadWorkspaceItems(searchBox.Text)
+	searchDebounce += 1
+	local currentDebounce = searchDebounce
+	task.delay(0.2, function()
+		if currentDebounce == searchDebounce then
+			loadWorkspaceItems(searchBox.Text)
+		end
+	end)
 end)
 
--- Chạy lần đầu khi mở game
-loadWorkspaceItems("")
+-- Khởi động ở trạng thái thu gọn cho an toàn, bấm "+" để mở danh sách
+isMinimized = true
+contentFrame.Visible = false
+mainFrame.Size = UDim2.new(0, 420, 0, 35)
+toggleBtn.Text = "+"
+toggleBtn.BackgroundColor3 = Color3.fromRGB(70, 180, 90)
