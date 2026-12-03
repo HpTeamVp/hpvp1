@@ -1742,15 +1742,23 @@ function AutoFarmFire:Init()
 		-- (ví dụ bị đốt/tiêu thụ, hoặc item despawn rồi spawn mới). Bảng yếu để không rò rỉ bộ nhớ.
 		local settled = setmetatable({}, { __mode = "k" })
 		local cand = {}
+		-- FIX quan trọng (lý do kéo không liên tục/không hết): PHẢI gom về đúng 1 "top" bằng
+		-- itemTop() trước khi thêm vào cand. Thiếu bước này, nếu 1 item là Model chứa nhiều Part
+		-- con, cả Model LẪN từng Part con đều bị coi là "vật phẩm" riêng, tự giành nhau di chuyển
+		-- chính nó mỗi frame (Model dời theo PivotTo, rồi Part con lại tự đặt CFrame riêng đè lên),
+		-- khiến vật phẩm bị giật/đứng yên tại chỗ thay vì bay liên tục về MainFire.
 		local function add(inst)
-			if inst:IsA("BasePart") or inst:IsA("Model") then cand[inst] = true end
+			if inst:IsA("BasePart") or inst:IsA("Model") then
+				cand[itemTop(inst, folders)] = true
+			end
 		end
 		for _, folder in ipairs(folders) do
 			for _, inst in ipairs(folder:GetDescendants()) do add(inst) end
 			m:Add(folder.DescendantAdded:Connect(add))
 			m:Add(folder.DescendantRemoving:Connect(function(inst)
-				cand[inst] = nil
-				settled[inst] = nil -- item mất khỏi folder (bị đốt/despawn) -> xoá đánh dấu
+				local top = itemTop(inst, folders)
+				cand[top] = nil
+				settled[top] = nil -- item mất khỏi folder (bị đốt/despawn) -> xoá đánh dấu
 			end))
 		end
 
