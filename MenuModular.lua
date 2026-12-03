@@ -668,21 +668,32 @@ function Morph:Step(kind)
 end
 
 -- >>> HOOK: cách gây sát thương thật của game (dùng cho Kill Aura) <<<
--- Tham số bắt được thật từ SniffToolDamage.lua khi tự tay chém (theo đúng thứ tự):
---   [1] Model mục tiêu (vd Workspace.Characters.Bunny)
---   [2] Tool đang cầm (vd Players.<tên>.Inventory.Old Axe)
---   [3] boolean = false (có thể là cờ "đòn mạnh/chí mạng" - để false cho đòn thường)
---   [4] CFrame lúc chém - ĐỔI theo vị trí/hướng người chơi mỗi lần, nên phải tính lại mỗi lần gọi
---   [5] số 1.886274111 - chưa rõ ý nghĩa (tầm đánh? hệ số?), tạm giữ nguyên giá trị bắt được
--- Nếu chém vài phát thực tế mà số [5] đổi theo khoảng cách/mục tiêu, báo lại để tính đúng công thức.
+-- Mỗi loại vũ khí bắt được tham số thật KHÁC NHAU qua SniffToolDamage.lua, nên mỗi vũ khí có 1
+-- "công thức" riêng dưới đây (model = mục tiêu, axe = Tool đang cầm, cf = CFrame người chơi lúc
+-- chém - luôn tính lại mỗi lần, không dùng số cũ):
+--   "Old Axe" / "Good Axe": (model, axe, false, cf, "1_886274111")
+--   "Spear":                (model, axe, "12_8826274111", cf)   -- không có boolean, chuỗi ở vị trí 3
+-- Chạy SniffToolDamage.lua + tự tay đánh để lấy công thức cho vũ khí mới, rồi thêm 1 dòng vào
+-- WEAPON_ARGS bên dưới (danh sách vũ khí Kill Aura nhận diện được lấy thẳng từ đây).
+local WEAPON_ARGS = {
+	["Old Axe"] = function(axe, model, cf) return model, axe, false, cf, "1_886274111" end,
+	["Good Axe"] = function(axe, model, cf) return model, axe, false, cf, "1_886274111" end,
+	["Spear"] = function(axe, model, cf) return model, axe, "12_8826274111", cf end,
+}
+
 Combat.KillAuraHook = function(axe, model)
-	if not axe then return end -- không có rìu thật thì không gửi lệnh (gửi thiếu tham số vô ích)
+	if not axe then return end -- không có vũ khí thật thì không gửi lệnh (gửi thiếu tham số vô ích)
+	local builder = WEAPON_ARGS[axe.Name]
+	if not builder then
+		warn("[KillAura] Chưa có công thức tham số cho vũ khí \"" .. axe.Name .. "\" - chạy SniffToolDamage.lua rồi thêm vào WEAPON_ARGS")
+		return
+	end
 	local remote = game:GetService("ReplicatedStorage"):FindFirstChild("RemoteEvents")
 	remote = remote and remote:FindFirstChild("ToolDamageObject")
 	if not remote then return end
 	local _, hrp = me()
 	if not hrp then return end
-	local args = table.pack(model, axe, false, hrp.CFrame, 1.886274111) -- CHỈNH LẠI nếu game cần khác
+	local args = table.pack(builder(axe, model, hrp.CFrame))
 	remote:InvokeServer(table.unpack(args, 1, args.n))
 end
 
@@ -691,14 +702,12 @@ function Combat:InitExtra()
 	-- đúng đường dẫn này), tự động gây sát thương mọi mob còn sống trong Phạm vi quét bằng
 	-- RemoteFunction thật của game (qua KillAuraHook), lặp theo AttackInterval.
 	feature("KillAura", function(m)
-		-- Danh sách vũ khí hợp lệ cho Kill Aura (đều dùng chung cấu trúc tham số như Old Axe).
-		-- Thêm tên vũ khí mới vào đây nếu game có thêm loại khác dùng cùng ToolDamageObject.
-		local WEAPON_NAMES = { "Old Axe", "Good Axe" }
-
+		-- Danh sách vũ khí hợp lệ cho Kill Aura: lấy thẳng từ các tên khai báo trong WEAPON_ARGS
+		-- ở trên, nên chỉ cần thêm vũ khí 1 lần duy nhất ở đó.
 		local function getAxe()
 			local inv = LP:FindFirstChild("Inventory")
 			if not inv then return nil end
-			for _, name in ipairs(WEAPON_NAMES) do
+			for name in pairs(WEAPON_ARGS) do
 				local tool = inv:FindFirstChild(name)
 				if tool then return tool end
 			end
@@ -714,10 +723,11 @@ function Combat:InitExtra()
 			if not inv then
 				warn("[KillAura] Không thấy LocalPlayer.Inventory - kiểm tra lại đường dẫn trong KillAura")
 			else
-				local names = {}
+				local known, names = {}, {}
+				for name in pairs(WEAPON_ARGS) do known[#known + 1] = name end
 				for _, c in ipairs(inv:GetChildren()) do names[#names + 1] = c.Name end
-				warn(("[KillAura] Không thấy vũ khí nào trong WEAPON_NAMES (%s). Item hiện có: %s")
-					:format(table.concat(WEAPON_NAMES, ", "), table.concat(names, ", ")))
+				warn(("[KillAura] Không thấy vũ khí nào trong danh sách (%s). Item hiện có: %s")
+					:format(table.concat(known, ", "), table.concat(names, ", ")))
 			end
 		end
 		local acc = 1
