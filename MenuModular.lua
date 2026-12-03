@@ -1554,26 +1554,33 @@ function AimP:Init()
 	end)
 end
 
--- ===================== MODULE: ShopMagnet (test) =====================
--- Quét workspace.Items, lấy TẤT CẢ con trực tiếp có tên bắt đầu bằng "Log", "Coal" hoặc
--- "Fuel Canister" (không phân biệt hoa/thường, khớp theo TIỀN TỐ nên bắt được cả những bản sao
--- Roblox tự thêm số khi trùng tên: Log2, Coal3, Fuel Canister2...). Mỗi vật phẩm: gọi
--- RequestStartDragging lúc bắt đầu kéo, bay thẳng về quanh chân người chơi, tới nơi thì trả vật
--- lý (hết lơ lửng) rồi gọi StopDraggingItem.
-local ShopMagnet = {}
-local ITEM_PARENT_PATH = { "Items" }                    -- workspace.Items
-local KEYWORDS = { "log", "coal", "fuel canister" }     -- thêm từ khoá nếu muốn hút thêm loại khác
-local DROP_RADIUS = 2
-local dropIndex = 0 -- đếm số vật đã thả để rải theo hình xoắn ốc quanh người chơi, tránh chồng lấn
+-- ===================== MODULE: AutoFarmFire =====================
+-- Quét workspace.Items.Log, workspace.Items.Logs, workspace.Items.Coal, lấy TẤT CẢ vật phẩm
+-- trong đó, gọi RequestStartDragging, kéo tới đúng vị trí Workspace.Map.Campground.MainFire.Model,
+-- tới nơi thì trả vật lý (hết lơ lửng) rồi gọi StopDraggingItem.
+local AutoFarmFire = {}
+local ITEM_PATHS = {
+	{ "Items", "Log" },   -- workspace.Items.Log
+	{ "Items", "Logs" },  -- workspace.Items.Logs
+	{ "Items", "Coal" },  -- workspace.Items.Coal
+}
+local FIRE_PATH = { "Map", "Campground", "MainFire", "Model" } -- Workspace.Map.Campground.MainFire.Model
+-- "Fuel Canister" không có thư mục riêng, nằm trực tiếp trong workspace.Items, có thể trùng nhiều
+-- bản (Fuel Canister, Fuel Canister2...) nên khớp theo TIỀN TỐ tên thay vì FindFirstChild (cách
+-- đó từng gây lỗi "chỉ kéo được 1 vật phẩm" ở Log/Coal trước đây).
+local NAME_PREFIXES = { "fuel canister" }
 
 local function nameMatches(name)
 	local low = string.lower(name)
-	for _, k in ipairs(KEYWORDS) do
-		if low:sub(1, #k) == k then return true end -- tiền tố: "log", "log2", "fuel canister2"... đều khớp
+	for _, k in ipairs(NAME_PREFIXES) do
+		if low:sub(1, #k) == k then return true end
 	end
 	return false
 end
+local DROP_RADIUS_START = 1.5
+local dropIndex = 0 -- đếm số vật đã thả để rải theo hình xoắn ốc quanh MainFire, tránh chồng lấn
 
+-- Tìm theo đúng tên trước, không thấy thì dò không phân biệt hoa thường (phòng khi gõ sai tên Instance)
 local function resolvePath(path)
 	local cur = Workspace
 	for _, name in ipairs(path) do
@@ -1593,23 +1600,20 @@ local function resolvePath(path)
 	return cur
 end
 
--- Vị trí thả kế tiếp quanh chân người chơi: rải theo hình xoắn ốc góc vàng, bán kính tăng dần
--- theo số lượng đã thả -> không bao giờ 2 vật phẩm rơi trùng đúng 1 điểm (tránh nổ vật lý bắn
--- văng vật phẩm ra xa/xuống hư không).
--- FIX "nhặt 1 cái, cả đám biến mất": nhiều game có sẵn cơ chế tự nhặt gộp mọi vật cùng loại trong
--- 1 bán kính quanh chỗ tương tác (để đỡ phải nhặt từng cái). Gom hết log/coal/fuel sát ngay chân
--- người chơi vô tình lọt vào đúng bán kính đó, nên nhặt 1 cái sẽ bị quét gộp theo cả cụm. Cách né:
--- rải vật phẩm RỘNG hơn (chỉnh ở ô "Khoảng rải vật phẩm"), để chỉ còn tối đa 1-2 cái trong tầm
--- nhặt gộp của game tại một thời điểm.
-local function nextDropOffset()
-	dropIndex += 1
-	local i = dropIndex
-	local ang = i * 2.399963 -- góc vàng (radian), rải đều không trùng hướng
-	local r = math.min(2 + i * 0.6, State.Cfg.ShopSpread)
-	return Vector3.new(math.cos(ang) * r, 3 + (i % 5) * 0.3, math.sin(ang) * r)
+-- Gom theo Model cha CHỈ KHI Model đó nằm trong 1 trong các folder đang theo dõi, để kéo nguyên
+-- khối 1 vật phẩm nhiều part -> không bao giờ lỡ gom nhầm cả bản đồ vào làm "1 vật phẩm".
+local function itemTop(inst, folders)
+	if inst:IsA("Model") then return inst end
+	local mdl = inst:FindFirstAncestorOfClass("Model")
+	if mdl then
+		for _, f in ipairs(folders) do
+			if mdl:IsDescendantOf(f) then return mdl end
+		end
+	end
+	return inst
 end
 
-local function shopSnap(top)
+local function itemSnap(top)
 	local snap, parts = {}, (top:IsA("Model") and top:GetDescendants() or { top })
 	for _, p in ipairs(parts) do
 		if p:IsA("BasePart") then
@@ -1621,17 +1625,17 @@ local function shopSnap(top)
 	return snap
 end
 
-local function shopRestore(snap)
+local function itemRestore(snap)
 	for p, v in pairs(snap) do
 		if p.Parent then p.Anchored, p.CanCollide = v.an, v.cc end
 	end
 end
 
-local function shopPos(top)
+local function itemPos(top)
 	return top:IsA("Model") and top:GetPivot().Position or top.Position
 end
 
-local function shopSetPos(top, pos)
+local function itemSetPos(top, pos)
 	if top:IsA("Model") then
 		top:PivotTo(top:GetPivot().Rotation + pos) -- giữ nguyên hướng, chỉ đổi vị trí
 	else
@@ -1640,7 +1644,7 @@ local function shopSetPos(top, pos)
 end
 
 -- Chiều cao item (để đặt đáy vật phẩm chạm đúng mặt bề mặt, không lún/không lơ lửng)
-local function shopHalfHeight(top)
+local function itemHalfHeight(top)
 	if top:IsA("Model") then
 		local ok, size = pcall(function() return top:GetExtentsSize() end)
 		return (ok and size) and size.Y / 2 or 1
@@ -1648,8 +1652,8 @@ local function shopHalfHeight(top)
 	return top.Size.Y / 2
 end
 
--- Raycast thẳng xuống để tìm bề mặt thật (sàn), loại trừ chính vật phẩm, nhân vật và các folder
--- rào/kính của panel (RayIgnore) khỏi tia quét.
+-- Raycast thẳng xuống để tìm bề mặt thật (sàn/MainFire), loại trừ chính vật phẩm, nhân vật và các
+-- folder rào/kính của panel (RayIgnore) khỏi tia quét.
 local function surfaceY(pos, self_)
 	local rp = RaycastParams.new()
 	rp.FilterType = Enum.RaycastFilterType.Exclude
@@ -1660,8 +1664,30 @@ local function surfaceY(pos, self_)
 	return hit and hit.Position.Y or pos.Y
 end
 
+local function fireSpot(fire)
+	local pos = fire:IsA("Model") and fire:GetPivot().Position or fire.Position
+	local h = 2
+	if fire:IsA("Model") then
+		local ok, size = pcall(function() return fire:GetExtentsSize() end)
+		if ok and size then h = size.Y end
+	elseif fire:IsA("BasePart") then
+		h = fire.Size.Y
+	end
+	return pos, h
+end
+
+-- Vị trí thả kế tiếp quanh MainFire: rải theo hình xoắn ốc góc vàng, bán kính tăng dần theo số
+-- lượng đã thả -> không bao giờ 2 vật phẩm rơi trùng đúng 1 điểm (tránh nổ vật lý bắn văng vật
+-- phẩm ra xa/xuống hư không), đồng thời tránh dồn quá nhiều vật vào đúng 1 điểm gây lỗi nhặt gộp.
+local function nextFireOffset(h)
+	dropIndex += 1
+	local i = dropIndex
+	local ang = i * 2.399963 -- góc vàng (radian), rải đều không trùng hướng
+	local r = math.min(DROP_RADIUS_START + i * 0.4, State.Cfg.ShopSpread)
+	return Vector3.new(math.cos(ang) * r, h / 2 + 2 + (i % 5) * 0.3, math.sin(ang) * r)
+end
+
 -- >>> HOOK: báo hệ thống kéo-thả của game là BẮT ĐẦU kéo 1 vật phẩm <<<
--- Mặc định thử gọi _G.RequestStartDragging(item) nếu có, rồi thử RemoteEvent cùng tên.
 Combat.StartDragHook = function(item)
 	local g = rawget(_G, "RequestStartDragging")
 	if typeof(g) == "function" then
@@ -1676,12 +1702,10 @@ end
 
 -- >>> HOOK: gọi liên tục trong lúc đang kéo để đồng bộ vị trí với hệ thống kéo-thả của game <<<
 -- Để trống theo mặc định. Nếu vật phẩm hay bị biến mất giữa chừng, rất có thể server của bạn kiểm
--- tra vị trí mỗi khi kéo; hãy cắm đúng Remote cập nhật vị trí của game vào đây, ví dụ:
--- ReplicatedStorage.UpdateDraggingItem:FireServer(item, pos)
+-- tra vị trí mỗi khi kéo; hãy cắm đúng Remote cập nhật vị trí của game vào đây.
 Combat.DragUpdateHook = function(item, pos) end
 
 -- >>> HOOK: báo hệ thống kéo-thả của game là đã THẢ XONG 1 vật phẩm <<<
--- Mặc định thử gọi _G.StopDraggingItem(item) nếu có, rồi thử RemoteEvent cùng tên.
 Combat.StopDragHook = function(item)
 	local g = rawget(_G, "StopDraggingItem")
 	if typeof(g) == "function" then
@@ -1694,42 +1718,67 @@ Combat.StopDragHook = function(item)
 	end
 end
 
-function ShopMagnet:Init()
+function AutoFarmFire:Init()
 	feature("ShopPull", function(m)
-		local folder = resolvePath(ITEM_PARENT_PATH)
-		if not folder then
-			warn(("[Panel] Không thấy workspace.%s - kiểm tra lại ITEM_PARENT_PATH trong module ShopMagnet"):format(table.concat(ITEM_PARENT_PATH, ".")))
+		local folders = {}
+		for _, path in ipairs(ITEM_PATHS) do
+			local f = resolvePath(path)
+			if f then
+				folders[#folders + 1] = f
+			else
+				warn(("[Panel] Không thấy workspace.%s - kiểm tra lại ITEM_PATHS trong module AutoFarmFire"):format(table.concat(path, ".")))
+			end
+		end
+		local itemsRoot = resolvePath({ "Items" })
+		if #folders == 0 and not itemsRoot then return end
+
+		local fire = resolvePath(FIRE_PATH)
+		if not fire then
+			warn(("[Panel] Không thấy workspace.%s - kiểm tra lại FIRE_PATH trong module AutoFarmFire"):format(table.concat(FIRE_PATH, ".")))
 			return
 		end
 
 		-- Vật phẩm đã thả xong sẽ không bị hút lại nữa, trừ khi nó biến mất rồi xuất hiện lại
-		-- (ví dụ người chơi nhặt lên, hoặc item despawn rồi spawn mới). Bảng yếu để không rò rỉ bộ nhớ.
+		-- (ví dụ bị đốt/tiêu thụ, hoặc item despawn rồi spawn mới). Bảng yếu để không rò rỉ bộ nhớ.
 		local settled = setmetatable({}, { __mode = "k" })
 		local cand = {}
-		-- Quét MỌI cấp (không chỉ con trực tiếp) trong workspace.Items, phòng khi vật phẩm nằm
-		-- trong thư mục con lồng sâu hơn. Mỗi vật khớp tên vẫn là "1 vật" riêng (không gộp theo
-		-- Model cha) -> bắt được MỌI bản sao trùng tiền tố (Log, Log2, Coal3, Fuel Canister2...).
 		local function add(inst)
-			if (inst:IsA("BasePart") or inst:IsA("Model")) and nameMatches(inst.Name) then cand[inst] = true end
+			if inst:IsA("BasePart") or inst:IsA("Model") then cand[inst] = true end
 		end
-		for _, inst in ipairs(folder:GetDescendants()) do add(inst) end
-		m:Add(folder.DescendantAdded:Connect(add))
-		m:Add(folder.DescendantRemoving:Connect(function(inst)
-			cand[inst] = nil
-			settled[inst] = nil -- item mất khỏi folder (nhặt/despawn) -> xoá đánh dấu
-		end))
+		for _, folder in ipairs(folders) do
+			for _, inst in ipairs(folder:GetDescendants()) do add(inst) end
+			m:Add(folder.DescendantAdded:Connect(add))
+			m:Add(folder.DescendantRemoving:Connect(function(inst)
+				cand[inst] = nil
+				settled[inst] = nil -- item mất khỏi folder (bị đốt/despawn) -> xoá đánh dấu
+			end))
+		end
+
+		-- Riêng "Fuel Canister": chỉ xét CON TRỰC TIẾP của Items (không đi sâu như Log/Coal), khớp
+		-- theo tiền tố tên -> bắt được mọi bản sao trùng tên (Fuel Canister, Fuel Canister2...).
+		if itemsRoot then
+			local function addFuel(inst)
+				if (inst:IsA("BasePart") or inst:IsA("Model")) and nameMatches(inst.Name) then cand[inst] = true end
+			end
+			for _, ch in ipairs(itemsRoot:GetChildren()) do addFuel(ch) end
+			m:Add(itemsRoot.ChildAdded:Connect(addFuel))
+			m:Add(itemsRoot.ChildRemoved:Connect(function(inst)
+				cand[inst] = nil
+				settled[inst] = nil
+			end))
+		end
 
 		local recs = {} -- top (Model/BasePart) -> { snap, offset, t0, acc }
 		m:Add(RunService.Heartbeat:Connect(function(dt)
-			local _, hrp = me()
-			if not hrp then return end
+			if not fire.Parent then return end -- MainFire bị huỷ/chưa load thì tạm dừng, không lỗi vặt
 
 			-- Mỗi item xử lý trong pcall riêng: 1 item lỗi không làm hỏng/dừng cả lượt quét item khác
 			for top in pairs(cand) do
 				if top.Parent then
 					if not recs[top] and not settled[top] then
 						pcall(function()
-							recs[top] = { snap = shopSnap(top), offset = nextDropOffset(), t0 = os.clock(), acc = 1 }
+							local _, h = fireSpot(fire)
+							recs[top] = { snap = itemSnap(top), offset = nextFireOffset(h), t0 = os.clock(), acc = 1 }
 							pcall(Combat.StartDragHook, top) -- báo game bắt đầu kéo món đồ này
 						end)
 					end
@@ -1743,8 +1792,9 @@ function ShopMagnet:Init()
 					recs[top] = nil -- vật phẩm bị huỷ giữa chừng
 				else
 					local ok = pcall(function()
-						local target = hrp.Position + rec.offset
-						local cur = shopPos(top)
+						local firePos = fireSpot(fire)
+						local target = firePos + rec.offset
+						local cur = itemPos(top)
 						local delta = target - cur
 						local dist = delta.Magnitude
 						local timedOut = os.clock() - rec.t0 > 15 -- quá 15s chưa tới nơi -> ép hạ cánh tại chỗ, không để lơ lửng mãi
@@ -1757,15 +1807,15 @@ function ShopMagnet:Init()
 
 						if dist < 2.5 or timedOut then
 							-- FIX lơ lửng: đặt đúng lên bề mặt thật rồi trả vật lý để nó tự rơi/ổn định
-							local half = shopHalfHeight(top)
+							local half = itemHalfHeight(top)
 							local gy = surfaceY(cur, top)
-							shopSetPos(top, Vector3.new(cur.X, gy + half + 0.05, cur.Z))
-							shopRestore(rec.snap)
+							itemSetPos(top, Vector3.new(cur.X, gy + half + 0.05, cur.Z))
+							itemRestore(rec.snap)
 							recs[top] = nil
 							settled[top] = true
 							pcall(Combat.StopDragHook, top) -- báo game đã thả xong món đồ này
 						else
-							shopSetPos(top, cur + delta.Unit * math.min(dist, State.Cfg.ShopSpeed * dt))
+							itemSetPos(top, cur + delta.Unit * math.min(dist, State.Cfg.ShopSpeed * dt))
 						end
 					end)
 					if not ok then recs[top] = nil end -- item lỗi giữa chừng -> bỏ qua, không kẹt vòng lặp
@@ -1773,7 +1823,7 @@ function ShopMagnet:Init()
 			end
 		end))
 		m:Add(function()
-			for _, rec in pairs(recs) do shopRestore(rec.snap) end -- tắt giữa chừng: trả lại vật lý tại chỗ đang bay
+			for _, rec in pairs(recs) do itemRestore(rec.snap) end -- tắt giữa chừng: trả lại vật lý tại chỗ đang bay
 		end)
 	end)
 end
@@ -2050,7 +2100,7 @@ local PAGES = {
 	{ "Main", {
 		{ "t", "Kích hoạt Nút nổi", "FloatBtns" },
 		{ "t", "Kill Aura", "KillAura" },
-		{ "t", "Test: Hút Log/Coal/Fuel về Player", "ShopPull" },
+		{ "t", "Auto Farm MainFire (Log/Coal -> lửa)", "ShopPull" },
 		{ "n", "Tốc độ hút Shop", "ShopSpeed" },
 		{ "n", "Khoảng rải vật phẩm (né nhặt gộp)", "ShopSpread" },
 		{ "t", "Tele Dron", "TeleDron" },
@@ -2360,7 +2410,7 @@ Esp:Init(root)
 Combat:Init()
 Combat:InitExtra()
 AimP:Init()
-ShopMagnet:Init()
+AutoFarmFire:Init()
 World:Init(root)
 UI:Build(root, shutdown)
 UI:Floating(root)
