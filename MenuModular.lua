@@ -1700,6 +1700,45 @@ Combat.StopDragHook = function(item)
 	end
 end
 
+-- Bảng chẩn đoán HIỆN TRỰC TIẾP TRÊN MÀN HÌNH (không cần Output/F9 - phòng khi không xem được
+-- console trên điện thoại). Mỗi farm có 1 dòng riêng, tự ẩn khi tắt farm đó.
+local diagGui, diagList
+local function diagLine(tag)
+	if not diagGui then
+		diagGui = Instance.new("ScreenGui")
+		diagGui.Name = "DbgFarmDiag"
+		diagGui.ResetOnSpawn = false
+		diagGui.IgnoreGuiInset = true
+		diagGui.DisplayOrder = 150
+		diagGui.Parent = LP:WaitForChild("PlayerGui")
+		diagList = Instance.new("Frame")
+		diagList.Size = UDim2.fromOffset(340, 1)
+		diagList.AutomaticSize = Enum.AutomaticSize.Y
+		diagList.Position = UDim2.fromOffset(10, 320)
+		diagList.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
+		diagList.BackgroundTransparency = 0.15
+		diagList.BorderSizePixel = 0
+		diagList.Parent = diagGui
+		Instance.new("UICorner", diagList).CornerRadius = UDim.new(0, 6)
+		local l = Instance.new("UIListLayout", diagList)
+		l.Padding = UDim.new(0, 2)
+		Instance.new("UIPadding", diagList).PaddingLeft = UDim.new(0, 6)
+	end
+	local lbl = Instance.new("TextLabel")
+	lbl.Name = tag
+	lbl.Text = "[" .. tag .. "] đang khởi động..."
+	lbl.Font = Enum.Font.Code
+	lbl.TextSize = 12
+	lbl.TextColor3 = Color3.fromRGB(180, 255, 180)
+	lbl.TextWrapped = true
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.BackgroundTransparency = 1
+	lbl.AutomaticSize = Enum.AutomaticSize.Y
+	lbl.Size = UDim2.new(1, -8, 0, 0)
+	lbl.Parent = diagList
+	return lbl
+end
+
 -- cfg = {
 --   flag       = tên công tắc (vd "ShopPull", "AutoFarmCoins")
 --   tag        = nhãn ngắn hiện trong Output (vd "AutoFarmFire", "AutoFarmCoins")
@@ -1781,9 +1820,14 @@ function AutoFarmFire:Make(cfg)
 			end))
 		end
 
-		-- Lỗi 1 item không bị nuốt âm thầm nữa: in rõ ra Output (1 lần/item, không spam)
+		-- Lỗi 1 item không bị nuốt âm thầm nữa: in rõ ra Output VÀ hiện ngay trên màn hình (phòng
+		-- khi không xem được Output trên điện thoại), chỉ cảnh báo Output 1 lần/item (không spam).
+		local line = diagLine(cfg.tag)
+		m:Add(function() line:Destroy() end)
 		local warned = setmetatable({}, { __mode = "k" })
+		local lastErrText = nil
 		local function warnOnce(top, err)
+			lastErrText = top.Name .. ": " .. tostring(err)
 			if warned[top] then return end
 			warned[top] = true
 			warn(("[%s] Lỗi xử lý 1 item (%s): %s"):format(cfg.tag, top:GetFullName(), tostring(err)))
@@ -1822,13 +1866,15 @@ function AutoFarmFire:Make(cfg)
 			end
 
 			diagAcc += dt
-			if diagAcc >= 3 then
+			if diagAcc >= 1 then
 				diagAcc = 0
 				local nCand, nRecs, nSettled = 0, 0, 0
 				for _ in pairs(cand) do nCand += 1 end
 				for _ in pairs(recs) do nRecs += 1 end
 				for _ in pairs(settled) do nSettled += 1 end
-				print(("[%s] cand=%d đang kéo=%d đã thả=%d"):format(cfg.tag, nCand, nRecs, nSettled))
+				local txt = ("[%s] tổng=%d đang kéo=%d đã thả=%d"):format(cfg.tag, nCand, nRecs, nSettled)
+				if lastErrText then txt = txt .. "\n  Lỗi gần nhất: " .. lastErrText end
+				line.Text = txt
 			end
 
 			for top, rec in pairs(recs) do
