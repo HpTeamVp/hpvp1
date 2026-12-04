@@ -1701,8 +1701,8 @@ Combat.StopDragHook = function(item)
 end
 
 -- cfg = {
---   flag       = tên công tắc (vd "ShopPull", "AutoFarmMeat", "AutoFarmCoins")
---   tag        = nhãn ngắn hiện trong Output (vd "AutoFarmFire", "AutoFarmMeat")
+--   flag       = tên công tắc (vd "ShopPull", "AutoFarmCoins")
+--   tag        = nhãn ngắn hiện trong Output (vd "AutoFarmFire", "AutoFarmCoins")
 --   folders    = { {"Items","Log"}, {"Items","Coal"}, ... }  -- các thư mục quét HẾT bên trong
 --   prefixRoot = {"Items"}   -- (tuỳ chọn) thư mục chỉ xét CON TRỰC TIẾP, khớp theo tiền tố tên
 --   prefixes   = {"fuel canister"}  -- (tuỳ chọn) danh sách tiền tố dùng với prefixRoot
@@ -1876,22 +1876,16 @@ function AutoFarmFire:Make(cfg)
 end
 
 function AutoFarmFire:Init()
-	-- 1) Log/Logs/Coal + Fuel Canister -> MainFire
+	-- 1) Log/Logs (thư mục chứa nhiều item) + Coal/Fuel Canister (từng item riêng lẻ nằm trực
+	-- tiếp trong Items, có bản sao trùng tên) -> MainFire
 	self:Make({
 		flag = "ShopPull", tag = "AutoFarmFire",
-		folders = { { "Items", "Log" }, { "Items", "Logs" }, { "Items", "Coal" } },
-		prefixRoot = { "Items" }, prefixes = { "fuel canister" },
+		folders = { { "Items", "Log" }, { "Items", "Logs" } },
+		prefixRoot = { "Items" }, prefixes = { "coal", "fuel canister" },
 		destPath = { "Map", "Campground", "MainFire", "Model" },
 	})
 
-	-- 2) Auto Farm Thịt: Morse/Steak -> MainFire (để nướng)
-	self:Make({
-		flag = "AutoFarmMeat", tag = "AutoFarmMeat",
-		folders = { { "Items", "Morse" }, { "Items", "Steak" } },
-		destPath = { "Map", "Campground", "MainFire", "Model" },
-	})
-
-	-- 3) Auto Farm Xu: "Coin Stack" (Model), không nêu đích -> kéo về quanh chân người chơi
+	-- 2) Auto Farm Xu: "Coin Stack" (Model), không nêu đích -> kéo về quanh chân người chơi
 	self:Make({
 		flag = "AutoFarmCoins", tag = "AutoFarmCoins",
 		prefixRoot = { "Items" }, prefixes = { "coin stack" },
@@ -2171,7 +2165,6 @@ local PAGES = {
 		{ "t", "Kích hoạt Nút nổi", "FloatBtns" },
 		{ "t", "Kill Aura", "KillAura" },
 		{ "t", "Auto Farm MainFire (Log/Coal -> lửa)", "ShopPull" },
-		{ "t", "Auto Farm Thịt (Morse/Steak -> lửa)", "AutoFarmMeat" },
 		{ "t", "Auto Farm Xu (Coin Stack -> Player)", "AutoFarmCoins" },
 		{ "n", "Tốc độ hút Shop", "ShopSpeed" },
 		{ "n", "Khoảng rải vật phẩm (né nhặt gộp)", "ShopSpread" },
