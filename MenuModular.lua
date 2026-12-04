@@ -675,10 +675,23 @@ end
 --   "Spear":                (model, axe, "12_8826274111", cf)   -- không có boolean, chuỗi ở vị trí 3
 -- Chạy SniffToolDamage.lua + tự tay đánh để lấy công thức cho vũ khí mới, rồi thêm 1 dòng vào
 -- WEAPON_ARGS bên dưới (danh sách vũ khí Kill Aura nhận diện được lấy thẳng từ đây).
+-- 2 công thức dùng chung: kiểu "rìu" (có boolean false) và kiểu "giáo" (không có boolean).
+-- Các vũ khí cùng họ tên (Axe/Spear/Trident) được gán tạm theo đúng họ đó; nếu vũ khí nào gây
+-- sát thương không ăn, chạy SniffToolDamage.lua với đúng vũ khí đó để lấy công thức thật rồi
+-- sửa lại dòng tương ứng bên dưới.
+local function axeArgs(axe, model, cf) return model, axe, false, cf, "1_886274111" end
+local function spearArgs(axe, model, cf) return model, axe, "12_8826274111", cf end
+
 local WEAPON_ARGS = {
-	["Old Axe"] = function(axe, model, cf) return model, axe, false, cf, "1_886274111" end,
-	["Good Axe"] = function(axe, model, cf) return model, axe, false, cf, "1_886274111" end,
-	["Spear"] = function(axe, model, cf) return model, axe, "12_8826274111", cf end,
+	["Old Axe"] = axeArgs,
+	["Good Axe"] = axeArgs,
+	["Ice Axe"] = axeArgs,
+	["Strong Axe"] = axeArgs,
+	["Chainsaw Axe"] = axeArgs,
+	["Spear"] = spearArgs,
+	["Trident"] = spearArgs,
+	["Honey Spear"] = spearArgs,
+	["Poison Spear"] = spearArgs,
 }
 
 Combat.KillAuraHook = function(axe, model)
@@ -1554,31 +1567,11 @@ function AimP:Init()
 	end)
 end
 
--- ===================== MODULE: AutoFarmFire =====================
--- Quét workspace.Items.Log, workspace.Items.Logs, workspace.Items.Coal, lấy TẤT CẢ vật phẩm
--- trong đó, gọi RequestStartDragging, kéo tới đúng vị trí Workspace.Map.Campground.MainFire.Model,
--- tới nơi thì trả vật lý (hết lơ lửng) rồi gọi StopDraggingItem.
+-- ===================== MODULE: AutoFarmFire (dùng chung cho mọi loại Auto Farm kéo-thả) =====================
+-- 1 hàm dùng chung cho mọi Auto Farm kiểu "kéo vật phẩm tới 1 chỗ rồi thả": gọi RequestStartDragging
+-- lúc bắt đầu, bay tới đích (1 vị trí cố định như MainFire, hoặc bám theo người chơi nếu không có
+-- đích cố định), tới nơi thì trả vật lý (hết lơ lửng) rồi gọi StopDraggingItem.
 local AutoFarmFire = {}
-local ITEM_PATHS = {
-	{ "Items", "Log" },   -- workspace.Items.Log
-	{ "Items", "Logs" },  -- workspace.Items.Logs
-	{ "Items", "Coal" },  -- workspace.Items.Coal
-}
-local FIRE_PATH = { "Map", "Campground", "MainFire", "Model" } -- Workspace.Map.Campground.MainFire.Model
--- "Fuel Canister" không có thư mục riêng, nằm trực tiếp trong workspace.Items, có thể trùng nhiều
--- bản (Fuel Canister, Fuel Canister2...) nên khớp theo TIỀN TỐ tên thay vì FindFirstChild (cách
--- đó từng gây lỗi "chỉ kéo được 1 vật phẩm" ở Log/Coal trước đây).
-local NAME_PREFIXES = { "fuel canister" }
-
-local function nameMatches(name)
-	local low = string.lower(name)
-	for _, k in ipairs(NAME_PREFIXES) do
-		if low:sub(1, #k) == k then return true end
-	end
-	return false
-end
-local DROP_RADIUS_START = 1.5
-local dropIndex = 0 -- đếm số vật đã thả để rải theo hình xoắn ốc quanh MainFire, tránh chồng lấn
 
 -- Tìm theo đúng tên trước, không thấy thì dò không phân biệt hoa thường (phòng khi gõ sai tên Instance)
 local function resolvePath(path)
@@ -1652,8 +1645,8 @@ local function itemHalfHeight(top)
 	return top.Size.Y / 2
 end
 
--- Raycast thẳng xuống để tìm bề mặt thật (sàn/MainFire), loại trừ chính vật phẩm, nhân vật và các
--- folder rào/kính của panel (RayIgnore) khỏi tia quét.
+-- Raycast thẳng xuống để tìm bề mặt thật, loại trừ chính vật phẩm, nhân vật và các folder
+-- rào/kính của panel (RayIgnore) khỏi tia quét.
 local function surfaceY(pos, self_)
 	local rp = RaycastParams.new()
 	rp.FilterType = Enum.RaycastFilterType.Exclude
@@ -1664,27 +1657,16 @@ local function surfaceY(pos, self_)
 	return hit and hit.Position.Y or pos.Y
 end
 
-local function fireSpot(fire)
-	local pos = fire:IsA("Model") and fire:GetPivot().Position or fire.Position
+local function spotOf(inst)
+	local pos = inst:IsA("Model") and inst:GetPivot().Position or inst.Position
 	local h = 2
-	if fire:IsA("Model") then
-		local ok, size = pcall(function() return fire:GetExtentsSize() end)
+	if inst:IsA("Model") then
+		local ok, size = pcall(function() return inst:GetExtentsSize() end)
 		if ok and size then h = size.Y end
-	elseif fire:IsA("BasePart") then
-		h = fire.Size.Y
+	elseif inst:IsA("BasePart") then
+		h = inst.Size.Y
 	end
 	return pos, h
-end
-
--- Vị trí thả kế tiếp quanh MainFire: rải theo hình xoắn ốc góc vàng, bán kính tăng dần theo số
--- lượng đã thả -> không bao giờ 2 vật phẩm rơi trùng đúng 1 điểm (tránh nổ vật lý bắn văng vật
--- phẩm ra xa/xuống hư không), đồng thời tránh dồn quá nhiều vật vào đúng 1 điểm gây lỗi nhặt gộp.
-local function nextFireOffset(h)
-	dropIndex += 1
-	local i = dropIndex
-	local ang = i * 2.399963 -- góc vàng (radian), rải đều không trùng hướng
-	local r = math.min(DROP_RADIUS_START + i * 0.4, State.Cfg.ShopSpread)
-	return Vector3.new(math.cos(ang) * r, h / 2 + 2 + (i % 5) * 0.3, math.sin(ang) * r)
 end
 
 -- >>> HOOK: báo hệ thống kéo-thả của game là BẮT ĐẦU kéo 1 vật phẩm <<<
@@ -1718,35 +1700,51 @@ Combat.StopDragHook = function(item)
 	end
 end
 
-function AutoFarmFire:Init()
-	feature("ShopPull", function(m)
+-- cfg = {
+--   flag       = tên công tắc (vd "ShopPull", "AutoFarmMeat", "AutoFarmCoins")
+--   tag        = nhãn ngắn hiện trong Output (vd "AutoFarmFire", "AutoFarmMeat")
+--   folders    = { {"Items","Log"}, {"Items","Coal"}, ... }  -- các thư mục quét HẾT bên trong
+--   prefixRoot = {"Items"}   -- (tuỳ chọn) thư mục chỉ xét CON TRỰC TIẾP, khớp theo tiền tố tên
+--   prefixes   = {"fuel canister"}  -- (tuỳ chọn) danh sách tiền tố dùng với prefixRoot
+--   destPath   = {"Map","Campground","MainFire","Model"}  -- (tuỳ chọn) đích cố định; để trống = bám theo người chơi
+-- }
+function AutoFarmFire:Make(cfg)
+	feature(cfg.flag, function(m)
 		local folders = {}
-		for _, path in ipairs(ITEM_PATHS) do
+		for _, path in ipairs(cfg.folders or {}) do
 			local f = resolvePath(path)
 			if f then
 				folders[#folders + 1] = f
 			else
-				warn(("[Panel] Không thấy workspace.%s - kiểm tra lại ITEM_PATHS trong module AutoFarmFire"):format(table.concat(path, ".")))
+				warn(("[%s] Không thấy workspace.%s - kiểm tra lại cấu hình"):format(cfg.tag, table.concat(path, ".")))
 			end
 		end
-		local itemsRoot = resolvePath({ "Items" })
-		if #folders == 0 and not itemsRoot then return end
+		local prefixRoot = cfg.prefixRoot and resolvePath(cfg.prefixRoot) or nil
+		if #folders == 0 and not prefixRoot then return end
 
-		local fire = resolvePath(FIRE_PATH)
-		if not fire then
-			warn(("[Panel] Không thấy workspace.%s - kiểm tra lại FIRE_PATH trong module AutoFarmFire"):format(table.concat(FIRE_PATH, ".")))
-			return
+		local dest, destSpot
+		if cfg.destPath then
+			dest = resolvePath(cfg.destPath)
+			if not dest then
+				warn(("[%s] Không thấy workspace.%s - kiểm tra lại destPath"):format(cfg.tag, table.concat(cfg.destPath, ".")))
+				return
+			end
+			destSpot = function() return spotOf(dest) end
+		else
+			destSpot = function()
+				local _, hrp = me()
+				if not hrp then return nil end
+				return hrp.Position, 2
+			end
 		end
 
 		-- Vật phẩm đã thả xong sẽ không bị hút lại nữa, trừ khi nó biến mất rồi xuất hiện lại
-		-- (ví dụ bị đốt/tiêu thụ, hoặc item despawn rồi spawn mới). Bảng yếu để không rò rỉ bộ nhớ.
+		-- (ví dụ bị tiêu thụ/nhặt, hoặc item despawn rồi spawn mới). Bảng yếu để không rò rỉ bộ nhớ.
 		local settled = setmetatable({}, { __mode = "k" })
 		local cand = {}
-		-- FIX quan trọng (lý do kéo không liên tục/không hết): PHẢI gom về đúng 1 "top" bằng
-		-- itemTop() trước khi thêm vào cand. Thiếu bước này, nếu 1 item là Model chứa nhiều Part
-		-- con, cả Model LẪN từng Part con đều bị coi là "vật phẩm" riêng, tự giành nhau di chuyển
-		-- chính nó mỗi frame (Model dời theo PivotTo, rồi Part con lại tự đặt CFrame riêng đè lên),
-		-- khiến vật phẩm bị giật/đứng yên tại chỗ thay vì bay liên tục về MainFire.
+		-- PHẢI gom về đúng 1 "top" bằng itemTop() trước khi thêm vào cand. Thiếu bước này, nếu 1
+		-- item là Model chứa nhiều Part con, cả Model LẪN từng Part con đều bị coi là "vật phẩm"
+		-- riêng, tự giành nhau di chuyển chính nó mỗi frame, khiến vật phẩm bị giật/đứng yên.
 		local function add(inst)
 			if inst:IsA("BasePart") or inst:IsA("Model") then
 				cand[itemTop(inst, folders)] = true
@@ -1758,52 +1756,63 @@ function AutoFarmFire:Init()
 			m:Add(folder.DescendantRemoving:Connect(function(inst)
 				local top = itemTop(inst, folders)
 				cand[top] = nil
-				settled[top] = nil -- item mất khỏi folder (bị đốt/despawn) -> xoá đánh dấu
+				settled[top] = nil
 			end))
 		end
 
-		-- Riêng "Fuel Canister": chỉ xét CON TRỰC TIẾP của Items (không đi sâu như Log/Coal), khớp
-		-- theo tiền tố tên -> bắt được mọi bản sao trùng tên (Fuel Canister, Fuel Canister2...).
-		if itemsRoot then
-			local function addFuel(inst)
+		-- Vật phẩm không có thư mục riêng (vd "Fuel Canister", "Coin Stack"): chỉ xét CON TRỰC
+		-- TIẾP của prefixRoot, khớp theo tiền tố tên -> bắt được mọi bản sao trùng tên.
+		if prefixRoot and cfg.prefixes then
+			local function nameMatches(name)
+				local low = string.lower(name)
+				for _, k in ipairs(cfg.prefixes) do
+					if low:sub(1, #k) == k then return true end
+				end
+				return false
+			end
+			local function addByName(inst)
 				if (inst:IsA("BasePart") or inst:IsA("Model")) and nameMatches(inst.Name) then cand[inst] = true end
 			end
-			for _, ch in ipairs(itemsRoot:GetChildren()) do addFuel(ch) end
-			m:Add(itemsRoot.ChildAdded:Connect(addFuel))
-			m:Add(itemsRoot.ChildRemoved:Connect(function(inst)
+			for _, ch in ipairs(prefixRoot:GetChildren()) do addByName(ch) end
+			m:Add(prefixRoot.ChildAdded:Connect(addByName))
+			m:Add(prefixRoot.ChildRemoved:Connect(function(inst)
 				cand[inst] = nil
 				settled[inst] = nil
 			end))
 		end
 
-		-- FIX "kéo vài vật phẩm rồi dừng": trước đây lỗi bên trong pcall bị nuốt hoàn toàn, nên
-		-- nếu 1 item lỗi lặp lại mỗi frame, nó cứ âm thầm thất bại mãi mà không ai biết lý do.
-		-- Giờ in rõ lỗi thật ra Output (chỉ 1 lần mỗi item, không spam) để biết chính xác vì sao.
+		-- Lỗi 1 item không bị nuốt âm thầm nữa: in rõ ra Output (1 lần/item, không spam)
 		local warned = setmetatable({}, { __mode = "k" })
 		local function warnOnce(top, err)
 			if warned[top] then return end
 			warned[top] = true
-			warn("[AutoFarmFire] Lỗi xử lý 1 item (" .. top:GetFullName() .. "): " .. tostring(err))
+			warn(("[%s] Lỗi xử lý 1 item (%s): %s"):format(cfg.tag, top:GetFullName(), tostring(err)))
 		end
 
-		-- Mỗi 3 giây in nhanh số lượng đang theo dõi, để biết item có bị "kẹt" ở bước nào
-		local diagAcc = 0
+		local dropIndex = 0 -- đếm riêng cho farm này, rải theo hình xoắn ốc quanh đích
+		local function nextOffset(h)
+			dropIndex += 1
+			local i = dropIndex
+			local ang = i * 2.399963 -- góc vàng (radian), rải đều không trùng hướng
+			local r = math.min(1.5 + i * 0.4, State.Cfg.ShopSpread)
+			return Vector3.new(math.cos(ang) * r, h / 2 + 2 + (i % 5) * 0.3, math.sin(ang) * r)
+		end
 
+		local diagAcc = 0
 		local recs = {} -- top (Model/BasePart) -> { snap, offset, t0, acc }
 		m:Add(RunService.Heartbeat:Connect(function(dt)
-			if not fire.Parent then
-				fire = resolvePath(FIRE_PATH) -- MainFire có thể bị thay instance mới -> dò lại thay vì kẹt vĩnh viễn
+			if dest and not dest.Parent then
+				dest = resolvePath(cfg.destPath) -- đích có thể bị thay instance mới -> dò lại thay vì kẹt vĩnh viễn
 				return
 			end
 
-			-- Mỗi item xử lý trong pcall riêng: 1 item lỗi không làm hỏng/dừng cả lượt quét item khác
 			for top in pairs(cand) do
 				if top.Parent then
 					if not recs[top] and not settled[top] then
 						local ok, err = pcall(function()
-							local _, h = fireSpot(fire)
-							recs[top] = { snap = itemSnap(top), offset = nextFireOffset(h), t0 = os.clock(), acc = 1 }
-							pcall(Combat.StartDragHook, top) -- báo game bắt đầu kéo món đồ này
+							local _, h = destSpot()
+							recs[top] = { snap = itemSnap(top), offset = nextOffset(h or 2), t0 = os.clock(), acc = 1 }
+							pcall(Combat.StartDragHook, top)
 						end)
 						if not ok then warnOnce(top, err) end
 					end
@@ -1819,51 +1828,74 @@ function AutoFarmFire:Init()
 				for _ in pairs(cand) do nCand += 1 end
 				for _ in pairs(recs) do nRecs += 1 end
 				for _ in pairs(settled) do nSettled += 1 end
-				print(("[AutoFarmFire] cand=%d đang kéo=%d đã thả=%d"):format(nCand, nRecs, nSettled))
+				print(("[%s] cand=%d đang kéo=%d đã thả=%d"):format(cfg.tag, nCand, nRecs, nSettled))
 			end
 
 			for top, rec in pairs(recs) do
 				if not top.Parent then
-					recs[top] = nil -- vật phẩm bị huỷ giữa chừng
+					recs[top] = nil
 				else
 					local ok, err = pcall(function()
-						local firePos = fireSpot(fire)
-						local target = firePos + rec.offset
+						local dPos = destSpot()
+						if not dPos then return end
+						local target = dPos + rec.offset
 						local cur = itemPos(top)
 						local delta = target - cur
 						local dist = delta.Magnitude
-						local timedOut = os.clock() - rec.t0 > 15 -- quá 15s chưa tới nơi -> ép hạ cánh tại chỗ, không để lơ lửng mãi
+						local timedOut = os.clock() - rec.t0 > 15
 
 						rec.acc += dt
-						if rec.acc >= 0.1 then -- báo vị trí cho server ~10 lần/giây, không spam mỗi khung hình
+						if rec.acc >= 0.1 then
 							rec.acc = 0
 							pcall(Combat.DragUpdateHook, top, cur)
 						end
 
 						if dist < 2.5 or timedOut then
-							-- FIX lơ lửng: đặt đúng lên bề mặt thật rồi trả vật lý để nó tự rơi/ổn định
 							local half = itemHalfHeight(top)
 							local gy = surfaceY(cur, top)
 							itemSetPos(top, Vector3.new(cur.X, gy + half + 0.05, cur.Z))
 							itemRestore(rec.snap)
 							recs[top] = nil
 							settled[top] = true
-							pcall(Combat.StopDragHook, top) -- báo game đã thả xong món đồ này
+							pcall(Combat.StopDragHook, top)
 						else
 							itemSetPos(top, cur + delta.Unit * math.min(dist, State.Cfg.ShopSpeed * dt))
 						end
 					end)
 					if not ok then
-						warnOnce(top, err) -- in rõ lỗi thật, không nuốt im lặng nữa
+						warnOnce(top, err)
 						recs[top] = nil
 					end
 				end
 			end
 		end))
 		m:Add(function()
-			for _, rec in pairs(recs) do itemRestore(rec.snap) end -- tắt giữa chừng: trả lại vật lý tại chỗ đang bay
+			for _, rec in pairs(recs) do itemRestore(rec.snap) end
 		end)
 	end)
+end
+
+function AutoFarmFire:Init()
+	-- 1) Log/Logs/Coal + Fuel Canister -> MainFire
+	self:Make({
+		flag = "ShopPull", tag = "AutoFarmFire",
+		folders = { { "Items", "Log" }, { "Items", "Logs" }, { "Items", "Coal" } },
+		prefixRoot = { "Items" }, prefixes = { "fuel canister" },
+		destPath = { "Map", "Campground", "MainFire", "Model" },
+	})
+
+	-- 2) Auto Farm Thịt: Morse/Steak -> MainFire (để nướng)
+	self:Make({
+		flag = "AutoFarmMeat", tag = "AutoFarmMeat",
+		folders = { { "Items", "Morse" }, { "Items", "Steak" } },
+		destPath = { "Map", "Campground", "MainFire", "Model" },
+	})
+
+	-- 3) Auto Farm Xu: "Coin Stack" (Model), không nêu đích -> kéo về quanh chân người chơi
+	self:Make({
+		flag = "AutoFarmCoins", tag = "AutoFarmCoins",
+		prefixRoot = { "Items" }, prefixes = { "coin stack" },
+	})
 end
 
 -- ===================== MODULE: MovementAndWorld =====================
@@ -2139,6 +2171,8 @@ local PAGES = {
 		{ "t", "Kích hoạt Nút nổi", "FloatBtns" },
 		{ "t", "Kill Aura", "KillAura" },
 		{ "t", "Auto Farm MainFire (Log/Coal -> lửa)", "ShopPull" },
+		{ "t", "Auto Farm Thịt (Morse/Steak -> lửa)", "AutoFarmMeat" },
+		{ "t", "Auto Farm Xu (Coin Stack -> Player)", "AutoFarmCoins" },
 		{ "n", "Tốc độ hút Shop", "ShopSpeed" },
 		{ "n", "Khoảng rải vật phẩm (né nhặt gộp)", "ShopSpread" },
 		{ "t", "Tele Dron", "TeleDron" },
