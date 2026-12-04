@@ -675,11 +675,13 @@ end
 --   "Spear":                (model, axe, "12_8826274111", cf)   -- không có boolean, chuỗi ở vị trí 3
 -- Chạy SniffToolDamage.lua + tự tay đánh để lấy công thức cho vũ khí mới, rồi thêm 1 dòng vào
 -- WEAPON_ARGS bên dưới (danh sách vũ khí Kill Aura nhận diện được lấy thẳng từ đây).
--- 2 công thức dùng chung: kiểu "rìu" (có boolean false) và kiểu "giáo" (không có boolean).
+-- 2 công thức dùng chung, đúng thứ tự thật đã bắt được (model, tool, string, CFrame, [boolean]):
+-- kiểu "rìu" (Old Axe/Good Axe/Ice Axe/Strong Axe/Chainsaw Axe) có thêm boolean=false ở cuối;
+-- kiểu "giáo" (Spear/Trident/Honey Spear/Poison Spear) không có boolean.
 -- Các vũ khí cùng họ tên (Axe/Spear/Trident) được gán tạm theo đúng họ đó; nếu vũ khí nào gây
 -- sát thương không ăn, chạy SniffToolDamage.lua với đúng vũ khí đó để lấy công thức thật rồi
 -- sửa lại dòng tương ứng bên dưới.
-local function axeArgs(axe, model, cf) return model, axe, false, cf, "1_886274111" end
+local function axeArgs(axe, model, cf) return model, axe, "1_8826274111", cf, false end
 local function spearArgs(axe, model, cf) return model, axe, "12_8826274111", cf end
 
 local WEAPON_ARGS = {
