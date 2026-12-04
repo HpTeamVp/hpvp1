@@ -1922,13 +1922,15 @@ function AutoFarmFire:Make(cfg)
 end
 
 function AutoFarmFire:Init()
-	-- 1) Log/Logs (thư mục chứa nhiều item) + Coal/Fuel Canister (từng item riêng lẻ nằm trực
-	-- tiếp trong Items, có bản sao trùng tên) -> MainFire
+	-- 1) Auto Farm: Log/Logs/Coal (thư mục, quét hết bên trong) + Fuel Canister (item riêng lẻ,
+	-- có bản sao trùng tên nằm trực tiếp trong Items) -> kéo về NGƯỜI CHƠI (không còn về MainFire).
+	-- Luôn quét lại liên tục nên vật phẩm mới xuất hiện trên map cũng tự động bị kéo, không chỉ
+	-- những cái có sẵn lúc bật tính năng.
 	self:Make({
 		flag = "ShopPull", tag = "AutoFarmFire",
-		folders = { { "Items", "Log" }, { "Items", "Logs" } },
-		prefixRoot = { "Items" }, prefixes = { "coal", "fuel canister" },
-		destPath = { "Map", "Campground", "MainFire", "Model" },
+		folders = { { "Items", "Log" }, { "Items", "Logs" }, { "Items", "Coal" } },
+		prefixRoot = { "Items" }, prefixes = { "fuel canister" },
+		-- Không có destPath -> AutoFarmFire:Make tự lấy vị trí người chơi (destSpot = hrp.Position) mỗi frame
 	})
 
 	-- 2) Auto Farm Xu: "Coin Stack" (Model), không nêu đích -> kéo về quanh chân người chơi
@@ -2210,7 +2212,7 @@ local PAGES = {
 	{ "Main", {
 		{ "t", "Kích hoạt Nút nổi", "FloatBtns" },
 		{ "t", "Kill Aura", "KillAura" },
-		{ "t", "Auto Farm MainFire (Log/Coal -> lửa)", "ShopPull" },
+		{ "t", "Auto Farm (Log/Coal/Fuel -> Player)", "ShopPull" },
 		{ "t", "Auto Farm Xu (Coin Stack -> Player)", "AutoFarmCoins" },
 		{ "n", "Tốc độ hút Shop", "ShopSpeed" },
 		{ "n", "Khoảng rải vật phẩm (né nhặt gộp)", "ShopSpread" },
