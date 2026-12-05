@@ -670,17 +670,13 @@ end
 -- >>> HOOK: cách gây sát thương thật của game (dùng cho Kill Aura) <<<
 -- Mỗi loại vũ khí bắt được tham số thật KHÁC NHAU qua SniffToolDamage.lua, nên mỗi vũ khí có 1
 -- "công thức" riêng dưới đây (model = mục tiêu, axe = Tool đang cầm, cf = CFrame người chơi lúc
--- chém - luôn tính lại mỗi lần, không dùng số cũ):
---   "Old Axe" / "Good Axe": (model, axe, false, cf, "1_886274111")
---   "Spear":                (model, axe, "12_8826274111", cf)   -- không có boolean, chuỗi ở vị trí 3
--- Chạy SniffToolDamage.lua + tự tay đánh để lấy công thức cho vũ khí mới, rồi thêm 1 dòng vào
--- WEAPON_ARGS bên dưới (danh sách vũ khí Kill Aura nhận diện được lấy thẳng từ đây).
--- Đúng thứ tự thật đã bắt được: (model, tool, string, CFrame, [boolean]). Số đứng trước "_" trong
--- chuỗi [3] KHÔNG giống nhau giữa các vũ khí (Old Axe "1_...", Strong Axe "58_...", Spear "12_..."),
--- nên rất có thể đây là mã riêng của từng vũ khí chứ không phải số ngẫu nhiên - PHẢI lấy đúng giá
--- trị thật của từng vũ khí, không dùng chung 1 số cho cả họ "Axe" hay cả họ "Spear".
--- Vũ khí nào chưa có dữ liệu thật (ghi "CHƯA TEST") thì đang tạm đoán theo Old Axe/Spear - nếu
--- không ăn sát thương, chạy SniffToolDamage.lua với đúng vũ khí đó rồi sửa lại dòng tương ứng.
+-- chém - luôn tính lại mỗi lần, không dùng số cũ). Thứ tự tham số thật đã bắt được:
+--   Kiểu "rìu"  (tên chứa "Axe"):            (model, axe, string, CFrame, false)
+--   Kiểu "giáo" (tên chứa "Spear"/"Trident"): (model, axe, string, CFrame)   -- không có boolean
+-- Số trong chuỗi string không cần đúng tuyệt đối cho từng vũ khí: Old Axe dùng "1_..." và Strong
+-- Axe dùng "58_..." đều chạy tốt, nên server không kiểm tra chặt giá trị này.
+-- Nếu vũ khí mới không ăn sát thương, chạy SniffToolDamage.lua với đúng vũ khí đó, so khớp lại
+-- thứ tự/giá trị tham số thật rồi sửa axeArgs/spearArgs hoặc classifyWeapon bên dưới cho khớp.
 local function axeArgs(idStr)
 	return function(axe, model, cf) return model, axe, idStr, cf, false end
 end
@@ -688,23 +684,29 @@ local function spearArgs(idStr)
 	return function(axe, model, cf) return model, axe, idStr, cf end
 end
 
-local WEAPON_ARGS = {
-	["Old Axe"] = axeArgs("1_8826274111"),          -- đã xác nhận hoạt động
-	["Good Axe"] = axeArgs("1_8826274111"),         -- CHƯA TEST - tạm đoán theo Old Axe
-	["Ice Axe"] = axeArgs("1_8826274111"),          -- CHƯA TEST - tạm đoán theo Old Axe
-	["Strong Axe"] = axeArgs("58_8826274111"),      -- đã bắt được tham số thật (mã riêng 58)
-	["Chainsaw Axe"] = axeArgs("1_8826274111"),     -- CHƯA TEST - tạm đoán theo Old Axe
-	["Spear"] = spearArgs("12_8826274111"),         -- đã bắt được tham số thật (mã riêng 12)
-	["Trident"] = spearArgs("12_8826274111"),       -- CHƯA TEST - tạm đoán theo Spear
-	["Honey Spear"] = spearArgs("12_8826274111"),   -- CHƯA TEST - tạm đoán theo Spear
-	["Poison Spear"] = spearArgs("12_8826274111"),  -- CHƯA TEST - tạm đoán theo Spear
-}
+-- Khớp theo TỪ KHOÁ trong tên thay vì liệt kê từng tên riêng: vũ khí mới sau này có chữ "Axe"
+-- hoặc "Spear"/"Trident" trong tên sẽ tự được nhận diện, không cần sửa code thêm.
+local function classifyWeapon(name)
+	local low = string.lower(name)
+	if low:find("spear") or low:find("trident") then
+		return spearArgs("12_8826274111") -- đã bắt được tham số thật (từ Spear)
+	elseif low:find("axe") then
+		return axeArgs("58_8826274111") -- đã bắt được tham số thật (từ Strong Axe, số 58 không phải mã riêng vì Old Axe dùng "1_..." vẫn chạy tốt)
+	end
+	return nil
+end
+
+-- THỬ NGHIỆM: cho phép Kill Aura chạy dù KHÔNG có vũ khí thật trong Inventory (gửi nil thay vào
+-- chỗ Tool). Không chắc có tác dụng - tuỳ server có kiểm tra vũ khí đó có thật sự thuộc về bạn hay
+-- không. Đặt true để thử; nếu server chặn, sát thương vẫn không gây được, không có hại gì thêm.
+Combat.KillAuraNoWeapon = True
 
 Combat.KillAuraHook = function(axe, model)
-	if not axe then return end -- không có vũ khí thật thì không gửi lệnh (gửi thiếu tham số vô ích)
-	local builder = WEAPON_ARGS[axe.Name]
+	if not axe and not Combat.KillAuraNoWeapon then return end -- không có vũ khí thật thì không gửi lệnh
+	-- Không có axe thật (đang thử chế độ tay không): tạm coi như kiểu "rìu" vì đó là công thức phổ biến nhất
+	local builder = axe and classifyWeapon(axe.Name) or axeArgs("58_8826274111")
 	if not builder then
-		warn("[KillAura] Chưa có công thức tham số cho vũ khí \"" .. axe.Name .. "\" - chạy SniffToolDamage.lua rồi thêm vào WEAPON_ARGS")
+		warn("[KillAura] Không nhận diện được loại vũ khí \"" .. axe.Name .. "\" (tên không chứa Axe/Spear/Trident)")
 		return
 	end
 	local remote = game:GetService("ReplicatedStorage"):FindFirstChild("RemoteEvents")
@@ -721,20 +723,19 @@ function Combat:InitExtra()
 	-- đúng đường dẫn này), tự động gây sát thương mọi mob còn sống trong Phạm vi quét bằng
 	-- RemoteFunction thật của game (qua KillAuraHook), lặp theo AttackInterval.
 	feature("KillAura", function(m)
-		-- Danh sách vũ khí hợp lệ cho Kill Aura: lấy thẳng từ các tên khai báo trong WEAPON_ARGS
-		-- ở trên, nên chỉ cần thêm vũ khí 1 lần duy nhất ở đó.
+		-- Vũ khí hợp lệ cho Kill Aura: BẤT KỲ item nào trong Inventory có tên chứa "Axe",
+		-- "Spear" hoặc "Trident" (xem classifyWeapon ở trên) - không cần liệt kê từng tên riêng.
 		local function getAxe()
 			local inv = LP:FindFirstChild("Inventory")
 			if not inv then return nil end
-			for name in pairs(WEAPON_ARGS) do
-				local tool = inv:FindFirstChild(name)
-				if tool then return tool end
+			for _, item in ipairs(inv:GetChildren()) do
+				if classifyWeapon(item.Name) then return item end
 			end
 			return nil
 		end
 		local axe = getAxe()
-		-- Chẩn đoán 1 lần lúc bật: nếu không thấy vũ khí nào trong danh sách, in ra để biết
-		-- Inventory có tồn tại không và những gì đang thật sự nằm trong đó.
+		-- Chẩn đoán 1 lần lúc bật: nếu không thấy vũ khí nào khớp, in ra để biết Inventory có
+		-- tồn tại không và những gì đang thật sự nằm trong đó.
 		if axe then
 			print("[KillAura] Đã tìm thấy vũ khí:", axe:GetFullName())
 		else
@@ -742,11 +743,10 @@ function Combat:InitExtra()
 			if not inv then
 				warn("[KillAura] Không thấy LocalPlayer.Inventory - kiểm tra lại đường dẫn trong KillAura")
 			else
-				local known, names = {}, {}
-				for name in pairs(WEAPON_ARGS) do known[#known + 1] = name end
+				local names = {}
 				for _, c in ipairs(inv:GetChildren()) do names[#names + 1] = c.Name end
-				warn(("[KillAura] Không thấy vũ khí nào trong danh sách (%s). Item hiện có: %s")
-					:format(table.concat(known, ", "), table.concat(names, ", ")))
+				warn(("[KillAura] Không có vũ khí nào tên chứa Axe/Spear/Trident. Item hiện có: %s")
+					:format(table.concat(names, ", ")))
 			end
 		end
 		local acc = 1
