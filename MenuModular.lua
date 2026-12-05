@@ -675,25 +675,29 @@ end
 --   "Spear":                (model, axe, "12_8826274111", cf)   -- không có boolean, chuỗi ở vị trí 3
 -- Chạy SniffToolDamage.lua + tự tay đánh để lấy công thức cho vũ khí mới, rồi thêm 1 dòng vào
 -- WEAPON_ARGS bên dưới (danh sách vũ khí Kill Aura nhận diện được lấy thẳng từ đây).
--- 2 công thức dùng chung, đúng thứ tự thật đã bắt được (model, tool, string, CFrame, [boolean]):
--- kiểu "rìu" (Old Axe/Good Axe/Ice Axe/Strong Axe/Chainsaw Axe) có thêm boolean=false ở cuối;
--- kiểu "giáo" (Spear/Trident/Honey Spear/Poison Spear) không có boolean.
--- Các vũ khí cùng họ tên (Axe/Spear/Trident) được gán tạm theo đúng họ đó; nếu vũ khí nào gây
--- sát thương không ăn, chạy SniffToolDamage.lua với đúng vũ khí đó để lấy công thức thật rồi
--- sửa lại dòng tương ứng bên dưới.
-local function axeArgs(axe, model, cf) return model, axe, "1_8826274111", cf, false end
-local function spearArgs(axe, model, cf) return model, axe, "12_8826274111", cf end
+-- Đúng thứ tự thật đã bắt được: (model, tool, string, CFrame, [boolean]). Số đứng trước "_" trong
+-- chuỗi [3] KHÔNG giống nhau giữa các vũ khí (Old Axe "1_...", Strong Axe "58_...", Spear "12_..."),
+-- nên rất có thể đây là mã riêng của từng vũ khí chứ không phải số ngẫu nhiên - PHẢI lấy đúng giá
+-- trị thật của từng vũ khí, không dùng chung 1 số cho cả họ "Axe" hay cả họ "Spear".
+-- Vũ khí nào chưa có dữ liệu thật (ghi "CHƯA TEST") thì đang tạm đoán theo Old Axe/Spear - nếu
+-- không ăn sát thương, chạy SniffToolDamage.lua với đúng vũ khí đó rồi sửa lại dòng tương ứng.
+local function axeArgs(idStr)
+	return function(axe, model, cf) return model, axe, idStr, cf, false end
+end
+local function spearArgs(idStr)
+	return function(axe, model, cf) return model, axe, idStr, cf end
+end
 
 local WEAPON_ARGS = {
-	["Old Axe"] = axeArgs,
-	["Good Axe"] = axeArgs,
-	["Ice Axe"] = axeArgs,
-	["Strong Axe"] = axeArgs,
-	["Chainsaw Axe"] = axeArgs,
-	["Spear"] = spearArgs,
-	["Trident"] = spearArgs,
-	["Honey Spear"] = spearArgs,
-	["Poison Spear"] = spearArgs,
+	["Old Axe"] = axeArgs("1_8826274111"),          -- đã xác nhận hoạt động
+	["Good Axe"] = axeArgs("1_8826274111"),         -- CHƯA TEST - tạm đoán theo Old Axe
+	["Ice Axe"] = axeArgs("1_8826274111"),          -- CHƯA TEST - tạm đoán theo Old Axe
+	["Strong Axe"] = axeArgs("58_8826274111"),      -- đã bắt được tham số thật (mã riêng 58)
+	["Chainsaw Axe"] = axeArgs("1_8826274111"),     -- CHƯA TEST - tạm đoán theo Old Axe
+	["Spear"] = spearArgs("12_8826274111"),         -- đã bắt được tham số thật (mã riêng 12)
+	["Trident"] = spearArgs("12_8826274111"),       -- CHƯA TEST - tạm đoán theo Spear
+	["Honey Spear"] = spearArgs("12_8826274111"),   -- CHƯA TEST - tạm đoán theo Spear
+	["Poison Spear"] = spearArgs("12_8826274111"),  -- CHƯA TEST - tạm đoán theo Spear
 }
 
 Combat.KillAuraHook = function(axe, model)
