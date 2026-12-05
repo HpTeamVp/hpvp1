@@ -6,7 +6,7 @@ local UserInputService = game:GetService("UserInputService")
 local localPlayer = Players.LocalPlayer
 local playerGui = localPlayer:WaitForChild("PlayerGui")
 
--- Đường dẫn theo cấu trúc của bạn
+-- Đường dẫn
 local itemsFolder = workspace:WaitForChild("Items")
 local tempStorage = localPlayer:FindFirstChild("TempStorage")
 	or ReplicatedStorage:FindFirstChild("TempStorage")
@@ -27,8 +27,8 @@ screenGui.Parent = playerGui
 
 local toggleButton = Instance.new("TextButton")
 toggleButton.Name = "AutoFarmBtn"
-toggleButton.Size = UDim2.new(0, 140, 0, 45)
-toggleButton.Position = UDim2.new(0.5, -70, 0.15, 0)
+toggleButton.Size = UDim2.new(0, 150, 0, 45)
+toggleButton.Position = UDim2.new(0.5, -75, 0.15, 0)
 toggleButton.BackgroundColor3 = Color3.fromRGB(220, 53, 69)
 toggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
 toggleButton.Font = Enum.Font.GothamBold
@@ -83,25 +83,51 @@ local function getPlayerPosition(): Vector3?
 	return if rootPart then rootPart.Position else nil
 end
 
--- 3. Thực hiện chu trình Auto Farm
-local function runAutoFarm()
-	-- Tìm Log hoặc Coal trong workspace.Items bằng FindFirstChild
-	local targetItem: Instance? = nil
-	for _, name in ipairs(targetNames) do
-		local found = itemsFolder:FindFirstChild(name)
-		if found then
-			targetItem = found
+-- 3. Store / Drop All vật phẩm còn trên map (workspace.Items)
+local function storeAllMapItems()
+	if not requestBagStore then
+		return
+	end
+	for _, item in ipairs(itemsFolder:GetChildren()) do
+		if not isFarming then
 			break
 		end
+		requestBagStore:FireServer(item)
+		task.wait(0.05)
 	end
+end
 
-	-- Cất vật phẩm tìm được vào túi qua RequestBagStoreItems
+local function dropAllMapItems()
+	if not requestBagDrop then
+		return
+	end
+	for _, item in ipairs(itemsFolder:GetChildren()) do
+		if not isFarming then
+			break
+		end
+		local playerPos = getPlayerPosition()
+		if not playerPos then
+			break
+		end
+		requestBagDrop:FireServer(item, playerPos)
+		task.wait(0.05)
+	end
+end
+
+-- 4. Chu trình Auto Farm chính
+local function runAutoFarm()
+	-- Locate Log / Coal bằng FindFirstChild
+	local foundLog = itemsFolder:FindFirstChild("Log")
+	local foundCoal = itemsFolder:FindFirstChild("Coal")
+	local targetItem = foundLog or foundCoal
+
+	-- RequestBagStoreItems với vật phẩm tìm được
 	if targetItem and requestBagStore then
 		requestBagStore:FireServer(targetItem)
-		task.wait(0.15)
+		task.wait(0.1)
 	end
 
-	-- Kiểm tra TempStorage.Log rồi thả ra tại vị trí Player
+	-- Nếu có TempStorage.Log -> lấy vị trí player -> RequestBagDropItems với workspace.Items.Log
 	local tempLog = tempStorage and tempStorage:FindFirstChild("Log")
 	local playerPos = getPlayerPosition()
 	local worldLog = itemsFolder:FindFirstChild("Log")
@@ -109,6 +135,11 @@ local function runAutoFarm()
 	if tempLog and playerPos and worldLog and requestBagDrop then
 		requestBagDrop:FireServer(worldLog, playerPos)
 	end
+
+	-- RequestBagStoreItems & RequestBagDropItems toàn bộ vật phẩm còn trên map
+	storeAllMapItems()
+	task.wait(0.1)
+	dropAllMapItems()
 end
 
 -- Vòng lặp Auto Farm
