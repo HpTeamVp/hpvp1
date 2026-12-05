@@ -16,8 +16,20 @@ local remoteFolder = ReplicatedStorage:FindFirstChild("Remotes") or ReplicatedSt
 local requestBagStore = remoteFolder:FindFirstChild("RequestBagStoreItems", true) :: RemoteEvent?
 local requestBagDrop = remoteFolder:FindFirstChild("RequestBagDropItems", true) :: RemoteEvent?
 
+-- Cấu hình chống spam & lọc mục tiêu
 local isFarming = false
-local targetNames = { "Log", "Coal" }
+local targetNames: { [string]: boolean } = {
+	Log = true,
+	Coal = true,
+}
+
+local STORE_COOLDOWN = 0.25 -- Giãn cách tối thiểu giữa các lần gọi Store
+local DROP_COOLDOWN = 0.30 -- Giãn cách tối thiểu giữa các lần gọi Drop
+local ITEM_RETRY_DELAY = 1.0 -- Thời gian chờ trước khi thử lại cùng 1 Instance nếu chưa đổi trạng thái
+
+local lastStoreTime = 0
+local lastDropTime = 0
+local attemptedItems: { [Instance]: number } = {}
 
 -- 1. Nút nổi kéo thả tự do On/Off
 local screenGui = Instance.new("ScreenGui")
@@ -76,79 +88,98 @@ UserInputService.InputChanged:Connect(function(input: InputObject)
 	end
 end)
 
--- 2. Lấy vị trí hiện tại của Player
+-- 2. Hàm hỗ trợ lọc & kiểm tra
+local function isValidTargetItem(inst: Instance): boolean
+	if not targetNames[inst.Name] then
+		return false
+	end
+	if not inst.Parent or not inst:IsDescendantOf(itemsFolder) then
+		return false
+	end
+	local lastTry = attemptedItems[inst]
+	if lastTry and (os.clock() - lastTry) < ITEM_RETRY_DELAY then
+		return false
+	end
+	return true
+end
+
+local function cleanupAttemptedCache()
+	local now = os.clock()
+	for inst, timestamp in pairs(attemptedItems) do
+		if (not inst.Parent) or (now - timestamp > 5) then
+			attemptedItems[inst] = nil
+		end
+	end
+end
+
 local function getPlayerPosition(): Vector3?
 	local character = localPlayer.Character
 	local rootPart = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	return if rootPart then rootPart.Position else nil
 end
 
--- 3. Store / Drop All vật phẩm còn trên map (workspace.Items)
-local function storeAllMapItems()
+local function findNextTargetItem(): Instance?
+	-- Ưu tiên tìm theo thứ tự trong bảng hoặc duyệt toàn bộ Log/Coal
+	for _, child in ipairs(itemsFolder:GetChildren()) do
+		if isValidTargetItem(child) then
+			return child
+		end
+	end
+	return nil
+end
+
+-- 3. Thực hiện Store / Drop có chống spam
+local function tryStoreTarget()
 	if not requestBagStore then
 		return
 	end
-	for _, item in ipairs(itemsFolder:GetChildren()) do
-		if not isFarming then
-			break
-		end
-		requestBagStore:FireServer(item)
-		task.wait(0.05)
-	end
-end
-
-local function dropAllMapItems()
-	if not requestBagDrop then
+	local now = os.clock()
+	if (now - lastStoreTime) < STORE_COOLDOWN then
 		return
 	end
-	for _, item in ipairs(itemsFolder:GetChildren()) do
-		if not isFarming then
-			break
-		end
-		local playerPos = getPlayerPosition()
-		if not playerPos then
-			break
-		end
-		requestBagDrop:FireServer(item, playerPos)
-		task.wait(0.05)
+
+	local target = findNextTargetItem()
+	if not target then
+		return
 	end
+
+	lastStoreTime = now
+	attemptedItems[target] = now
+	requestBagStore:FireServer(target)
 end
 
--- 4. Chu trình Auto Farm chính
-local function runAutoFarm()
-	-- Locate Log / Coal bằng FindFirstChild
-	local foundLog = itemsFolder:FindFirstChild("Log")
-	local foundCoal = itemsFolder:FindFirstChild("Coal")
-	local targetItem = foundLog or foundCoal
-
-	-- RequestBagStoreItems với vật phẩm tìm được
-	if targetItem and requestBagStore then
-		requestBagStore:FireServer(targetItem)
-		task.wait(0.1)
+local function tryDropStoredLog()
+	if not requestBagDrop or not tempStorage then
+		return
+	end
+	local now = os.clock()
+	if (now - lastDropTime) < DROP_COOLDOWN then
+		return
 	end
 
-	-- Nếu có TempStorage.Log -> lấy vị trí player -> RequestBagDropItems với workspace.Items.Log
-	local tempLog = tempStorage and tempStorage:FindFirstChild("Log")
+	local storedLog = tempStorage:FindFirstChild("Log")
 	local playerPos = getPlayerPosition()
-	local worldLog = itemsFolder:FindFirstChild("Log")
-
-	if tempLog and playerPos and worldLog and requestBagDrop then
-		requestBagDrop:FireServer(worldLog, playerPos)
+	if not storedLog or not playerPos then
+		return
 	end
 
-	-- RequestBagStoreItems & RequestBagDropItems toàn bộ vật phẩm còn trên map
-	storeAllMapItems()
-	task.wait(0.1)
-	dropAllMapItems()
+	-- Nếu server nhận item trong workspace.Items hoặc item trong TempStorage:
+	local worldLog = itemsFolder:FindFirstChild("Log")
+	local itemToDrop = worldLog or storedLog
+
+	lastDropTime = now
+	requestBagDrop:FireServer(itemToDrop, playerPos)
 end
 
--- Vòng lặp Auto Farm
+-- Vòng lặp Auto Farm chính
 task.spawn(function()
 	while true do
 		if isFarming then
-			runAutoFarm()
+			cleanupAttemptedCache()
+			tryStoreTarget()
+			tryDropStoredLog()
 		end
-		task.wait(0.3)
+		task.wait(0.15)
 	end
 end)
 
