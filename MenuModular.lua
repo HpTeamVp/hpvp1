@@ -6,83 +6,70 @@ local UserInputService = game:GetService("UserInputService")
 local localPlayer = Players.LocalPlayer
 local playerGui = localPlayer:WaitForChild("PlayerGui")
 
--- Đường dẫn dữ liệu trong game (điều chỉnh nếu game dùng tên khác)
+-- Đường dẫn thư mục vật phẩm & Remotes
 local itemsFolder = workspace:WaitForChild("Items")
-local tempStorage = localPlayer:FindFirstChild("TempStorage")
-	or ReplicatedStorage:FindFirstChild("TempStorage")
-	or workspace:FindFirstChild("TempStorage")
-
 local remoteFolder = ReplicatedStorage:FindFirstChild("Remotes") or ReplicatedStorage
-local requestBagStore = remoteFolder:FindFirstChild("RequestBagStoreItems", true) :: RemoteEvent?
-local requestBagDrop = remoteFolder:FindFirstChild("RequestBagDropItems", true) :: RemoteEvent?
 
--- Tìm Remote liên quan đến Campfire (nếu game có)
-local campfireRemote: RemoteEvent? = nil
-for _, obj in ipairs(remoteFolder:GetDescendants()) do
-	if obj:IsA("RemoteEvent") and string.find(string.lower(obj.Name), "campfire") then
-		campfireRemote = obj
-		break
-	end
-end
+local requestStartDragging = remoteFolder:FindFirstChild("RequestStartDragging", true) :: RemoteEvent?
+local stopDraggingItem = remoteFolder:FindFirstChild("StopDraggingItem", true) :: RemoteEvent?
 
 local isFarming = false
-local targetFuelNames: { [string]: boolean } = {
+local targetNames: { [string]: boolean } = {
 	Log = true,
 	Coal = true,
 }
 
-local STORE_COOLDOWN = 0.25
-local FEED_COOLDOWN = 0.35
-local ITEM_RETRY_DELAY = 1.0
+local DRAG_COOLDOWN = 0.25
+local HOLD_TIME = 0.15
+local RETRY_DELAY = 1.0
 
-local lastStoreTime = 0
-local lastFeedTime = 0
-local attemptedItems: { [Instance]: number } = {}
+local lastDragTime = 0
+local draggedCache: { [Instance]: number } = {}
 
 -- 1. Nút nổi kéo thả tự do On/Off
 local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "CampfireAutoFarmUI"
+screenGui.Name = "DragAutoFarmUI"
 screenGui.ResetOnSpawn = false
 screenGui.Parent = playerGui
 
 local toggleButton = Instance.new("TextButton")
-toggleButton.Name = "CampfireFarmBtn"
-toggleButton.Size = UDim2.new(0, 175, 0, 45)
-toggleButton.Position = UDim2.new(0.5, -87, 0.15, 0)
+toggleButton.Name = "DragFarmBtn"
+toggleButton.Size = UDim2.new(0, 165, 0, 45)
+toggleButton.Position = UDim2.new(0.5, -82, 0.15, 0)
 toggleButton.BackgroundColor3 = Color3.fromRGB(220, 53, 69)
 toggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
 toggleButton.Font = Enum.Font.GothamBold
 toggleButton.TextSize = 14
-toggleButton.Text = "Campfire Auto: OFF"
+toggleButton.Text = "Drag Farm: OFF"
 toggleButton.Parent = screenGui
 
 local uiCorner = Instance.new("UICorner")
 uiCorner.CornerRadius = UDim.new(0, 10)
 uiCorner.Parent = toggleButton
 
--- Kéo thả nút (PC + Mobile)
-local isDragging = false
+-- Kéo thả nút nổi (PC + Mobile)
+local isDraggingUI = false
 local dragMoved = false
 local dragStart: Vector3
 local startPos: UDim2
 
 toggleButton.InputBegan:Connect(function(input: InputObject)
 	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		isDragging = true
+		isDraggingUI = true
 		dragMoved = false
 		dragStart = input.Position
 		startPos = toggleButton.Position
 
 		input.Changed:Connect(function()
 			if input.UserInputState == Enum.UserInputState.End then
-				isDragging = false
+				isDraggingUI = false
 			end
 		end)
 	end
 end)
 
 UserInputService.InputChanged:Connect(function(input: InputObject)
-	if isDragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+	if isDraggingUI and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
 		local delta = input.Position - dragStart
 		if delta.Magnitude > 5 then
 			dragMoved = true
@@ -96,146 +83,100 @@ UserInputService.InputChanged:Connect(function(input: InputObject)
 	end
 end)
 
--- 2. Tìm lửa trại và vị trí nhận nhiên liệu
-local function findCampfire(): Instance?
+-- 2. Hàm hỗ trợ vị trí & lọc vật phẩm
+local function getPlayerPosition(): Vector3?
+	local character = localPlayer.Character
+	local rootPart = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	return if rootPart then rootPart.Position else nil
+end
+
+local function findCampfirePosition(): Vector3?
 	for _, obj in ipairs(workspace:GetDescendants()) do
 		if string.find(string.lower(obj.Name), "campfire") and (obj:IsA("Model") or obj:IsA("BasePart")) then
-			return obj
-		end
-	end
-	return nil
-end
-
-local function getCampfirePosition(): Vector3?
-	local campfire = findCampfire()
-	if not campfire then
-		return nil
-	end
-	if campfire:IsA("Model") then
-		if campfire.PrimaryPart then
-			return campfire.PrimaryPart.Position + Vector3.new(0, 2, 0)
-		end
-		local pivot = campfire:GetPivot()
-		return pivot.Position + Vector3.new(0, 2, 0)
-	elseif campfire:IsA("BasePart") then
-		return campfire.Position + Vector3.new(0, 2, 0)
-	end
-	return nil
-end
-
-local function triggerCampfirePrompt()
-	local campfire = findCampfire()
-	if not campfire then
-		return
-	end
-	for _, desc in ipairs(campfire:GetDescendants()) do
-		if desc:IsA("ProximityPrompt") and desc.Enabled then
-			if typeof(fireproximityprompt) == "function" then
-				pcall(fireproximityprompt, desc)
+			if obj:IsA("Model") then
+				local pivot = obj:GetPivot()
+				return pivot.Position + Vector3.new(0, 2, 0)
+			else
+				return obj.Position + Vector3.new(0, 2, 0)
 			end
-			break
 		end
 	end
-end
-
--- 3. Lọc và gom Log / Coal
-local function isValidFuelItem(inst: Instance): boolean
-	if not targetFuelNames[inst.Name] then
-		return false
-	end
-	if not inst.Parent or not inst:IsDescendantOf(itemsFolder) then
-		return false
-	end
-	local lastTry = attemptedItems[inst]
-	if lastTry and (os.clock() - lastTry) < ITEM_RETRY_DELAY then
-		return false
-	end
-	return true
+	return nil
 end
 
 local function cleanupCache()
 	local now = os.clock()
-	for inst, ts in pairs(attemptedItems) do
+	for inst, ts in pairs(draggedCache) do
 		if (not inst.Parent) or (now - ts > 5) then
-			attemptedItems[inst] = nil
+			draggedCache[inst] = nil
 		end
 	end
 end
 
-local function findNextFuel(): Instance?
-	for _, child in ipairs(itemsFolder:GetChildren()) do
-		if isValidFuelItem(child) then
-			return child
+local function findNextItem(): Instance?
+	local now = os.clock()
+	for _, item in ipairs(itemsFolder:GetChildren()) do
+		if targetNames[item.Name] and item.Parent == itemsFolder then
+			local lastTry = draggedCache[item]
+			if not lastTry or (now - lastTry) >= RETRY_DELAY then
+				return item
+			end
 		end
 	end
 	return nil
 end
 
-local function tryStoreFuel()
-	if not requestBagStore then
+-- 3. Thực hiện Start Drag -> Di chuyển/Đặt -> Stop Drag
+local function performDragCycle()
+	if not requestStartDragging or not stopDraggingItem then
 		return
 	end
+
 	local now = os.clock()
-	if (now - lastStoreTime) < STORE_COOLDOWN then
+	if (now - lastDragTime) < DRAG_COOLDOWN then
 		return
 	end
 
-	local fuel = findNextFuel()
-	if not fuel then
+	local item = findNextItem()
+	if not item then
 		return
 	end
 
-	lastStoreTime = now
-	attemptedItems[fuel] = now
-	requestBagStore:FireServer(fuel)
+	local targetPos = findCampfirePosition() or getPlayerPosition()
+	if not targetPos then
+		return
+	end
+
+	lastDragTime = now
+	draggedCache[item] = now
+
+	-- Bắt đầu kéo vật phẩm
+	requestStartDragging:FireServer(item)
+	task.wait(HOLD_TIME)
+
+	-- Nếu item là Model hoặc BasePart trên client, thử dịch tới vị trí đích trước khi StopDraggingItem
+	if item:IsA("Model") then
+		pcall(function()
+			item:PivotTo(CFrame.new(targetPos))
+		end)
+	elseif item:IsA("BasePart") then
+		pcall(function()
+			item.Position = targetPos
+		end)
+	end
+
+	-- Kết thúc kéo / thả vật phẩm
+	stopDraggingItem:FireServer(item, targetPos)
 end
 
--- 4. Đưa Log / Coal vào lửa trại
-local function tryFeedCampfire()
-	local now = os.clock()
-	if (now - lastFeedTime) < FEED_COOLDOWN then
-		return
-	end
-
-	local firePos = getCampfirePosition()
-	if not firePos then
-		return
-	end
-
-	-- Ưu tiên lấy Log hoặc Coal trong TempStorage nếu có
-	local fuelToDrop: Instance? = nil
-	if tempStorage then
-		fuelToDrop = tempStorage:FindFirstChild("Log") or tempStorage:FindFirstChild("Coal")
-	end
-
-	-- Hoặc lấy trực tiếp trên map nếu game cho thả thẳng từ workspace.Items
-	if not fuelToDrop then
-		fuelToDrop = itemsFolder:FindFirstChild("Log") or itemsFolder:FindFirstChild("Coal")
-	end
-
-	if fuelToDrop and requestBagDrop then
-		lastFeedTime = now
-		requestBagDrop:FireServer(fuelToDrop, firePos)
-		task.wait(0.1)
-	end
-
-	if campfireRemote then
-		lastFeedTime = now
-		campfireRemote:FireServer(fuelToDrop)
-	end
-
-	triggerCampfirePrompt()
-end
-
--- Vòng lặp Auto Farm lửa trại
+-- Vòng lặp chính
 task.spawn(function()
 	while true do
 		if isFarming then
 			cleanupCache()
-			tryStoreFuel()
-			tryFeedCampfire()
+			performDragCycle()
 		end
-		task.wait(0.15)
+		task.wait(0.2)
 	end
 end)
 
@@ -247,10 +188,10 @@ toggleButton.MouseButton1Click:Connect(function()
 
 	isFarming = not isFarming
 	if isFarming then
-		toggleButton.Text = "Campfire Auto: ON"
+		toggleButton.Text = "Drag Farm: ON"
 		toggleButton.BackgroundColor3 = Color3.fromRGB(40, 167, 69)
 	else
-		toggleButton.Text = "Campfire Auto: OFF"
+		toggleButton.Text = "Drag Farm: OFF"
 		toggleButton.BackgroundColor3 = Color3.fromRGB(220, 53, 69)
 	end
 end)
