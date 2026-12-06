@@ -733,57 +733,11 @@ function Combat:InitExtra()
 			end
 			return nil
 		end
-		-- Tự động TRANG BỊ rìu (parent vào Character) thay vì chỉ để trong Inventory: server game
-		-- này bắt buộc rìu phải "đang cầm" mới cho gây sát thương. Đây là thao tác hợp lệ, giống
-		-- hệt việc bạn tự bấm chọn vũ khí ở thanh đồ - không né tránh gì, Roblox tự nhận Tool đang
-		-- được cầm khi nó nằm trong Character. Nhớ vị trí gốc để trả về Inventory khi tắt Kill Aura.
-		-- Ẩn hình (không ẩn trạng thái): rìu vẫn thật sự nằm trong Character (server vẫn coi là
-		-- đang cầm), chỉ tắt hiển thị các Part/Decal của nó để không che tầm nhìn/vướng thao tác.
-		local hideSnap = {}
-		local function hideModel(tool)
-			for _, p in ipairs(tool:GetDescendants()) do
-				if p:IsA("BasePart") then
-					hideSnap[p] = p.LocalTransparencyModifier
-					p.LocalTransparencyModifier = 1
-				elseif p:IsA("Decal") or p:IsA("Texture") then
-					hideSnap[p] = p.Transparency
-					p.Transparency = 1
-				end
-			end
-		end
-		local function showModel()
-			for inst, v in pairs(hideSnap) do
-				if inst.Parent then
-					if inst:IsA("BasePart") then inst.LocalTransparencyModifier = v
-					else inst.Transparency = v end
-				end
-			end
-			table.clear(hideSnap)
-		end
-
-		local equipped, origParent
-		local function equip(tool)
-			if not tool or tool.Parent == LP.Character then return end
-			origParent = tool.Parent
-			tool.Parent = LP.Character
-			equipped = tool
-			hideModel(tool)
-		end
-		local function unequip()
-			showModel()
-			if equipped and equipped.Parent == LP.Character and origParent then
-				equipped.Parent = origParent
-			end
-			equipped, origParent = nil, nil
-		end
-		m:Add(unequip)
-
 		local axe = getAxe()
 		-- Chẩn đoán 1 lần lúc bật: nếu không thấy vũ khí nào khớp, in ra để biết Inventory có
 		-- tồn tại không và những gì đang thật sự nằm trong đó.
 		if axe then
-			equip(axe)
-			print("[KillAura] Đã tìm thấy và trang bị vũ khí:", axe:GetFullName())
+			print("[KillAura] Đã tìm thấy vũ khí:", axe:GetFullName())
 		else
 			local inv = LP:FindFirstChild("Inventory")
 			if not inv then
