@@ -1,4 +1,4 @@
---[[ Menu GUI + Chức năng Buff Kim Cương ]]
+--[[ Menu GUI + Buff Kim Cương + Auto Collect ]]
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -37,7 +37,7 @@ local function corner(o, radius)
 end
 
 local win = new("Frame", {
-	Size = UDim2.fromOffset(300, 140),
+	Size = UDim2.fromOffset(300, 195),
 	Position = UDim2.fromOffset(40, 80),
 	BackgroundColor3 = BG,
 	BorderSizePixel = 0,
@@ -111,64 +111,82 @@ trackConn(UIS.InputEnded:Connect(function(i)
 	end
 end))
 
----------------------------------------------------------------- Logic: Buff Kim Cương
-local buffEnabled = false
-local buffCount = 0
+local function createToggleRow(yPos, labelText)
+	local row = new("Frame", {
+		Size = UDim2.new(1, 0, 0, 34),
+		Position = UDim2.fromOffset(0, yPos),
+		BackgroundColor3 = Color3.fromRGB(36, 36, 46),
+		BorderSizePixel = 0,
+	}, body)
+	corner(row)
 
-local row = new("Frame", {
-	Size = UDim2.new(1, 0, 0, 34),
-	Position = UDim2.fromOffset(0, 4),
-	BackgroundColor3 = Color3.fromRGB(36, 36, 46),
-	BorderSizePixel = 0,
-}, body)
-corner(row)
+	new("TextLabel", {
+		Size = UDim2.new(1, -74, 1, 0),
+		Position = UDim2.fromOffset(8, 0),
+		BackgroundTransparency = 1,
+		Text = labelText,
+		TextColor3 = Color3.new(1, 1, 1),
+		Font = Enum.Font.Gotham,
+		TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}, row)
 
-new("TextLabel", {
-	Size = UDim2.new(1, -110, 1, 0),
-	Position = UDim2.fromOffset(8, 0),
-	BackgroundTransparency = 1,
-	Text = "Buff Kim Cương",
-	TextColor3 = Color3.new(1, 1, 1),
-	Font = Enum.Font.Gotham,
-	TextSize = 13,
-	TextXAlignment = Enum.TextXAlignment.Left,
-}, row)
+	local btn = new("TextButton", {
+		Size = UDim2.fromOffset(56, 24),
+		Position = UDim2.new(1, -62, 0, 5),
+		Text = "OFF",
+		BackgroundColor3 = Color3.fromRGB(150, 50, 50),
+		TextColor3 = Color3.new(1, 1, 1),
+		Font = Enum.Font.GothamBold,
+		TextSize = 12,
+	}, row)
+	corner(btn)
+	return btn
+end
 
 local statusLbl = new("TextLabel", {
-	Size = UDim2.new(1, 0, 0, 24),
-	Position = UDim2.fromOffset(4, 44),
+	Size = UDim2.new(1, 0, 0, 44),
+	Position = UDim2.fromOffset(4, 82),
 	BackgroundTransparency = 1,
-	Text = "Trạng thái: OFF | Đã gửi: 0",
+	Text = "Buff Kim Cương: OFF (0)\nAuto Collect: OFF (0)",
 	TextColor3 = Color3.fromRGB(200, 200, 210),
 	Font = Enum.Font.Gotham,
 	TextSize = 12,
 	TextXAlignment = Enum.TextXAlignment.Left,
+	TextYAlignment = Enum.TextYAlignment.Top,
 }, body)
 
-local toggleBtn = new("TextButton", {
-	Size = UDim2.fromOffset(56, 24),
-	Position = UDim2.new(1, -62, 0, 5),
-	Text = "OFF",
-	BackgroundColor3 = Color3.fromRGB(150, 50, 50),
-	TextColor3 = Color3.new(1, 1, 1),
-	Font = Enum.Font.GothamBold,
-	TextSize = 12,
-}, row)
-corner(toggleBtn)
+---------------------------------------------------------------- State & Status
+local buffEnabled, collectEnabled = false, false
+local buffCount, collectCount = 0, 0
 
-local function setBuffState(state)
-	buffEnabled = state
-	toggleBtn.Text = buffEnabled and "ON" or "OFF"
-	toggleBtn.BackgroundColor3 = buffEnabled and Color3.fromRGB(50, 150, 70) or Color3.fromRGB(150, 50, 50)
-	statusLbl.Text = string.format("Trạng thái: %s | Đã gửi: %d", buffEnabled and "ON" or "OFF", buffCount)
+local buffBtn = createToggleRow(4, "Buff Kim Cương")
+local collectBtn = createToggleRow(42, "Auto Collect")
+
+local function refreshStatus()
+	statusLbl.Text = string.format(
+		"Buff Kim Cương: %s (%d)\nAuto Collect: %s (%d)",
+		buffEnabled and "ON" or "OFF",
+		buffCount,
+		collectEnabled and "ON" or "OFF",
+		collectCount
+	)
 end
 
+local function setBtnVisual(btn, active)
+	btn.Text = active and "ON" or "OFF"
+	btn.BackgroundColor3 = active and Color3.fromRGB(50, 150, 70) or Color3.fromRGB(150, 50, 50)
+end
+
+---------------------------------------------------------------- Logic: Buff Kim Cương
 local function runBuffLoop()
 	local arcadeFolder = ReplicatedStorage:FindFirstChild("Arcade")
 	local arcadeReport = arcadeFolder and arcadeFolder:FindFirstChild("ArcadeReport")
 	if not arcadeReport then
 		warn("[Buff Kim Cương] Không tìm thấy ReplicatedStorage.Arcade.ArcadeReport")
-		setBuffState(false)
+		buffEnabled = false
+		setBtnVisual(buffBtn, false)
+		refreshStatus()
 		return
 	end
 
@@ -177,24 +195,70 @@ local function runBuffLoop()
 		pcall(function()
 			arcadeReport:FireServer("kills", buffCount, 0)
 		end)
-		statusLbl.Text = string.format("Trạng thái: ON | Đã gửi: %d", buffCount)
+		refreshStatus()
 		task.wait()
 	end
 
-	setBuffState(false)
+	setBtnVisual(buffBtn, false)
+	refreshStatus()
 end
 
-trackConn(toggleBtn.MouseButton1Click:Connect(function()
+---------------------------------------------------------------- Logic: Auto Collect
+-- ★ ĐỔI REMOTE NẾU GAME DÙNG TÊN/ĐƯỜNG DẪN KHÁC ★
+local function resolvePickupRemote()
+	local arcadeFolder = ReplicatedStorage:FindFirstChild("Arcade")
+	return (arcadeFolder and arcadeFolder:FindFirstChild("Pickup"))
+		or ReplicatedStorage:FindFirstChild("Pickup", true)
+end
+
+local function runCollectLoop()
+	local pickupRemote = resolvePickupRemote()
+	if not pickupRemote then
+		warn("[Auto Collect] Không tìm thấy Remote Pickup trong ReplicatedStorage")
+		collectEnabled = false
+		setBtnVisual(collectBtn, false)
+		refreshStatus()
+		return
+	end
+
+	while collectEnabled do
+		collectCount += 1
+		pcall(function()
+			if pickupRemote:IsA("RemoteEvent") then
+				pickupRemote:FireServer("13...-5000000")
+			elseif pickupRemote:IsA("RemoteFunction") then
+				pickupRemote:InvokeServer("13...-5000000")
+			end
+		end)
+		refreshStatus()
+		task.wait()
+	end
+
+	setBtnVisual(collectBtn, false)
+	refreshStatus()
+end
+
+trackConn(buffBtn.MouseButton1Click:Connect(function()
+	buffEnabled = not buffEnabled
+	setBtnVisual(buffBtn, buffEnabled)
+	refreshStatus()
 	if buffEnabled then
-		setBuffState(false)
-	else
-		setBuffState(true)
 		task.spawn(runBuffLoop)
+	end
+end))
+
+trackConn(collectBtn.MouseButton1Click:Connect(function()
+	collectEnabled = not collectEnabled
+	setBtnVisual(collectBtn, collectEnabled)
+	refreshStatus()
+	if collectEnabled then
+		task.spawn(runCollectLoop)
 	end
 end))
 
 _G.__MenuCleanup = function()
 	buffEnabled = false
+	collectEnabled = false
 	for _, conn in ipairs(connections) do
 		pcall(function() conn:Disconnect() end)
 	end
