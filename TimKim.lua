@@ -1,4 +1,4 @@
---[[ Menu GUI + Buff Kim Cương + Auto Collect ]]
+--[[ Menu GUI + Buff Kim Cương + Auto Collect (Fix toggle trong trận) ]]
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -18,7 +18,8 @@ local sg = Instance.new("ScreenGui")
 sg.Name = "M" .. math.random(1e5, 9e5)
 sg.ResetOnSpawn = false
 sg.IgnoreGuiInset = true
-sg.DisplayOrder = 100
+sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+sg.DisplayOrder = 999
 sg.Parent = parentGui
 
 local BG, ACC = Color3.fromRGB(24, 24, 30), Color3.fromRGB(60, 120, 255)
@@ -41,6 +42,7 @@ local win = new("Frame", {
 	Position = UDim2.fromOffset(40, 80),
 	BackgroundColor3 = BG,
 	BorderSizePixel = 0,
+	Active = true,
 }, sg)
 corner(win)
 
@@ -48,6 +50,7 @@ local bar = new("Frame", {
 	Size = UDim2.new(1, 0, 0, 32),
 	BackgroundColor3 = Color3.fromRGB(35, 35, 45),
 	BorderSizePixel = 0,
+	Active = true,
 }, win)
 corner(bar)
 
@@ -70,6 +73,7 @@ local collapse = new("TextButton", {
 	TextColor3 = Color3.new(1, 1, 1),
 	Font = Enum.Font.GothamBold,
 	TextSize = 16,
+	Active = true,
 }, bar)
 corner(collapse)
 
@@ -80,7 +84,7 @@ local body = new("Frame", {
 }, win)
 
 local fullSize = win.Size
-trackConn(collapse.MouseButton1Click:Connect(function()
+trackConn(collapse.Activated:Connect(function()
 	body.Visible = not body.Visible
 	win.Size = body.Visible and fullSize or UDim2.fromOffset(300, 32)
 	collapse.Text = body.Visible and "–" or "+"
@@ -139,6 +143,8 @@ local function createToggleRow(yPos, labelText)
 		TextColor3 = Color3.new(1, 1, 1),
 		Font = Enum.Font.GothamBold,
 		TextSize = 12,
+		Active = true,
+		ZIndex = 5,
 	}, row)
 	corner(btn)
 	return btn
@@ -179,24 +185,22 @@ local function setBtnVisual(btn, active)
 end
 
 ---------------------------------------------------------------- Logic: Buff Kim Cương
-local function runBuffLoop()
+local function resolveArcadeReport()
 	local arcadeFolder = ReplicatedStorage:FindFirstChild("Arcade")
-	local arcadeReport = arcadeFolder and arcadeFolder:FindFirstChild("ArcadeReport")
-	if not arcadeReport then
-		warn("[Buff Kim Cương] Không tìm thấy ReplicatedStorage.Arcade.ArcadeReport")
-		buffEnabled = false
-		setBtnVisual(buffBtn, false)
-		refreshStatus()
-		return
-	end
+	return arcadeFolder and arcadeFolder:FindFirstChild("ArcadeReport")
+end
 
+local function runBuffLoop()
 	while buffEnabled do
-		buffCount += 1
-		pcall(function()
-			arcadeReport:FireServer("kills", buffCount, 0)
-		end)
-		refreshStatus()
-		task.wait()
+		local arcadeReport = resolveArcadeReport()
+		if arcadeReport then
+			buffCount += 1
+			pcall(function()
+				arcadeReport:FireServer("kills", buffCount, 0)
+			end)
+			refreshStatus()
+		end
+		task.wait(0.05)
 	end
 
 	setBtnVisual(buffBtn, false)
@@ -212,33 +216,27 @@ local function resolvePickupRemote()
 end
 
 local function runCollectLoop()
-	local pickupRemote = resolvePickupRemote()
-	if not pickupRemote then
-		warn("[Auto Collect] Không tìm thấy Remote Pickup trong ReplicatedStorage")
-		collectEnabled = false
-		setBtnVisual(collectBtn, false)
-		refreshStatus()
-		return
-	end
-
 	while collectEnabled do
-		collectCount += 1
-		pcall(function()
-			if pickupRemote:IsA("RemoteEvent") then
-				pickupRemote:FireServer("13...-5000000")
-			elseif pickupRemote:IsA("RemoteFunction") then
-				pickupRemote:InvokeServer("13...-5000000")
-			end
-		end)
-		refreshStatus()
-		task.wait()
+		local pickupRemote = resolvePickupRemote()
+		if pickupRemote then
+			collectCount += 1
+			pcall(function()
+				if pickupRemote:IsA("RemoteEvent") then
+					pickupRemote:FireServer("13...-5000000")
+				elseif pickupRemote:IsA("RemoteFunction") then
+					pickupRemote:InvokeServer("13...-5000000")
+				end
+			end)
+			refreshStatus()
+		end
+		task.wait(0.05)
 	end
 
 	setBtnVisual(collectBtn, false)
 	refreshStatus()
 end
 
-trackConn(buffBtn.MouseButton1Click:Connect(function()
+trackConn(buffBtn.Activated:Connect(function()
 	buffEnabled = not buffEnabled
 	setBtnVisual(buffBtn, buffEnabled)
 	refreshStatus()
@@ -247,7 +245,7 @@ trackConn(buffBtn.MouseButton1Click:Connect(function()
 	end
 end))
 
-trackConn(collectBtn.MouseButton1Click:Connect(function()
+trackConn(collectBtn.Activated:Connect(function()
 	collectEnabled = not collectEnabled
 	setBtnVisual(collectBtn, collectEnabled)
 	refreshStatus()
