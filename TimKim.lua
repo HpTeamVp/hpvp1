@@ -1,4 +1,4 @@
---[[ Menu GUI + Buff Kim Cương + Auto Collect (Fix toggle trong trận) ]]
+--[[ Menu GUI + Buff Kim Cương + Auto Collect ]]
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -184,6 +184,15 @@ local function setBtnVisual(btn, active)
 	btn.BackgroundColor3 = active and Color3.fromRGB(50, 150, 70) or Color3.fromRGB(150, 50, 50)
 end
 
+local function setBuffEnabled(active)
+	buffEnabled = active
+	if not active then
+		buffCount = 0
+	end
+	setBtnVisual(buffBtn, buffEnabled)
+	refreshStatus()
+end
+
 ---------------------------------------------------------------- Logic: Buff Kim Cương
 local function resolveArcadeReport()
 	local arcadeFolder = ReplicatedStorage:FindFirstChild("Arcade")
@@ -203,8 +212,7 @@ local function runBuffLoop()
 		task.wait(0.05)
 	end
 
-	setBtnVisual(buffBtn, false)
-	refreshStatus()
+	setBuffEnabled(false)
 end
 
 ---------------------------------------------------------------- Logic: Auto Collect
@@ -237,10 +245,11 @@ local function runCollectLoop()
 end
 
 trackConn(buffBtn.Activated:Connect(function()
-	buffEnabled = not buffEnabled
-	setBtnVisual(buffBtn, buffEnabled)
-	refreshStatus()
 	if buffEnabled then
+		setBuffEnabled(false)
+	else
+		buffCount = 0
+		setBuffEnabled(true)
 		task.spawn(runBuffLoop)
 	end
 end))
@@ -257,6 +266,7 @@ end))
 _G.__MenuCleanup = function()
 	buffEnabled = false
 	collectEnabled = false
+	buffCount = 0
 	for _, conn in ipairs(connections) do
 		pcall(function() conn:Disconnect() end)
 	end
