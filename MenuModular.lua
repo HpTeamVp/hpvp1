@@ -16,9 +16,18 @@ local LP = Players.LocalPlayer
 local PlayerGui = LP:WaitForChild("PlayerGui")
 
 -- Dọn bản cũ nếu chạy lại script
-for _, n in ipairs({ "DbgPanel", "DbgEsp", "DbgFloat", "DbgAimFov" }) do
-	local o = PlayerGui:FindFirstChild(n)
-	if o then o:Destroy() end
+for _, parent in ipairs({ PlayerGui, getUiParent() }) do
+	if parent then
+		for _, n in ipairs({ "DbgPanel", "DbgEsp", "DbgFloat", "DbgAimFov" }) do
+			local o = parent:FindFirstChild(n)
+			if o then o:Destroy() end
+		end
+		for _, ch in ipairs(parent:GetChildren()) do
+			if ch:IsA("ScreenGui") and (ch.Name == "DbgPanel" or ch.Name == "DbgEsp" or ch.Name == "DbgFloat" or ch.Name == "DbgAimFov") then
+				pcall(function() ch:Destroy() end)
+			end
+		end
+	end
 end
 for _, n in ipairs({ "DbgEspHL", "DbgNoDame", "DbgBarrier" }) do
 	local o = Workspace:FindFirstChild(n)
@@ -26,6 +35,24 @@ for _, n in ipairs({ "DbgEspHL", "DbgNoDame", "DbgBarrier" }) do
 end
 
 -- ===================== TIỆN ÍCH =====================
+local function getUiParent()
+	if type(gethui) == "function" then
+		local ok, h = pcall(gethui)
+		if ok and typeof(h) == "Instance" then
+			return h
+		end
+	end
+	return PlayerGui
+end
+
+local function getViewport()
+	local c = cam()
+	if c and c.ViewportSize and c.ViewportSize.X > 10 and c.ViewportSize.Y > 10 then
+		return c.ViewportSize
+	end
+	return Vector2.new(854, 480)
+end
+
 local function cam() return Workspace.CurrentCamera end
 local function clamp(v, a, b) return math.max(a, math.min(b, v)) end
 local RayIgnore = {} -- folder rào kính vô hình, loại khỏi raycast mặt đất của panel
@@ -1958,7 +1985,7 @@ end
 local RED = Color3.fromRGB(255, 70, 70)
 
 function Esp:Init(root)
-	self.gui = root:Add(new("ScreenGui", { Name = "DbgEsp", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 50 }, PlayerGui))
+	self.gui = root:Add(new("ScreenGui", { Name = "DbgEsp", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 50 }, getUiParent()))
 	HLFolder = root:Add(new("Folder", { Name = "DbgEspHL" }, Workspace))
 	self.folder = HLFolder
 	root:Add(RunService.RenderStepped:Connect(function(dt) self:Update(dt) end))
@@ -2411,7 +2438,7 @@ function AimP:Init()
 	end)
 
 	feature("PFov", function(m)
-		local g = m:Add(new("ScreenGui", { Name = "DbgAimFov", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 60 }, PlayerGui))
+		local g = m:Add(new("ScreenGui", { Name = "DbgAimFov", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 60 }, getUiParent()))
 		local circle = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, BorderSizePixel = 0 }, g)
 		new("UICorner", { CornerRadius = UDim.new(1, 0) }, circle)
 		new("UIStroke", { Color = Color3.new(1, 1, 1), Thickness = 1.5, Transparency = 0.2 }, circle)
@@ -3184,8 +3211,28 @@ local function createSliderRow(root, page, label, key)
 end
 
 function UI:Build(root, onClose)
-	local gui = root:Add(new("ScreenGui", { Name = "DbgPanel", ResetOnSpawn = false, DisplayOrder = 100, IgnoreGuiInset = true }, PlayerGui))
-	local main = new("Frame", { Size = UDim2.fromOffset(440, 420), Position = UDim2.fromOffset(16, 60), BackgroundColor3 = C.bg, BorderSizePixel = 0, Active = true }, gui)
+	local vs = getViewport()
+	local panelW = math.clamp(vs.X - 24, 280, 440)
+	local panelH = math.clamp(vs.Y - 68, 220, 420)
+	local startX = math.clamp(16, 4, math.max(4, vs.X - panelW - 4))
+	local startY = math.clamp(56, 4, math.max(4, vs.Y - panelH - 4))
+
+	local gui = root:Add(new("ScreenGui", {
+		Name = "DbgPanel",
+		ResetOnSpawn = false,
+		DisplayOrder = 999,
+		IgnoreGuiInset = true,
+		Enabled = true,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	}, getUiParent()))
+	local main = new("Frame", {
+		Size = UDim2.fromOffset(panelW, panelH),
+		Position = UDim2.fromOffset(startX, startY),
+		BackgroundColor3 = C.bg,
+		BorderSizePixel = 0,
+		Active = true,
+		Visible = true,
+	}, gui)
 	new("UICorner", { CornerRadius = UDim.new(0, 8) }, main)
 
 	local bar = new("Frame", { Size = UDim2.new(1, 0, 0, 32), BackgroundColor3 = C.bar, BorderSizePixel = 0 }, main)
@@ -3227,7 +3274,7 @@ function UI:Build(root, onClose)
 	root:Add(btnCollapse.MouseButton1Click:Connect(function()
 		collapsed = not collapsed
 		body.Visible = not collapsed
-		main.Size = collapsed and UDim2.fromOffset(440, 32) or UDim2.fromOffset(440, 420)
+		main.Size = collapsed and UDim2.fromOffset(panelW, 32) or UDim2.fromOffset(panelW, panelH)
 		btnCollapse.Text = collapsed and "+" or "–"
 	end))
 	root:Add(btnClose.MouseButton1Click:Connect(onClose))
@@ -3389,7 +3436,7 @@ local floatOrder = 0
 local DEFAULT_FLOAT = { AllModIm = true, FlyAir = true, FlyDown = true, NoClip = true }
 
 function UI:Floating(root)
-	local gui = root:Add(new("ScreenGui", { Name = "DbgFloat", ResetOnSpawn = false, DisplayOrder = 110, IgnoreGuiInset = true, Enabled = State:Get("FloatBtns") }, PlayerGui))
+	local gui = root:Add(new("ScreenGui", { Name = "DbgFloat", ResetOnSpawn = false, DisplayOrder = 1000, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Enabled = State:Get("FloatBtns") }, getUiParent()))
 	State:Bind("FloatBtns", function(on) gui.Enabled = on end)
 	local W, H = 76, 46
 
@@ -3472,14 +3519,21 @@ local function shutdown()
 	root:Clean()
 end
 
-ProEngine:Init(root)
-Scanner:Init(root)
-Esp:Init(root)
-Combat:Init()
-Combat:InitExtra()
-AimP:Init()
-World:Init(root)
-UI:Build(root, shutdown)
-UI:Floating(root)
+local function safeRun(name, fn)
+	local ok, err = pcall(fn)
+	if not ok then
+		warn("[DebugPanel] Lỗi ở " .. tostring(name) .. ": " .. tostring(err))
+	end
+end
+
+safeRun("UI:Build", function() UI:Build(root, shutdown) end)
+safeRun("UI:Floating", function() UI:Floating(root) end)
+safeRun("ProEngine:Init", function() ProEngine:Init(root) end)
+safeRun("Scanner:Init", function() Scanner:Init(root) end)
+safeRun("Esp:Init", function() Esp:Init(root) end)
+safeRun("Combat:Init", function() Combat:Init() end)
+safeRun("Combat:InitExtra", function() Combat:InitExtra() end)
+safeRun("AimP:Init", function() AimP:Init() end)
+safeRun("World:Init", function() World:Init(root) end)
 
 print("[DebugPanel + Brings Items] Sẵn sàng. Phím E/Q hoặc nút ▲▼ để lên/xuống khi bay.")
