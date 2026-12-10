@@ -15,6 +15,29 @@ local Lighting = game:GetService("Lighting")
 local LP = Players.LocalPlayer
 local PlayerGui = LP:WaitForChild("PlayerGui")
 
+-- ===================== TIỆN ÍCH =====================
+local function getUiParent()
+	if type(gethui) == "function" then
+		local ok, h = pcall(gethui)
+		if ok and typeof(h) == "Instance" then
+			return h
+		end
+	end
+	return PlayerGui
+end
+
+local function cam() return Workspace.CurrentCamera end
+local function getViewport()
+	local c = cam()
+	if c and c.ViewportSize and c.ViewportSize.X > 10 and c.ViewportSize.Y > 10 then
+		return c.ViewportSize
+	end
+	return Vector2.new(854, 480)
+end
+
+local function clamp(v, a, b) return math.max(a, math.min(b, v)) end
+local RayIgnore = {} -- folder rào kính vô hình, loại khỏi raycast mặt đất của panel
+
 -- Dọn bản cũ nếu chạy lại script
 for _, parent in ipairs({ PlayerGui, getUiParent() }) do
 	if parent then
@@ -34,28 +57,6 @@ for _, n in ipairs({ "DbgEspHL", "DbgNoDame", "DbgBarrier" }) do
 	if o then o:Destroy() end
 end
 
--- ===================== TIỆN ÍCH =====================
-local function getUiParent()
-	if type(gethui) == "function" then
-		local ok, h = pcall(gethui)
-		if ok and typeof(h) == "Instance" then
-			return h
-		end
-	end
-	return PlayerGui
-end
-
-local function getViewport()
-	local c = cam()
-	if c and c.ViewportSize and c.ViewportSize.X > 10 and c.ViewportSize.Y > 10 then
-		return c.ViewportSize
-	end
-	return Vector2.new(854, 480)
-end
-
-local function cam() return Workspace.CurrentCamera end
-local function clamp(v, a, b) return math.max(a, math.min(b, v)) end
-local RayIgnore = {} -- folder rào kính vô hình, loại khỏi raycast mặt đất của panel
 
 -- ===================== NHẬN DIỆN ĐỘI (dùng chung cho Esp Player và Aim Player) =====================
 local TEAM_NAMES = {
