@@ -3,6 +3,7 @@ local WindUI = loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/rel
 local Players = game:GetService("Players")
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+local StarterGui = game:GetService("StarterGui")
 local Camera = workspace.CurrentCamera
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -65,6 +66,10 @@ local function safeCall(obj, method, opts)
 end
 
 local traderPos = Vector3.new(-37.08, 6.98, -16.33)
+
+local function clampNum(v, a, b)
+    return math.max(a, math.min(b, v))
+end
 
 -- =========================================================
 -- HỆ THỐNG ĐỒNG BỘ TRẠNG THÁI & NÚT NỔI KÉO THẢ TỰ DO
@@ -239,8 +244,117 @@ local function refreshAllFloatingButtons()
 end
 
 -- =========================================================
--- TAB CHÍNH
+-- MODULE: NPC GOD MODE (ĐẶT Ở TAB CHÍNH - TRÊN FARM CÂY)
+-- =================================================================
+local godActive = false
+local hookInstalled = false
+local godNamecall = nil
+local godHumConns = {}
+
+local function godNotify(title, text)
+    pcall(function()
+        StarterGui:SetCore("SendNotification", {
+            Title = title,
+            Text = text,
+            Duration = 2,
+        })
+    end)
+end
+
+local function hookHum(char)
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if hum and hookfunction then
+        pcall(function()
+            hookfunction(hum.TakeDamage, function() end)
+        end)
+    end
+end
+
+local function ensureHooks()
+    if hookInstalled then
+        return true
+    end
+
+    local ok = pcall(function()
+        godNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+            if
+                godActive
+                and getnamecallmethod() == "FireServer"
+                and typeof(self) == "Instance"
+                and self.Name == "ClientTriggerNPCAttack"
+            then
+                return nil
+            end
+            if godNamecall then
+                return godNamecall(self, ...)
+            end
+            return nil
+        end)
+    end)
+
+    if not ok then
+        godNotify("God Mode", "hookmetamethod unavailable.")
+        return false
+    end
+
+    hookInstalled = true
+    return true
+end
+
+local function disconnectCharListeners()
+    for _, conn in ipairs(godHumConns) do
+        pcall(function()
+            conn:Disconnect()
+        end)
+    end
+    table.clear(godHumConns)
+end
+
+local function setNpcGodMode(state)
+    if state then
+        if not ensureHooks() then
+            godActive = false
+            refreshAllFloatingButtons()
+            return false
+        end
+
+        godActive = true
+        disconnectCharListeners()
+
+        if LocalPlayer.Character then
+            hookHum(LocalPlayer.Character)
+        end
+        table.insert(godHumConns, LocalPlayer.CharacterAdded:Connect(hookHum))
+
+        godNotify("God Mode", "NPC attacks blocked.")
+        refreshAllFloatingButtons()
+        return true
+    else
+        godActive = false
+        disconnectCharListeners()
+        godNotify("God Mode", "Off — respawn to restore.")
+        refreshAllFloatingButtons()
+        return false
+    end
+end
+
+local function isNpcGodModeActive()
+    return godActive
+end
+
 -- =========================================================
+-- TAB CHÍNH (GODMODE NPC TRÊN FARM CÂY)
+-- =========================================================
+safeCall(Tabs.Main, "Section", { Title = "NPC God Mode" })
+
+safeCall(Tabs.Main, "Toggle", {
+    Title = "Bật Godmode NPC",
+    Default = false,
+    Callback = function(state)
+        setNpcGodMode(state)
+    end
+})
+
 safeCall(Tabs.Main, "Section", { Title = "Farm Cây (Cầm Rìu Trên Tay)" })
 
 safeCall(Tabs.Main, "Button", {
@@ -1111,275 +1225,8 @@ task.spawn(function()
 end)
 
 -- =========================================================
--- TAB TIÊU DIỆT QUÁI (KILL ALL)
+-- MODULE ALL MOD IM (ĐẶT Ở TAB TIÊU DIỆT QUÁI - DƯỚI PHẠM VI KILL AURA)
 -- =========================================================
-safeCall(Tabs.KillAll, "Section", { Title = "Tự Động Đánh Quanh Người" })
-
-getgenv().KillAuraActive = false
-getgenv().KillAuraRadius = 100
-
-local toolsDamageIDs = {
-    ["Old Axe"] = "1_8982038982",
-    ["Good Axe"] = "112_8982038982",
-    ["Strong Axe"] = "116_8982038982",
-    ["Chainsaw"] = "647_8992824875",
-    ["Spear"] = "196_8999010016"
-}
-
-local function getAnyToolWithDamageID()
-    local inventory = LocalPlayer:FindFirstChild("Inventory")
-    if not inventory then return nil, nil end
-    for toolName, damageID in pairs(toolsDamageIDs) do
-        local tool = inventory:FindFirstChild(toolName)
-        if tool then
-            return tool, damageID
-        end
-    end
-    return nil, nil
-end
-
-local function equipTool(tool)
-    pcall(function()
-        local remotes = ReplicatedStorage:FindFirstChild("RemoteEvents")
-        local equipRem = remotes and remotes:FindFirstChild("EquipItemHandle")
-        if tool and equipRem then
-            equipRem:FireServer("FireAllClients", tool)
-        end
-    end)
-end
-
-safeCall(Tabs.KillAll, "Toggle", {
-    Title = "Tự Động Đánh Quanh Người (Kill Aura)",
-    Default = false,
-    Callback = function(state)
-        getgenv().KillAuraActive = state
-        refreshAllFloatingButtons()
-    end
-})
-
-safeCall(Tabs.KillAll, "Slider", {
-    Title = "Phạm Vi Kill Aura",
-    Step = 1,
-    Value = {Min = 10, Max = 150, Default = 100},
-    Callback = function(val)
-        getgenv().KillAuraRadius = tonumber(val) or 100
-    end
-})
-
-task.spawn(function()
-    while true do
-        if getgenv().KillAuraActive then
-            pcall(function()
-                local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-                local charsFolder = Workspace:FindFirstChild("Characters")
-                local remotes = ReplicatedStorage:FindFirstChild("RemoteEvents")
-                local dmgRemote = remotes and remotes:FindFirstChild("ToolDamageObject")
-                if hrp and charsFolder and dmgRemote then
-                    local tool, damageID = getAnyToolWithDamageID()
-                    if tool and damageID then
-                        equipTool(tool)
-                        for _, mob in ipairs(charsFolder:GetChildren()) do
-                            if mob:IsA("Model") then
-                                local part = mob:FindFirstChildWhichIsA("BasePart")
-                                if part and (part.Position - hrp.Position).Magnitude <= tonumber(getgenv().KillAuraRadius) then
-                                    dmgRemote:InvokeServer(mob, tool, damageID, CFrame.new(part.Position))
-                                end
-                            end
-                        end
-                    end
-                end
-            end)
-        end
-        task.wait(0.1)
-    end
-end)
-
--- =========================================================
--- TAB TIỆN ÍCH (CHỈ SỐ, HIỂN THỊ + ALL MOD IM, FLY AIR, FLY DOWN, SPEED MODULE)
--- =========================================================
-safeCall(Tabs.Misc, "Section", { Title = "Chỉ Số & Hiển Thị" })
-
-getgenv().jpEnabled = false
-getgenv().jpValue = 60
-
-safeCall(Tabs.Misc, "Toggle", {
-    Title = "Tăng Lực Nhảy",
-    Default = false,
-    Callback = function(v)
-        getgenv().jpEnabled = v
-        local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid")
-        if hum then
-            hum.JumpPower = v and getgenv().jpValue or 50
-        end
-        refreshAllFloatingButtons()
-    end
-})
-
-safeCall(Tabs.Misc, "Slider", {
-    Title = "Sức Nhảy",
-    Value = {Min = 50, Max = 300, Default = 60},
-    Step = 1,
-    Callback = function(val)
-        getgenv().jpValue = tonumber(val) or 60
-        if getgenv().jpEnabled then
-            local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid")
-            if hum then
-                hum.JumpPower = getgenv().jpValue
-            end
-        end
-    end
-})
-
-local fullbrightActive = false
-
-safeCall(Tabs.Misc, "Toggle", {
-    Title = "Sáng Toàn Bản Đồ (Fullbright)",
-    Default = false,
-    Callback = function(state)
-        fullbrightActive = state
-        refreshAllFloatingButtons()
-        if state then
-            task.spawn(function()
-                local Lighting = game:GetService("Lighting")
-                while fullbrightActive do
-                    pcall(function()
-                        Lighting.Ambient = Color3.new(1, 1, 1)
-                        Lighting.Brightness = 10
-                        Lighting.OutdoorAmbient = Color3.new(1, 1, 1)
-                        Lighting.ClockTime = 12
-                    end)
-                    task.wait(10)
-                end
-            end)
-        end
-    end
-})
-
-local Noclip_Mingle = false
-
-safeCall(Tabs.Misc, "Toggle", {
-    Title = "Đi Xuyên Tường (Noclip)",
-    Default = false,
-    Callback = function(state)
-        Noclip_Mingle = state
-        refreshAllFloatingButtons()
-        if not state and LocalPlayer and LocalPlayer.Character then
-            for _, part in pairs(LocalPlayer.Character:GetDescendants()) do
-                if part:IsA("BasePart") then
-                    part.CanCollide = true
-                end
-            end
-        end
-    end
-})
-
-RunService.Stepped:Connect(function()
-    if Noclip_Mingle and LocalPlayer and LocalPlayer.Character then
-        for _, part in pairs(LocalPlayer.Character:GetDescendants()) do
-            if part:IsA("BasePart") then
-                part.CanCollide = false
-            end
-        end
-    end
-end)
-
-local showFPS, showPing = true, true
-local fpsText, msText = nil, nil
-pcall(function()
-    if Drawing and Drawing.new then
-        fpsText = Drawing.new("Text")
-        msText = Drawing.new("Text")
-        fpsText.Size, fpsText.Position, fpsText.Color, fpsText.Center, fpsText.Outline, fpsText.Visible =
-            16, Vector2.new(Camera.ViewportSize.X - 100, 10), Color3.fromRGB(0, 255, 0), false, true, showFPS
-        msText.Size, msText.Position, msText.Color, msText.Center, msText.Outline, msText.Visible =
-            16, Vector2.new(Camera.ViewportSize.X - 100, 30), Color3.fromRGB(0, 255, 0), false, true, showPing
-    end
-end)
-
-local fpsCounter, fpsLastUpdate = 0, tick()
-
-RunService.RenderStepped:Connect(function()
-    fpsCounter += 1
-    if tick() - fpsLastUpdate >= 1 then
-        if fpsText then
-            fpsText.Text = "FPS: " .. tostring(fpsCounter)
-            fpsText.Visible = showFPS
-        end
-        if msText then
-            if showPing then
-                local ping = 0
-                pcall(function()
-                    local pingStat = game:GetService("Stats").Network.ServerStatsItem["Data Ping"]
-                    ping = pingStat and math.floor(pingStat:GetValue()) or 0
-                end)
-                msText.Text = "Ping: " .. ping .. " ms"
-                if ping <= 60 then
-                    msText.Color = Color3.fromRGB(0, 255, 0)
-                elseif ping <= 120 then
-                    msText.Color = Color3.fromRGB(255, 165, 0)
-                else
-                    msText.Color = Color3.fromRGB(255, 0, 0)
-                end
-                msText.Visible = true
-            else
-                msText.Visible = false
-            end
-        end
-        fpsCounter = 0
-        fpsLastUpdate = tick()
-    end
-end)
-
-safeCall(Tabs.Misc, "Toggle", {Title = "Hiện FPS", Default = true, Callback = function(val) showFPS = val; if fpsText then fpsText.Visible = val end end})
-safeCall(Tabs.Misc, "Toggle", {Title = "Hiện Ping (ms)", Default = true, Callback = function(val) showPing = val; if msText then msText.Visible = val end end})
-
-safeCall(Tabs.Misc, "Button", {
-    Title = "Tối Ưu Giảm Lag (Tăng FPS)",
-    Callback = function()
-        pcall(function()
-            settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
-            local lighting = game:GetService("Lighting")
-            lighting.Brightness = 0
-            lighting.FogEnd = 100
-            lighting.GlobalShadows = false
-            lighting.EnvironmentDiffuseScale = 0
-            lighting.EnvironmentSpecularScale = 0
-            lighting.ClockTime = 14
-            lighting.OutdoorAmbient = Color3.new(0, 0, 0)
-            local terrain = Workspace:FindFirstChildOfClass("Terrain")
-            if terrain then
-                terrain.WaterWaveSize = 0
-                terrain.WaterWaveSpeed = 0
-                terrain.WaterReflectance = 0
-                terrain.WaterTransparency = 1
-            end
-            for _, obj in ipairs(lighting:GetDescendants()) do
-                if obj:IsA("PostEffect") or obj:IsA("BloomEffect") or obj:IsA("ColorCorrectionEffect") or obj:IsA("SunRaysEffect") or obj:IsA("BlurEffect") then
-                    obj.Enabled = false
-                end
-            end
-            for _, obj in ipairs(game:GetDescendants()) do
-                if obj:IsA("ParticleEmitter") or obj:IsA("Trail") then
-                    obj.Enabled = false
-                elseif obj:IsA("Texture") or obj:IsA("Decal") then
-                    obj.Transparency = 1
-                end
-            end
-            for _, part in ipairs(Workspace:GetDescendants()) do
-                if part:IsA("BasePart") then
-                    part.CastShadow = false
-                end
-            end
-        end)
-        print("✅ Hoàng Kim Moder: Đã bật chế độ Tăng FPS!")
-    end
-})
-
--- ---------------------------------------------------------
--- CHỨC NĂNG BỔ SUNG VÀO TAB TIỆN ÍCH: ALL MOD IM
--- ---------------------------------------------------------
-safeCall(Tabs.Misc, "Section", { Title = "All Mod IM (Giữ Mục Tiêu)" })
-
 local modImEnabled = false
 local modImRange = 150
 local MOD_IM_MIN_RANGE = 10
@@ -1390,10 +1237,6 @@ local modImRecords = {}
 local modImScanAcc = 0
 local modImStepAcc = 1
 local modImHeartbeatConn = nil
-
-local function clampNum(v, a, b)
-    return math.max(a, math.min(b, v))
-end
 
 local function modImGetHRP()
     local char = LocalPlayer.Character
@@ -1602,13 +1445,71 @@ local function setModImState(state)
     refreshAllFloatingButtons()
 end
 
-safeCall(Tabs.Misc, "Toggle", {
+-- =========================================================
+-- TAB TIÊU DIỆT QUÁI (KILL ALL + ALL MOD IM DƯỚI PHẠM VI KILL AURA)
+-- =========================================================
+safeCall(Tabs.KillAll, "Section", { Title = "Tự Động Đánh Quanh Người" })
+
+getgenv().KillAuraActive = false
+getgenv().KillAuraRadius = 100
+
+local toolsDamageIDs = {
+    ["Old Axe"] = "1_8982038982",
+    ["Good Axe"] = "112_8982038982",
+    ["Strong Axe"] = "116_8982038982",
+    ["Chainsaw"] = "647_8992824875",
+    ["Spear"] = "196_8999010016"
+}
+
+local function getAnyToolWithDamageID()
+    local inventory = LocalPlayer:FindFirstChild("Inventory")
+    if not inventory then return nil, nil end
+    for toolName, damageID in pairs(toolsDamageIDs) do
+        local tool = inventory:FindFirstChild(toolName)
+        if tool then
+            return tool, damageID
+        end
+    end
+    return nil, nil
+end
+
+local function equipTool(tool)
+    pcall(function()
+        local remotes = ReplicatedStorage:FindFirstChild("RemoteEvents")
+        local equipRem = remotes and remotes:FindFirstChild("EquipItemHandle")
+        if tool and equipRem then
+            equipRem:FireServer("FireAllClients", tool)
+        end
+    end)
+end
+
+safeCall(Tabs.KillAll, "Toggle", {
+    Title = "Tự Động Đánh Quanh Người (Kill Aura)",
+    Default = false,
+    Callback = function(state)
+        getgenv().KillAuraActive = state
+        refreshAllFloatingButtons()
+    end
+})
+
+safeCall(Tabs.KillAll, "Slider", {
+    Title = "Phạm Vi Kill Aura",
+    Step = 1,
+    Value = {Min = 10, Max = 150, Default = 100},
+    Callback = function(val)
+        getgenv().KillAuraRadius = tonumber(val) or 100
+    end
+})
+
+safeCall(Tabs.KillAll, "Section", { Title = "All Mod IM (Giữ Mục Tiêu)" })
+
+safeCall(Tabs.KillAll, "Toggle", {
     Title = "Bật All Mod IM",
     Default = false,
     Callback = setModImState
 })
 
-safeCall(Tabs.Misc, "Slider", {
+safeCall(Tabs.KillAll, "Slider", {
     Title = "Phạm Vi All Mod IM (MOD_RANGE)",
     Value = {Min = MOD_IM_MIN_RANGE, Max = MOD_IM_MAX_RANGE, Default = 150},
     Step = 5,
@@ -1617,10 +1518,72 @@ safeCall(Tabs.Misc, "Slider", {
     end
 })
 
--- ---------------------------------------------------------
--- CHỨC NĂNG BỔ SUNG VÀO TAB TIỆN ÍCH: FLY AIR
--- ---------------------------------------------------------
-safeCall(Tabs.Misc, "Section", { Title = "Fly Air (Bay Trên Không - E/Q & ▲/▼)" })
+task.spawn(function()
+    while true do
+        if getgenv().KillAuraActive then
+            pcall(function()
+                local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                local charsFolder = Workspace:FindFirstChild("Characters")
+                local remotes = ReplicatedStorage:FindFirstChild("RemoteEvents")
+                local dmgRemote = remotes and remotes:FindFirstChild("ToolDamageObject")
+                if hrp and charsFolder and dmgRemote then
+                    local tool, damageID = getAnyToolWithDamageID()
+                    if tool and damageID then
+                        equipTool(tool)
+                        for _, mob in ipairs(charsFolder:GetChildren()) do
+                            if mob:IsA("Model") then
+                                local part = mob:FindFirstChildWhichIsA("BasePart")
+                                if part and (part.Position - hrp.Position).Magnitude <= tonumber(getgenv().KillAuraRadius) then
+                                    dmgRemote:InvokeServer(mob, tool, damageID, CFrame.new(part.Position))
+                                end
+                            end
+                        end
+                    end
+                end
+            end)
+        end
+        task.wait(0.1)
+    end
+end)
+
+-- =========================================================
+-- MODULE SPEED MODULE, FLY AIR, FLY DOWN
+-- =========================================================
+local speedModEnabled = false
+local speedModWalkSpeed = 32
+local SPEED_MOD_MIN = 1
+local SPEED_MOD_MAX = 300
+local speedModSavedWS = nil
+local speedModLastState = nil
+
+local function speedModApply()
+    local target = clampNum(tonumber(speedModWalkSpeed) or speedModWalkSpeed, SPEED_MOD_MIN, SPEED_MOD_MAX)
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+
+    if speedModEnabled then
+        if speedModLastState ~= true then
+            if hum and speedModSavedWS == nil then
+                speedModSavedWS = hum.WalkSpeed
+            end
+            speedModLastState = true
+        end
+        if hum and hum.Health > 0 then
+            if speedModSavedWS == nil then
+                speedModSavedWS = hum.WalkSpeed
+            end
+            if hum.WalkSpeed ~= target then
+                hum.WalkSpeed = target
+            end
+        end
+    else
+        if speedModLastState == true and hum and speedModSavedWS ~= nil then
+            pcall(function() hum.WalkSpeed = speedModSavedWS end)
+        end
+        speedModSavedWS = nil
+        speedModLastState = false
+    end
+end
 
 local flyAirEnabled = false
 local flyAirSpeed = 50
@@ -1777,26 +1740,6 @@ local function setFlyAirState(state)
 end
 
 createFlyAirMobileGui()
-
-safeCall(Tabs.Misc, "Toggle", {
-    Title = "Bật Fly Air",
-    Default = false,
-    Callback = setFlyAirState
-})
-
-safeCall(Tabs.Misc, "Slider", {
-    Title = "Tốc Độ Fly Air (FLY_SPEED)",
-    Value = {Min = FLY_AIR_MIN_SPEED, Max = FLY_AIR_MAX_SPEED, Default = 50},
-    Step = 5,
-    Callback = function(val)
-        flyAirSpeed = clampNum(tonumber(val) or 50, FLY_AIR_MIN_SPEED, FLY_AIR_MAX_SPEED)
-    end
-})
-
--- ---------------------------------------------------------
--- CHỨC NĂNG BỔ SUNG VÀO TAB TIỆN ÍCH: FLY DOWN
--- ---------------------------------------------------------
-safeCall(Tabs.Misc, "Section", { Title = "Fly Down (Bay Dưới Mặt Đất - NoClip)" })
 
 local flyDownEnabled = false
 local flyDownSpeed = 50
@@ -2009,76 +1952,6 @@ end
 
 createFlyDownMobileGui()
 
-safeCall(Tabs.Misc, "Toggle", {
-    Title = "Bật Fly Down",
-    Default = false,
-    Callback = setFlyDownState
-})
-
-safeCall(Tabs.Misc, "Slider", {
-    Title = "Tốc Độ Fly Down (FLY_SPEED)",
-    Value = {Min = FLY_DOWN_MIN_SPEED, Max = FLY_DOWN_MAX_SPEED, Default = 50},
-    Step = 5,
-    Callback = function(val)
-        flyDownSpeed = clampNum(tonumber(val) or 50, FLY_DOWN_MIN_SPEED, FLY_DOWN_MAX_SPEED)
-    end
-})
-
-safeCall(Tabs.Misc, "Slider", {
-    Title = "Độ Sâu Fly Down (DOWN_DEPTH)",
-    Value = {Min = FLY_DOWN_MIN_DEPTH, Max = FLY_DOWN_MAX_DEPTH, Default = 8},
-    Step = 1,
-    Callback = function(val)
-        local clamped = clampNum(tonumber(val) or 8, FLY_DOWN_MIN_DEPTH, FLY_DOWN_MAX_DEPTH)
-        local delta = clamped - flyDownDepth
-        flyDownDepth = clamped
-        if flyDownHoldY ~= nil then
-            flyDownHoldY -= delta
-        end
-    end
-})
-
--- ---------------------------------------------------------
--- CHỨC NĂNG BỔ SUNG VÀO TAB TIỆN ÍCH: SPEED MODULE (WALK_SPEED = 32)
--- ---------------------------------------------------------
-safeCall(Tabs.Misc, "Section", { Title = "Speed Module (Khoá WalkSpeed)" })
-
-local speedModEnabled = false
-local speedModWalkSpeed = 32
-local SPEED_MOD_MIN = 1
-local SPEED_MOD_MAX = 300
-local speedModSavedWS = nil
-local speedModLastState = nil
-
-local function speedModApply()
-    local target = clampNum(tonumber(speedModWalkSpeed) or speedModWalkSpeed, SPEED_MOD_MIN, SPEED_MOD_MAX)
-    local char = LocalPlayer.Character
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-
-    if speedModEnabled then
-        if speedModLastState ~= true then
-            if hum and speedModSavedWS == nil then
-                speedModSavedWS = hum.WalkSpeed
-            end
-            speedModLastState = true
-        end
-        if hum and hum.Health > 0 then
-            if speedModSavedWS == nil then
-                speedModSavedWS = hum.WalkSpeed
-            end
-            if hum.WalkSpeed ~= target then
-                hum.WalkSpeed = target
-            end
-        end
-    else
-        if speedModLastState == true and hum and speedModSavedWS ~= nil then
-            pcall(function() hum.WalkSpeed = speedModSavedWS end)
-        end
-        speedModSavedWS = nil
-        speedModLastState = false
-    end
-end
-
 RunService.Heartbeat:Connect(speedModApply)
 
 LocalPlayer.CharacterAdded:Connect(function(char)
@@ -2089,6 +1962,10 @@ LocalPlayer.CharacterAdded:Connect(function(char)
     table.clear(flyDownSavedCollide)
     flyDownHoldY = nil
     flyDownCleanupPhysics()
+
+    if godActive then
+        hookHum(char)
+    end
 
     local hum = char:WaitForChild("Humanoid", 10)
     char:WaitForChild("HumanoidRootPart", 10)
@@ -2131,6 +2008,11 @@ local function setSpeedModState(state)
     refreshAllFloatingButtons()
 end
 
+-- =========================================================
+-- TAB TIỆN ÍCH (SPEED MODULE TRÊN ĐẦU + CÁC CHỨC NĂNG CÒN LẠI)
+-- =========================================================
+safeCall(Tabs.Misc, "Section", { Title = "Speed Module (Khoá WalkSpeed)" })
+
 safeCall(Tabs.Misc, "Toggle", {
     Title = "Bật Speed Module",
     Default = false,
@@ -2145,6 +2027,232 @@ safeCall(Tabs.Misc, "Slider", {
         speedModWalkSpeed = clampNum(tonumber(val) or 32, SPEED_MOD_MIN, SPEED_MOD_MAX)
         if speedModEnabled then
             speedModApply()
+        end
+    end
+})
+
+safeCall(Tabs.Misc, "Section", { Title = "Chỉ Số & Hiển Thị" })
+
+getgenv().jpEnabled = false
+getgenv().jpValue = 60
+
+safeCall(Tabs.Misc, "Toggle", {
+    Title = "Tăng Lực Nhảy",
+    Default = false,
+    Callback = function(v)
+        getgenv().jpEnabled = v
+        local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid")
+        if hum then
+            hum.JumpPower = v and getgenv().jpValue or 50
+        end
+        refreshAllFloatingButtons()
+    end
+})
+
+safeCall(Tabs.Misc, "Slider", {
+    Title = "Sức Nhảy",
+    Value = {Min = 50, Max = 300, Default = 60},
+    Step = 1,
+    Callback = function(val)
+        getgenv().jpValue = tonumber(val) or 60
+        if getgenv().jpEnabled then
+            local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid")
+            if hum then
+                hum.JumpPower = getgenv().jpValue
+            end
+        end
+    end
+})
+
+local fullbrightActive = false
+
+safeCall(Tabs.Misc, "Toggle", {
+    Title = "Sáng Toàn Bản Đồ (Fullbright)",
+    Default = false,
+    Callback = function(state)
+        fullbrightActive = state
+        refreshAllFloatingButtons()
+        if state then
+            task.spawn(function()
+                local Lighting = game:GetService("Lighting")
+                while fullbrightActive do
+                    pcall(function()
+                        Lighting.Ambient = Color3.new(1, 1, 1)
+                        Lighting.Brightness = 10
+                        Lighting.OutdoorAmbient = Color3.new(1, 1, 1)
+                        Lighting.ClockTime = 12
+                    end)
+                    task.wait(10)
+                end
+            end)
+        end
+    end
+})
+
+local Noclip_Mingle = false
+
+safeCall(Tabs.Misc, "Toggle", {
+    Title = "Đi Xuyên Tường (Noclip)",
+    Default = false,
+    Callback = function(state)
+        Noclip_Mingle = state
+        refreshAllFloatingButtons()
+        if not state and LocalPlayer and LocalPlayer.Character then
+            for _, part in pairs(LocalPlayer.Character:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    part.CanCollide = true
+                end
+            end
+        end
+    end
+})
+
+RunService.Stepped:Connect(function()
+    if Noclip_Mingle and LocalPlayer and LocalPlayer.Character then
+        for _, part in pairs(LocalPlayer.Character:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.CanCollide = false
+            end
+        end
+    end
+end)
+
+local showFPS, showPing = true, true
+local fpsText, msText = nil, nil
+pcall(function()
+    if Drawing and Drawing.new then
+        fpsText = Drawing.new("Text")
+        msText = Drawing.new("Text")
+        fpsText.Size, fpsText.Position, fpsText.Color, fpsText.Center, fpsText.Outline, fpsText.Visible =
+            16, Vector2.new(Camera.ViewportSize.X - 100, 10), Color3.fromRGB(0, 255, 0), false, true, showFPS
+        msText.Size, msText.Position, msText.Color, msText.Center, msText.Outline, msText.Visible =
+            16, Vector2.new(Camera.ViewportSize.X - 100, 30), Color3.fromRGB(0, 255, 0), false, true, showPing
+    end
+end)
+
+local fpsCounter, fpsLastUpdate = 0, tick()
+
+RunService.RenderStepped:Connect(function()
+    fpsCounter += 1
+    if tick() - fpsLastUpdate >= 1 then
+        if fpsText then
+            fpsText.Text = "FPS: " .. tostring(fpsCounter)
+            fpsText.Visible = showFPS
+        end
+        if msText then
+            if showPing then
+                local ping = 0
+                pcall(function()
+                    local pingStat = game:GetService("Stats").Network.ServerStatsItem["Data Ping"]
+                    ping = pingStat and math.floor(pingStat:GetValue()) or 0
+                end)
+                msText.Text = "Ping: " .. ping .. " ms"
+                if ping <= 60 then
+                    msText.Color = Color3.fromRGB(0, 255, 0)
+                elseif ping <= 120 then
+                    msText.Color = Color3.fromRGB(255, 165, 0)
+                else
+                    msText.Color = Color3.fromRGB(255, 0, 0)
+                end
+                msText.Visible = true
+            else
+                msText.Visible = false
+            end
+        end
+        fpsCounter = 0
+        fpsLastUpdate = tick()
+    end
+end)
+
+safeCall(Tabs.Misc, "Toggle", {Title = "Hiện FPS", Default = true, Callback = function(val) showFPS = val; if fpsText then fpsText.Visible = val end end})
+safeCall(Tabs.Misc, "Toggle", {Title = "Hiện Ping (ms)", Default = true, Callback = function(val) showPing = val; if msText then msText.Visible = val end end})
+
+safeCall(Tabs.Misc, "Button", {
+    Title = "Tối Ưu Giảm Lag (Tăng FPS)",
+    Callback = function()
+        pcall(function()
+            settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+            local lighting = game:GetService("Lighting")
+            lighting.Brightness = 0
+            lighting.FogEnd = 100
+            lighting.GlobalShadows = false
+            lighting.EnvironmentDiffuseScale = 0
+            lighting.EnvironmentSpecularScale = 0
+            lighting.ClockTime = 14
+            lighting.OutdoorAmbient = Color3.new(0, 0, 0)
+            local terrain = Workspace:FindFirstChildOfClass("Terrain")
+            if terrain then
+                terrain.WaterWaveSize = 0
+                terrain.WaterWaveSpeed = 0
+                terrain.WaterReflectance = 0
+                terrain.WaterTransparency = 1
+            end
+            for _, obj in ipairs(lighting:GetDescendants()) do
+                if obj:IsA("PostEffect") or obj:IsA("BloomEffect") or obj:IsA("ColorCorrectionEffect") or obj:IsA("SunRaysEffect") or obj:IsA("BlurEffect") then
+                    obj.Enabled = false
+                end
+            end
+            for _, obj in ipairs(game:GetDescendants()) do
+                if obj:IsA("ParticleEmitter") or obj:IsA("Trail") then
+                    obj.Enabled = false
+                elseif obj:IsA("Texture") or obj:IsA("Decal") then
+                    obj.Transparency = 1
+                end
+            end
+            for _, part in ipairs(Workspace:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    part.CastShadow = false
+                end
+            end
+        end)
+        print("✅ Hoàng Kim Moder: Đã bật chế độ Tăng FPS!")
+    end
+})
+
+safeCall(Tabs.Misc, "Section", { Title = "Fly Air (Bay Trên Không - E/Q & ▲/▼)" })
+
+safeCall(Tabs.Misc, "Toggle", {
+    Title = "Bật Fly Air",
+    Default = false,
+    Callback = setFlyAirState
+})
+
+safeCall(Tabs.Misc, "Slider", {
+    Title = "Tốc Độ Fly Air (FLY_SPEED)",
+    Value = {Min = FLY_AIR_MIN_SPEED, Max = FLY_AIR_MAX_SPEED, Default = 50},
+    Step = 5,
+    Callback = function(val)
+        flyAirSpeed = clampNum(tonumber(val) or 50, FLY_AIR_MIN_SPEED, FLY_AIR_MAX_SPEED)
+    end
+})
+
+safeCall(Tabs.Misc, "Section", { Title = "Fly Down (Bay Dưới Mặt Đất - NoClip)" })
+
+safeCall(Tabs.Misc, "Toggle", {
+    Title = "Bật Fly Down",
+    Default = false,
+    Callback = setFlyDownState
+})
+
+safeCall(Tabs.Misc, "Slider", {
+    Title = "Tốc Độ Fly Down (FLY_SPEED)",
+    Value = {Min = FLY_DOWN_MIN_SPEED, Max = FLY_DOWN_MAX_SPEED, Default = 50},
+    Step = 5,
+    Callback = function(val)
+        flyDownSpeed = clampNum(tonumber(val) or 50, FLY_DOWN_MIN_SPEED, FLY_DOWN_MAX_SPEED)
+    end
+})
+
+safeCall(Tabs.Misc, "Slider", {
+    Title = "Độ Sâu Fly Down (DOWN_DEPTH)",
+    Value = {Min = FLY_DOWN_MIN_DEPTH, Max = FLY_DOWN_MAX_DEPTH, Default = 8},
+    Step = 1,
+    Callback = function(val)
+        local clamped = clampNum(tonumber(val) or 8, FLY_DOWN_MIN_DEPTH, FLY_DOWN_MAX_DEPTH)
+        local delta = clamped - flyDownDepth
+        flyDownDepth = clamped
+        if flyDownHoldY ~= nil then
+            flyDownHoldY -= delta
         end
     end
 })
@@ -2324,7 +2432,8 @@ safeCall(Tabs.Credits, "Paragraph", {
 -- ĐĂNG KÝ NÚT NỔI & TAB ON/OFF CHO MỌI CHỨC NĂNG
 -- =========================================================
 local floatDefinitions = {
-    -- Tiện ích mới thêm
+    -- Chức năng mới thêm
+    { id = "NpcGodMode", label = "Godmode NPC", defaultPos = UDim2.fromOffset(350, 20), getState = isNpcGodModeActive, setState = setNpcGodMode },
     { id = "AllModIm", label = "All Mod IM", defaultPos = UDim2.fromOffset(350, 70), getState = function() return modImEnabled end, setState = setModImState },
     { id = "FlyAir", label = "Fly Air", defaultPos = UDim2.fromOffset(350, 120), getState = function() return flyAirEnabled end, setState = setFlyAirState },
     { id = "FlyDown", label = "Fly Down", defaultPos = UDim2.fromOffset(350, 170), getState = function() return flyDownEnabled end, setState = setFlyDownState },
