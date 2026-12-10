@@ -3,7 +3,7 @@
 	Giữ nguyên toàn bộ chức năng, tab gốc (Main / Model / Aim Player / Esp Model / Player / Khác / Btn sw)
 	và tab "Kéo Đồ (Brings)", giữ thanh Tab dọc nằm ở bên trái,
 	đã tích hợp Kill Aura và Godmode Npc vào phần Main (bán kính Kill Aura tối đa 150),
-	thêm Tab "Auto Farm" với kéo lên/xuống menu tự do và dropdown "Chọn Vật Phẩm" không bị che khuất.
+	thêm Tab "Auto Farm" với dropdown "Chọn Vật Phẩm" không bị che khuất (đã xoá kéo tự do Auto Farm & Auto Farm Trees).
 	Đặt vào StarterPlayer > StarterPlayerScripts (hoặc dán vào executor để test).
 ]]
 
@@ -540,19 +540,6 @@ function AutoFarm:CookAllMeatNow()
 	end
 end
 
-function AutoFarm:RunTreesOnce()
-	local url = "https://raw.githubusercontent.com/ewiuy438/treefarm.github.io/refs/heads/main/ere.lua"
-	local ok, err = pcall(function()
-		local source = game:HttpGet(url)
-		local chunk = loadstring(source)
-		if chunk then chunk() end
-	end)
-	if not ok then
-		warn("[AutoFarm] Lỗi chạy Auto Farm Trees:", err)
-		notify("Auto Farm Trees", "Không thể tải hoặc chạy script.")
-	end
-end
-
 function AutoFarm:Init()
 	-- 1. Auto Days
 	feature("AF_AutoDays", function(m)
@@ -721,12 +708,7 @@ function AutoFarm:Init()
 		end)
 	end)
 
-	-- 4. Auto Farm Trees
-	feature("AF_FarmTrees", function()
-		AutoFarm:RunTreesOnce()
-	end)
-
-	-- 5. Auto Cook
+	-- 4. Auto Cook
 	feature("AF_AutoCook", function(m)
 		local running = true
 		local campfireDropPos = Vector3.new(0, 19, 0)
@@ -750,7 +732,7 @@ function AutoFarm:Init()
 		end)
 	end)
 
-	-- 6. Auto Plant Saplings
+	-- 5. Auto Plant Saplings
 	feature("AF_PlantSaplings", function(m)
 		local running = true
 		m:Add(function() running = false end)
@@ -785,7 +767,7 @@ function AutoFarm:Init()
 		end)
 	end)
 
-	-- 7. Auto Consume
+	-- 6. Auto Consume
 	feature("AF_AutoConsume", function(m)
 		local running = true
 		local maxDist = 200
@@ -2692,7 +2674,6 @@ local PAGES = {
 		{ "t", "Auto Days", "AF_AutoDays" },
 		{ "t", "Auto Fuel Campfire", "AF_FuelCampfire" },
 		{ "t", "Auto Wood / Scrap Compress", "AF_ScrapCompress" },
-		{ "a", "Auto Farm Trees (Chạy 1 lần)", "RunTreesOnce" },
 		{ "t", "Auto Cook", "AF_AutoCook" },
 		{ "a", "Cook All Meat Now", "CookAllMeatNow" },
 		{ "t", "Auto Plant Saplings", "AF_PlantSaplings" },
@@ -2780,7 +2761,6 @@ do
 end
 
 local function createDropdownPicker(root, page, gui, items, selMap, closeOthers)
-	-- Đặt popup xổ xuống rõ ràng, tự tránh đè vào nút chọn / các nút khác khi không đủ chỗ phía dưới
 	local DROPDOWN_Y_OFFSET = 22
 
 	local popup = new("Frame", {
@@ -2896,7 +2876,6 @@ local function createDropdownPicker(root, page, gui, items, selMap, closeOthers)
 		local pw = popup.AbsoluteSize.X > 0 and popup.AbsoluteSize.X or 162
 		local ph = math.min(#items * 24 + (#items - 1) * 2, 152) + 32
 
-		-- Dịch xuống thấp hơn nút chọn, nếu chạm đáy màn hình thì đặt ngay trên nút chọn
 		local belowY = ap.Y + as.Y + DROPDOWN_Y_OFFSET
 		local aboveY = ap.Y - ph - 8
 		local y
@@ -2908,7 +2887,6 @@ local function createDropdownPicker(root, page, gui, items, selMap, closeOthers)
 			y = clamp(belowY, 4, math.max(4, vs.Y - ph - 4))
 		end
 
-		-- Tránh che khuất nút dropBtn theo chiều ngang nếu có thể
 		local x = clamp(ap.X + as.X - pw, 4, math.max(4, vs.X - pw - 4))
 		local btnRectMinX, btnRectMaxX = ap.X, ap.X + as.X
 		local btnRectMinY, btnRectMaxY = ap.Y, ap.Y + as.Y
@@ -2977,57 +2955,13 @@ local function createDropdownPicker(root, page, gui, items, selMap, closeOthers)
 	end
 end
 
-local function populateAutoFarmPage(root, page, rows, gui, mainFrame)
+local function populateAutoFarmPage(root, page, rows, gui)
 	local closers = {}
 	local function closeAllDropdowns()
 		for _, fn in ipairs(closers) do
 			pcall(fn)
 		end
 	end
-
-	-- Thanh kéo lên / xuống menu tự do cho tab Auto Farm
-	local dragBar = new("Frame", {
-		Size = UDim2.new(1, -8, 0, 28),
-		BackgroundColor3 = C.bar,
-		BorderSizePixel = 0,
-		Active = true,
-	}, page)
-	new("UICorner", { CornerRadius = UDim.new(0, 6) }, dragBar)
-	new("UIStroke", { Color = Color3.fromRGB(80, 110, 220), Thickness = 1 }, dragBar)
-	new("TextLabel", {
-		Text = "↕ Kéo lên / xuống menu tự do (Auto Farm)",
-		Font = Enum.Font.GothamBold,
-		TextSize = 11,
-		TextColor3 = C.text,
-		BackgroundTransparency = 1,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		Position = UDim2.fromOffset(8, 0),
-		Size = UDim2.new(1, -16, 1, 0),
-		TextTruncate = Enum.TextTruncate.AtEnd,
-	}, dragBar)
-
-	local draggingVert, dragStartY, startYOffset = false, 0, 0
-	root:Add(dragBar.InputBegan:Connect(function(inp)
-		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-			closeAllDropdowns()
-			draggingVert = true
-			dragStartY = inp.Position.Y
-			startYOffset = mainFrame.Position.Y.Offset
-			inp.Changed:Connect(function()
-				if inp.UserInputState == Enum.UserInputState.End then
-					draggingVert = false
-				end
-			end)
-		end
-	end))
-	root:Add(UIS.InputChanged:Connect(function(inp)
-		if draggingVert and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
-			local dy = inp.Position.Y - dragStartY
-			local maxY = math.max(8, gui.AbsoluteSize.Y - mainFrame.AbsoluteSize.Y - 8)
-			local nextY = clamp(startYOffset + dy, 8, maxY)
-			mainFrame.Position = UDim2.new(mainFrame.Position.X.Scale, mainFrame.Position.X.Offset, 0, nextY)
-		end
-	end))
 
 	for _, r in ipairs(rows) do
 		local kind, label, key = r[1], r[2], r[3]
@@ -3046,9 +2980,7 @@ local function populateAutoFarmPage(root, page, rows, gui, mainFrame)
 				closeAllDropdowns()
 				btn.BackgroundColor3 = C.actionActive
 				task.spawn(function()
-					if key == "RunTreesOnce" then
-						AutoFarm:RunTreesOnce()
-					elseif key == "CookAllMeatNow" then
+					if key == "CookAllMeatNow" then
 						AutoFarm:CookAllMeatNow()
 					end
 					task.wait(0.15)
@@ -3369,7 +3301,7 @@ function UI:Build(root, onClose)
 		root:Add(tb.MouseButton1Click:Connect(function() showTab(name) end))
 
 		if name == "Auto Farm" then
-			populateAutoFarmPage(root, page, rows, gui, main)
+			populateAutoFarmPage(root, page, rows, gui)
 		elseif name == "Kéo Đồ" then
 			populateBringsItemsPage(root, page)
 		elseif name == "Esp Model" or name == "Player" then
