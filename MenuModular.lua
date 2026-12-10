@@ -1,9 +1,10 @@
 --[[
-	DEBUG PANEL + BRINGS ITEMS + HITBOX PLAYER v17 (LocalScript)
+	DEBUG PANEL + BRINGS ITEMS + HITBOX PLAYER v18 (LocalScript)
 	Giữ nguyên toàn bộ chức năng, tab gốc (Main / Model / Aim Player / Esp Model / Player / Khác / Btn sw)
 	và tab "Kéo Đồ (Brings)", giữ thanh Tab dọc nằm ở bên trái,
 	bổ sung chức năng Hitbox Player tùy chỉnh thanh kéo vào tab Aim Player.
-	Bật CanTouch = true trên phần mở rộng hitbox để cho phép gây sát thương trong phạm vi hitbox mở rộng.
+	Cập nhật cách mở rộng hitbox Player theo kiểu Hitbox All Mod (mở rộng cả Root/Head và Tool hiện tại)
+	để hỗ trợ gây sát thương trong phạm vi hitbox mở rộng.
 	Đặt vào StarterPlayer > StarterPlayerScripts (hoặc dán vào executor để test).
 ]]
 
@@ -1779,7 +1780,7 @@ local function isValidAimPlayer(pl, hrp)
 	if not pl or pl == LP or not pl.Parent then
 		return false, nil
 	end
-	if sameTeam(pl) then
+	if State:Get("PTeam") and sameTeam(pl) then
 		return false, nil
 	end
 	local ch = pl.Character
@@ -1808,7 +1809,7 @@ function AimP:LocatePlayers(hrp)
 	self._lastScan = now
 	local out = {}
 	for _, pl in ipairs(Players:GetPlayers()) do
-		if pl ~= LP and pl.Parent and not sameTeam(pl) then
+		if pl ~= LP and pl.Parent and not (State:Get("PTeam") and sameTeam(pl)) then
 			local ok, part = isValidAimPlayer(pl, hrp)
 			if ok and part then
 				local dist = hrp and (part.Position - hrp.Position).Magnitude or 0
@@ -1847,7 +1848,7 @@ function AimP:Best(c, hrp)
 	local located = self:LocatePlayers(hrp)
 	for _, item in ipairs(located) do
 		local pl, part = item.player, item.part
-		if not sameTeam(pl) and part and part.Parent then
+		if not (State:Get("PTeam") and sameTeam(pl)) and part and part.Parent then
 			local sc = screenScore(c, part, item.dist)
 			if sc and (not bestScore or sc < bestScore) then
 				best, bestScore, bestPart = pl, sc, part
@@ -1860,7 +1861,7 @@ end
 function AimP:Target(c, hrp, slot, checkFov)
 	local pl = self[slot]
 	if pl then
-		if sameTeam(pl) then
+		if State:Get("PTeam") and sameTeam(pl) then
 			self[slot] = nil
 			pl = nil
 		else
@@ -1883,38 +1884,40 @@ local function aimAt(c, pos, alpha)
 	c.CFrame = alpha >= 1 and goal or c.CFrame:Lerp(goal, alpha)
 end
 
--- Hitbox Player: mở rộng HumanoidRootPart của người chơi hợp lệ theo thanh kéo PlayerHitboxSize
+-- Hitbox Player: mở rộng hitbox người chơi theo kiểu Hitbox All Mod (Root/Head + Tool của LP)
 local PlayerHB = { snap = {}, folder = nil }
 
-local function phbExpand(part, size, folder)
+local function phbExpand(part, size, kind, folder)
 	local s = PlayerHB.snap[part]
 	if not s then
 		s = {
 			Size = part.Size,
 			CanCollide = part.CanCollide,
-			CanTouch = part.CanTouch,
 			Transparency = part.Transparency,
 			Massless = part.Massless,
+			kind = kind,
 		}
 		PlayerHB.snap[part] = s
 	end
 	part.Size = size
 	part.CanCollide = false
-	-- Bật CanTouch = true trên phần mở rộng hitbox để cho phép gây sát thương trong phạm vi hitbox mở rộng
-	part.CanTouch = true
-	part.Transparency = math.max(s.Transparency, 0.85)
-	if not s.box and folder then
-		s.box = new("BoxHandleAdornment", {
-			Adornee = part,
-			Size = size,
-			AlwaysOnTop = true,
-			ZIndex = 2,
-			Transparency = 0.72,
-			Color3 = Color3.fromRGB(80, 170, 255),
-		}, folder)
-	end
-	if s.box then
-		s.box.Size = size
+	if kind == "root" then
+		part.Transparency = math.max(s.Transparency, 0.85)
+		if not s.box and folder then
+			s.box = new("BoxHandleAdornment", {
+				Adornee = part,
+				Size = size,
+				AlwaysOnTop = true,
+				ZIndex = 2,
+				Transparency = 0.72,
+				Color3 = Color3.fromRGB(80, 170, 255),
+			}, folder)
+		end
+		if s.box then
+			s.box.Size = size
+		end
+	else
+		part.Massless = true
 	end
 end
 
@@ -1926,7 +1929,6 @@ local function phbRestorePart(part, s)
 	if part and part.Parent then
 		part.Size = s.Size
 		part.CanCollide = s.CanCollide
-		part.CanTouch = s.CanTouch
 		part.Transparency = s.Transparency
 		part.Massless = s.Massless
 	end
@@ -1951,20 +1953,48 @@ function PlayerHB:Step()
 	local size = Vector3.one * State.Cfg.PlayerHitboxSize
 	local activeRoots = {}
 
+	-- Mở rộng phần cứng của Tool người chơi hiện tại (giống Hitbox All Mod)
+	local c = LP.Character
+	local bp = LP:FindFirstChildOfClass("Backpack")
+	for _, holder in ipairs({ c, bp }) do
+		if holder then
+			for _, t in ipairs(holder:GetChildren()) do
+				if t:IsA("Tool") then
+					for _, p in ipairs(t:GetDescendants()) do
+						if p:IsA("BasePart") then
+							phbExpand(p, size, "tool", self.folder)
+						end
+					end
+				end
+			end
+		end
+	end
+
+	-- Mở rộng HumanoidRootPart & Head của người chơi mục tiêu hợp lệ
 	for _, pl in ipairs(Players:GetPlayers()) do
 		local okTarget = isValidAimPlayer(pl, hrp)
 		if okTarget then
 			local ch = pl.Character
-			local root = ch and (ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("Head"))
-			if root and root:IsA("BasePart") and root.Parent then
-				activeRoots[root] = true
-				phbExpand(root, size, self.folder)
+			if ch and ch.Parent then
+				local root = ch:FindFirstChild("HumanoidRootPart")
+				if root and root:IsA("BasePart") and root.Parent then
+					activeRoots[root] = true
+					phbExpand(root, size, "root", self.folder)
+				end
+				local head = ch:FindFirstChild("Head")
+				if head and head:IsA("BasePart") and head.Parent and head ~= root then
+					activeRoots[head] = true
+					phbExpand(head, size, "root", self.folder)
+				end
 			end
 		end
 	end
 
 	for part, s in pairs(self.snap) do
-		if not part.Parent or not activeRoots[part] then
+		if not part.Parent then
+			phbRestorePart(part, s)
+			self.snap[part] = nil
+		elseif s.kind == "root" and not activeRoots[part] then
 			phbRestorePart(part, s)
 			self.snap[part] = nil
 		end
