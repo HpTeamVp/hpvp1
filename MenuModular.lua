@@ -1189,7 +1189,54 @@ function Combat:Init()
 end
 
 -- ===================== MODULE: EspEngine =====================
-local Esp = { recs = {}, hlN = 0, hlMax = 30 }
+local ESP_COLOR_PRESETS = {
+	{ name = "Default", color = nil, hlColor = nil },
+	{ name = "Red", color = Color3.fromRGB(255, 70, 70), hlColor = Color3.fromRGB(255, 95, 95) },
+	{ name = "Green", color = Color3.fromRGB(70, 235, 115), hlColor = Color3.fromRGB(80, 255, 150) },
+	{ name = "Cyan", color = Color3.fromRGB(70, 225, 255), hlColor = Color3.fromRGB(80, 255, 200) },
+	{ name = "Blue", color = Color3.fromRGB(80, 160, 255), hlColor = Color3.fromRGB(100, 185, 255) },
+	{ name = "Yellow", color = Color3.fromRGB(255, 225, 75), hlColor = Color3.fromRGB(255, 235, 110) },
+	{ name = "Purple", color = Color3.fromRGB(185, 105, 255), hlColor = Color3.fromRGB(205, 130, 255) },
+	{ name = "White", color = Color3.fromRGB(245, 245, 250), hlColor = Color3.fromRGB(255, 255, 255) },
+}
+
+local Esp = { recs = {}, hlN = 0, hlMax = 30, colorIndex = 1 }
+
+function Esp:GetActiveColor(defaultColor)
+	local preset = ESP_COLOR_PRESETS[self.colorIndex]
+	if preset and preset.color then
+		return preset.color
+	end
+	return defaultColor
+end
+
+function Esp:GetActiveHLColor(defaultHL)
+	local preset = ESP_COLOR_PRESETS[self.colorIndex]
+	if preset and preset.hlColor then
+		return preset.hlColor
+	end
+	return defaultHL
+end
+
+function Esp:GetColorName()
+	local preset = ESP_COLOR_PRESETS[self.colorIndex]
+	return (preset and preset.name) or "Default"
+end
+
+function Esp:CycleColor()
+	self.colorIndex += 1
+	if self.colorIndex > #ESP_COLOR_PRESETS then
+		self.colorIndex = 1
+	end
+	for _, rec in pairs(self.recs) do
+		if rec.hl then
+			rec.hl:Destroy()
+			rec.hl = nil
+			self.hlN -= 1
+		end
+	end
+	return self:GetColorName(), self:GetActiveColor(Color3.fromRGB(255, 235, 110))
+end
 
 local function mkHL(adornee, parent, color)
 	return new("Highlight", {
@@ -1300,10 +1347,14 @@ function Esp:Draw(rec, e, dist, c, fl)
 		if ok then x0, y0, x1, y1 = mnx, mny, mxx, mxy end
 	end
 
+	local activeColor = self:GetActiveColor(fl.color)
+	local activeHLColor = self:GetActiveHLColor(fl.hlColor)
+
 	local line = self:Comp(rec, "line", on("line"), function()
-		return new("Frame", { BackgroundColor3 = fl.color, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Visible = false }, self.gui)
+		return new("Frame", { BackgroundColor3 = activeColor, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Visible = false }, self.gui)
 	end)
 	if line then
+		line.BackgroundColor3 = activeColor
 		if onScreen then
 			local vs = c.ViewportSize
 			local ax, ay, bx, by = vs.X / 2, 0, rp.X, rp.Y
@@ -1319,10 +1370,12 @@ function Esp:Draw(rec, e, dist, c, fl)
 
 	local box = self:Comp(rec, "box", on("box"), function()
 		local f = new("Frame", { BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false }, self.gui)
-		new("UIStroke", { Color = fl.color, Thickness = 1.5 }, f)
+		new("UIStroke", { Color = activeColor, Thickness = 1.5 }, f)
 		return f
 	end)
 	if box then
+		local st = box:FindFirstChildOfClass("UIStroke")
+		if st then st.Color = activeColor end
 		if x0 then
 			box.Position = UDim2.fromOffset(x0, y0)
 			box.Size = UDim2.fromOffset(x1 - x0, y1 - y0)
@@ -1355,8 +1408,11 @@ function Esp:Draw(rec, e, dist, c, fl)
 
 	if on("hl") then
 		if not rec.hl and self.hlN < self.hlMax then
-			rec.hl = mkHL(e.model, self.folder, fl.hlColor)
+			rec.hl = mkHL(e.model, self.folder, activeHLColor)
 			self.hlN += 1
+		elseif rec.hl then
+			rec.hl.FillColor = activeHLColor
+			rec.hl.OutlineColor = activeHLColor
 		end
 	elseif rec.hl then
 		rec.hl:Destroy()
@@ -2282,6 +2338,83 @@ function UI:Build(root, onClose)
 
 		if name == "Brings Items" then
 			populateBringsItemsPage(root, page)
+		elseif name == "Esp Model" or name == "Player" then
+			local colorRow = new("Frame", { Size = UDim2.new(1, -8, 0, 30), BackgroundColor3 = C.row, BorderSizePixel = 0 }, page)
+			new("UICorner", { CornerRadius = UDim.new(0, 6) }, colorRow)
+			new("TextLabel", {
+				Text = "Chỉnh màu all Esp",
+				Font = Enum.Font.GothamBold,
+				TextSize = 12,
+				TextColor3 = C.text,
+				BackgroundTransparency = 1,
+				TextXAlignment = Enum.TextXAlignment.Left,
+				Position = UDim2.fromOffset(8, 0),
+				Size = UDim2.new(1, -116, 1, 0),
+				TextTruncate = Enum.TextTruncate.AtEnd,
+			}, colorRow)
+
+			local swatch = new("TextButton", {
+				Text = Esp:GetColorName(),
+				Font = Enum.Font.GothamBold,
+				TextSize = 11,
+				TextColor3 = C.text,
+				BackgroundColor3 = C.action,
+				Size = UDim2.fromOffset(96, 22),
+				Position = UDim2.new(1, -102, 0, 4),
+				TextTruncate = Enum.TextTruncate.AtEnd,
+			}, colorRow)
+			new("UICorner", { CornerRadius = UDim.new(0, 5) }, swatch)
+
+			local function syncColorSwatch()
+				local cname = Esp:GetColorName()
+				local acol = Esp:GetActiveColor(Color3.fromRGB(80, 140, 235))
+				swatch.Text = cname
+				swatch.BackgroundColor3 = acol
+				local lum = (acol.R * 0.299 + acol.G * 0.587 + acol.B * 0.114)
+				swatch.TextColor3 = lum > 0.62 and Color3.fromRGB(20, 20, 25) or Color3.fromRGB(245, 245, 250)
+			end
+			syncColorSwatch()
+
+			root:Add(swatch.MouseButton1Click:Connect(function()
+				Esp:CycleColor()
+				for _, fn in ipairs(root._espColorSyncs or {}) do
+					pcall(fn)
+				end
+			end))
+			root._espColorSyncs = root._espColorSyncs or {}
+			table.insert(root._espColorSyncs, syncColorSwatch)
+
+			for _, r in ipairs(rows) do
+				local kind, label, key = r[1], r[2], r[3]
+				if kind == "s" then
+					createSliderRow(root, page, label, key)
+				else
+					local row = new("Frame", { Size = UDim2.new(1, -8, 0, 30), BackgroundColor3 = C.row, BorderSizePixel = 0 }, page)
+					new("UICorner", { CornerRadius = UDim.new(0, 6) }, row)
+					new("TextLabel", { Text = label, Font = Enum.Font.Gotham, TextSize = 12, TextColor3 = C.text, BackgroundTransparency = 1, TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.fromOffset(8, 0), Size = UDim2.new(1, -76, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd }, row)
+
+					if kind == "t" then
+						local b = new("TextButton", { Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = C.text, Size = UDim2.fromOffset(56, 22), Position = UDim2.new(1, -62, 0, 4) }, row)
+						new("UICorner", { CornerRadius = UDim.new(0, 5) }, b)
+						local function refresh()
+							local on = State:Get(key)
+							b.Text = on and "ON" or "OFF"
+							b.BackgroundColor3 = on and C.on or C.off
+						end
+						refresh()
+						State:Bind("*", function(f) if f == key then refresh() end end)
+						root:Add(b.MouseButton1Click:Connect(function() State:Set(key, not State:Get(key)) end))
+					else
+						local box = new("TextBox", { Text = fmt(State.Cfg[key]), Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = C.text, BackgroundColor3 = C.tab, ClearTextOnFocus = false, Size = UDim2.fromOffset(56, 22), Position = UDim2.new(1, -62, 0, 4) }, row)
+						new("UICorner", { CornerRadius = UDim.new(0, 5) }, box)
+						root:Add(box.FocusLost:Connect(function()
+							State:SetCfg(key, tonumber(box.Text))
+							box.Text = fmt(State.Cfg[key])
+						end))
+						State:Bind("cfg", function(k) if k == key then box.Text = fmt(State.Cfg[key]) end end)
+					end
+				end
+			end
 		else
 			for _, r in ipairs(rows) do
 				local kind, label, key = r[1], r[2], r[3]
