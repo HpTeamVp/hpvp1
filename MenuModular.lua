@@ -3,7 +3,7 @@
 	Giữ nguyên toàn bộ chức năng, tab gốc (Main / Model / Aim Player / Esp Model / Player / Khác / Btn sw)
 	và tab "Kéo Đồ (Brings)", giữ thanh Tab dọc nằm ở bên trái,
 	đã tích hợp Kill Aura và Godmode Npc vào phần Main (bán kính Kill Aura tối đa 150),
-	thêm Tab "Auto Farm" trên Main, và có hàng "Chọn Vật Phẩm" dạng dropdown xổ danh sách dưới Auto Fuel Campfire.
+	thêm Tab "Auto Farm" trên Main với dropdown "Chọn Vật Phẩm" dịch thấp xuống cho dễ đóng.
 	Đặt vào StarterPlayer > StarterPlayerScripts (hoặc dán vào executor để test).
 ]]
 
@@ -2779,51 +2779,11 @@ do
 	table.insert(PAGES, { "Btn sw", rows })
 end
 
-local function appendSelectionSection(root, page, titleText, items, selMap)
-	new("TextLabel", {
-		Text = titleText,
-		Font = Enum.Font.GothamBold,
-		TextSize = 11,
-		TextColor3 = C.muted,
-		BackgroundTransparency = 1,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		Size = UDim2.new(1, -8, 0, 18),
-	}, page)
+local function createDropdownPicker(root, page, gui, items, selMap, closeOthers)
+	local DROPDOWN_Y_OFFSET = 14 -- dịch thấp xuống tí đối với nút chọn vật phẩm để dễ đóng dropdown
 
-	for _, itemName in ipairs(items) do
-		local row = new("Frame", { Size = UDim2.new(1, -8, 0, 28), BackgroundColor3 = C.row, BorderSizePixel = 0 }, page)
-		new("UICorner", { CornerRadius = UDim.new(0, 6) }, row)
-		new("TextLabel", {
-			Text = itemName,
-			Font = Enum.Font.Gotham,
-			TextSize = 12,
-			TextColor3 = C.text,
-			BackgroundTransparency = 1,
-			TextXAlignment = Enum.TextXAlignment.Left,
-			Position = UDim2.fromOffset(8, 0),
-			Size = UDim2.new(1, -76, 1, 0),
-			TextTruncate = Enum.TextTruncate.AtEnd,
-		}, row)
-
-		local b = new("TextButton", { Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = C.text, Size = UDim2.fromOffset(56, 20), Position = UDim2.new(1, -62, 0, 4) }, row)
-		new("UICorner", { CornerRadius = UDim.new(0, 5) }, b)
-		local function refresh()
-			local on = selMap[itemName] == true
-			b.Text = on and "ON" or "OFF"
-			b.BackgroundColor3 = on and C.on or C.off
-		end
-		refresh()
-		root:Add(b.MouseButton1Click:Connect(function()
-			selMap[itemName] = not (selMap[itemName] == true)
-			refresh()
-		end))
-	end
-end
-
-local function populateAutoFarmPage(root, page, rows, gui)
-	-- Menu xổ nổi giống mẫu (hiển thị danh sách vật phẩm khi bấm "Chọn Vật Phẩm")
 	local popup = new("Frame", {
-		Size = UDim2.fromOffset(146, 0),
+		Size = UDim2.fromOffset(156, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundColor3 = C.dropBg,
 		BorderSizePixel = 0,
@@ -2838,41 +2798,81 @@ local function populateAutoFarmPage(root, page, rows, gui)
 		PaddingLeft = UDim.new(0, 4),
 		PaddingRight = UDim.new(0, 4),
 	}, popup)
-	new("UIListLayout", { Padding = UDim.new(0, 2) }, popup)
 
-	local dropBtnRef = nil
-	local function setPopupVisible(open)
-		popup.Visible = open
-		if open and dropBtnRef and dropBtnRef.Parent then
-			local ap = dropBtnRef.AbsolutePosition
-			local as = dropBtnRef.AbsoluteSize
-			local vs = gui.AbsoluteSize
-			local x = clamp(ap.X + as.X - popup.AbsoluteSize.X, 4, math.max(4, vs.X - popup.AbsoluteSize.X - 4))
-			local y = clamp(ap.Y + as.Y + 3, 4, math.max(4, vs.Y - 160))
-			popup.Position = UDim2.fromOffset(x, y)
-		end
-	end
+	local listScroll = new("ScrollingFrame", {
+		Size = UDim2.new(1, 0, 0, math.min(#items * 26 + (#items - 1) * 2, 166)),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 3,
+		CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ZIndex = 201,
+	}, popup)
+	new("UIListLayout", { Padding = UDim.new(0, 2) }, listScroll)
+
+	local selRow = new("Frame", { Size = UDim2.new(1, -8, 0, 30), BackgroundColor3 = C.row, BorderSizePixel = 0 }, page)
+	new("UICorner", { CornerRadius = UDim.new(0, 6) }, selRow)
+	new("TextLabel", {
+		Text = "Chọn Vật Phẩm",
+		Font = Enum.Font.Gotham,
+		TextSize = 12,
+		TextColor3 = C.text,
+		BackgroundTransparency = 1,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Position = UDim2.fromOffset(8, 0),
+		Size = UDim2.new(1, -124, 1, 0),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	}, selRow)
+
+	local dropBtn = new("TextButton", {
+		Text = "--  ▾",
+		Font = Enum.Font.GothamBold,
+		TextSize = 11,
+		TextColor3 = C.text,
+		BackgroundColor3 = C.inputBg,
+		Size = UDim2.fromOffset(110, 22),
+		Position = UDim2.new(1, -116, 0, 4),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	}, selRow)
+	new("UICorner", { CornerRadius = UDim.new(0, 5) }, dropBtn)
+	new("UIStroke", { Color = Color3.fromRGB(72, 74, 90), Thickness = 1 }, dropBtn)
 
 	local function refreshDropLabel()
-		if not dropBtnRef then return end
 		local chosen = {}
-		for _, itemName in ipairs(CAMPFIRE_FUEL_ITEMS) do
-			if AutoFarm.FuelSelection[itemName] == true then
+		for _, itemName in ipairs(items) do
+			if selMap[itemName] == true then
 				chosen[#chosen + 1] = itemName
 			end
 		end
 		if #chosen == 0 then
-			dropBtnRef.Text = "--  ▾"
-		elseif #chosen == #CAMPFIRE_FUEL_ITEMS then
-			dropBtnRef.Text = "All  ▾"
+			dropBtn.Text = "--  ▾"
+		elseif #chosen == #items then
+			dropBtn.Text = "All  ▾"
 		elseif #chosen == 1 then
-			dropBtnRef.Text = chosen[1] .. "  ▾"
+			dropBtn.Text = chosen[1] .. "  ▾"
 		else
-			dropBtnRef.Text = tostring(#chosen) .. " món  ▾"
+			dropBtn.Text = tostring(#chosen) .. " món  ▾"
 		end
 	end
 
-	for _, itemName in ipairs(CAMPFIRE_FUEL_ITEMS) do
+	local function setOpen(open)
+		if open and closeOthers then
+			closeOthers()
+		end
+		popup.Visible = open
+		if open and dropBtn.Parent then
+			local ap = dropBtn.AbsolutePosition
+			local as = dropBtn.AbsoluteSize
+			local vs = gui.AbsoluteSize
+			local pw = popup.AbsoluteSize.X > 0 and popup.AbsoluteSize.X or 156
+			local ph = popup.AbsoluteSize.Y > 0 and popup.AbsoluteSize.Y or 140
+			local x = clamp(ap.X + as.X - pw, 4, math.max(4, vs.X - pw - 4))
+			local y = clamp(ap.Y + as.Y + DROPDOWN_Y_OFFSET, 4, math.max(4, vs.Y - ph - 4))
+			popup.Position = UDim2.fromOffset(x, y)
+		end
+	end
+
+	for _, itemName in ipairs(items) do
 		local optBtn = new("TextButton", {
 			Text = itemName,
 			Font = Enum.Font.Gotham,
@@ -2880,23 +2880,41 @@ local function populateAutoFarmPage(root, page, rows, gui)
 			TextXAlignment = Enum.TextXAlignment.Left,
 			Size = UDim2.new(1, 0, 0, 24),
 			BorderSizePixel = 0,
-			ZIndex = 201,
-		}, popup)
+			ZIndex = 202,
+		}, listScroll)
 		new("UICorner", { CornerRadius = UDim.new(0, 4) }, optBtn)
 		new("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 6) }, optBtn)
 
 		local function syncOpt()
-			local selected = AutoFarm.FuelSelection[itemName] == true
+			local selected = selMap[itemName] == true
 			optBtn.BackgroundColor3 = selected and Color3.fromRGB(42, 72, 54) or C.dropBg
 			optBtn.TextColor3 = selected and Color3.fromRGB(145, 255, 175) or C.text
 		end
 		syncOpt()
 
 		root:Add(optBtn.MouseButton1Click:Connect(function()
-			AutoFarm.FuelSelection[itemName] = not (AutoFarm.FuelSelection[itemName] == true)
+			selMap[itemName] = not (selMap[itemName] == true)
 			syncOpt()
 			refreshDropLabel()
 		end))
+	end
+
+	refreshDropLabel()
+	root:Add(dropBtn.MouseButton1Click:Connect(function()
+		setOpen(not popup.Visible)
+	end))
+
+	return function()
+		setOpen(false)
+	end
+end
+
+local function populateAutoFarmPage(root, page, rows, gui)
+	local closers = {}
+	local function closeAllDropdowns()
+		for _, fn in ipairs(closers) do
+			pcall(fn)
+		end
 	end
 
 	for _, r in ipairs(rows) do
@@ -2950,52 +2968,21 @@ local function populateAutoFarmPage(root, page, rows, gui)
 			State:Bind("*", function(f) if f == key then refresh() end end)
 			root:Add(b.MouseButton1Click:Connect(function() State:Set(key, not State:Get(key)) end))
 
-			-- Ngay dưới chức năng Auto Fuel Campfire: hàng "Chọn Vật Phẩm" kiểu dropdown xổ danh sách như ảnh mẫu
 			if key == "AF_FuelCampfire" then
-				local selRow = new("Frame", { Size = UDim2.new(1, -8, 0, 30), BackgroundColor3 = C.row, BorderSizePixel = 0 }, page)
-				new("UICorner", { CornerRadius = UDim.new(0, 6) }, selRow)
-				new("TextLabel", {
-					Text = "Chọn Vật Phẩm",
-					Font = Enum.Font.Gotham,
-					TextSize = 12,
-					TextColor3 = C.text,
-					BackgroundTransparency = 1,
-					TextXAlignment = Enum.TextXAlignment.Left,
-					Position = UDim2.fromOffset(8, 0),
-					Size = UDim2.new(1, -124, 1, 0),
-					TextTruncate = Enum.TextTruncate.AtEnd,
-				}, selRow)
-
-				local dropBtn = new("TextButton", {
-					Text = "--  ▾",
-					Font = Enum.Font.GothamBold,
-					TextSize = 11,
-					TextColor3 = C.text,
-					BackgroundColor3 = C.inputBg,
-					Size = UDim2.fromOffset(110, 22),
-					Position = UDim2.new(1, -116, 0, 4),
-					TextTruncate = Enum.TextTruncate.AtEnd,
-				}, selRow)
-				new("UICorner", { CornerRadius = UDim.new(0, 5) }, dropBtn)
-				new("UIStroke", { Color = Color3.fromRGB(72, 74, 90), Thickness = 1 }, dropBtn)
-				dropBtnRef = dropBtn
-				refreshDropLabel()
-
-				root:Add(dropBtn.MouseButton1Click:Connect(function()
-					setPopupVisible(not popup.Visible)
-				end))
+				closers[#closers + 1] = createDropdownPicker(root, page, gui, CAMPFIRE_FUEL_ITEMS, AutoFarm.FuelSelection, closeAllDropdowns)
+			elseif key == "AF_ScrapCompress" then
+				closers[#closers + 1] = createDropdownPicker(root, page, gui, SCRAP_COMPRESS_ITEMS, AutoFarm.CompressSelection, closeAllDropdowns)
+			elseif key == "AF_AutoConsume" then
+				closers[#closers + 1] = createDropdownPicker(root, page, gui, FOOD_CONSUME_LIST, AutoFarm.ConsumeSelection, closeAllDropdowns)
 			end
 		end
 	end
 
 	root:Add(page:GetPropertyChangedSignal("Visible"):Connect(function()
 		if not page.Visible then
-			setPopupVisible(false)
+			closeAllDropdowns()
 		end
 	end))
-
-	appendSelectionSection(root, page, "Chọn đồ nén Gỗ / Phế Liệu", SCRAP_COMPRESS_ITEMS, AutoFarm.CompressSelection)
-	appendSelectionSection(root, page, "Chọn thức ăn Auto Consume", FOOD_CONSUME_LIST, AutoFarm.ConsumeSelection)
 end
 
 local function populateBringsItemsPage(root, page)
