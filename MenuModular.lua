@@ -1,9 +1,94 @@
 -- Script Việt Hoá bởi Hoàng Kim Moder
-local WindUI = loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
+--[[
+	HEADLESS SPEED (LocalScript)
+	Hoạt động độc lập, kết nối trực tiếp với điều khiển trong menu.
+]]
+
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local LP = Players.LocalPlayer
+
+-- Cấu hình trực tiếp tại đây
+local ENABLED = false
+local WALK_SPEED = 32
+local MIN_SPEED = 1
+local MAX_SPEED = 300
+
+local function clamp(v, a, b)
+	return math.max(a, math.min(b, v))
+end
+
+local savedWalkSpeed = nil
+local lastEnabled = nil
+
+local function getHumanoid()
+	local char = LP.Character
+	if not char then return nil end
+	return char:FindFirstChildOfClass("Humanoid")
+end
+
+local function saveOriginal(hum)
+	if hum and savedWalkSpeed == nil then
+		savedWalkSpeed = hum.WalkSpeed
+	end
+end
+
+local function restoreOriginal(hum)
+	if hum and savedWalkSpeed ~= nil then
+		pcall(function()
+			hum.WalkSpeed = savedWalkSpeed
+		end)
+	end
+	savedWalkSpeed = nil
+end
+
+local function applySpeed()
+	local targetSpeed = clamp(tonumber(WALK_SPEED) or WALK_SPEED, MIN_SPEED, MAX_SPEED)
+	local hum = getHumanoid()
+
+	if ENABLED then
+		if lastEnabled ~= true then
+			saveOriginal(hum)
+			lastEnabled = true
+		end
+		if hum and hum.Health > 0 then
+			if savedWalkSpeed == nil then
+				saveOriginal(hum)
+			end
+			if hum.WalkSpeed ~= targetSpeed then
+				hum.WalkSpeed = targetSpeed
+			end
+		end
+	else
+		if lastEnabled == true then
+			restoreOriginal(hum)
+		end
+		lastEnabled = false
+	end
+end
+
+RunService.Heartbeat:Connect(applySpeed)
+
+LP.CharacterAdded:Connect(function(char)
+	savedWalkSpeed = nil
+	if not ENABLED then return end
+	local hum = char:WaitForChild("Humanoid", 10)
+	task.wait(0.2)
+	if ENABLED and hum and hum.Health > 0 then
+		saveOriginal(hum)
+		hum.WalkSpeed = clamp(tonumber(WALK_SPEED) or WALK_SPEED, MIN_SPEED, MAX_SPEED)
+	end
+end)
+
+applySpeed()
+
+-- =========================================================
+-- GIAO DIỆN CHÍNH WINDUI
+-- =========================================================
+local WindUI = loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
 local LocalPlayer = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
-local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -23,7 +108,7 @@ pcall(function()
         Icon = "pointer",
         CornerRadius = UDim.new(0, 6),
         StrokeThickness = 2,
-        Color = ColorSequence.new(Color3.fromRGB(0, 0, 0), Color3.fromRGB(0, 0, 0)),
+        Color = ColorSequence.new(Color3.fromRGB(200, 0, 255), Color3.fromRGB(0, 200, 255)),
         Draggable = true,
     })
 end)
@@ -1015,28 +1100,23 @@ end)
 -- =========================================================
 safeCall(Tabs.Misc, "Section", { Title = "Chỉ Số & Hiển Thị" })
 
-getgenv().speedEnabled = false
-getgenv().speedValue = 28
-
 safeCall(Tabs.Misc, "Toggle", {
     Title = "Tăng Tốc Chạy",
-    Default = false,
+    Default = ENABLED,
     Callback = function(v)
-        getgenv().speedEnabled = v
-        local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid")
-        if hum then hum.WalkSpeed = v and getgenv().speedValue or 16 end
+        ENABLED = v
+        applySpeed()
     end
 })
 
 safeCall(Tabs.Misc, "Slider", {
     Title = "Tốc Độ Chạy",
-    Value = {Min = 16, Max = 600, Default = 28},
+    Value = {Min = MIN_SPEED, Max = MAX_SPEED, Default = WALK_SPEED},
     Step = 1,
     Callback = function(val)
-        getgenv().speedValue = tonumber(val) or 28
-        if getgenv().speedEnabled then
-            local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid")
-            if hum then hum.WalkSpeed = getgenv().speedValue end
+        WALK_SPEED = clamp(tonumber(val) or WALK_SPEED, MIN_SPEED, MAX_SPEED)
+        if ENABLED then
+            applySpeed()
         end
     end
 })
