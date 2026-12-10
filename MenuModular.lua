@@ -1,7 +1,8 @@
 --[[
-	DEBUG PANEL + BRINGS ITEMS + HITBOX PLAYER + AUTO FISHING v16 (LocalScript)
-	Giữ nguyên toàn bộ chức năng, tab gốc (Main / Model / Aim Player / Esp Model / Player / Khác / Kéo Đồ / Btn sw),
-	giữ thanh Tab dọc nằm ở bên trái, bổ sung tính năng Auto Câu Cá vào tab "Khác".
+	DEBUG PANEL + BRINGS ITEMS + HITBOX PLAYER v15 (LocalScript)
+	Giữ nguyên toàn bộ chức năng, tab gốc (Main / Model / Aim Player / Esp Model / Player / Khác / Btn sw)
+	và tab "Kéo Đồ (Brings)", giữ thanh Tab dọc nằm ở bên trái,
+	bổ sung chức năng Hitbox Player tùy chỉnh thanh kéo vào tab Aim Player.
 	Đặt vào StarterPlayer > StarterPlayerScripts (hoặc dán vào executor để test).
 ]]
 
@@ -10,7 +11,6 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 local Lighting = game:GetService("Lighting")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local LP = Players.LocalPlayer
 local PlayerGui = LP:WaitForChild("PlayerGui")
@@ -2281,136 +2281,6 @@ function World:Init(root)
 		end)
 	end)
 
-	-- Auto Câu Cá: tự động bật/giữ nếu có cần câu, chờ StartCatchTimer rồi xác nhận bắt & kết thúc câu
-	feature("AutoFish", function(m)
-		local alive = true
-		m:Add(function() alive = false end)
-
-		local function getRemoteEventsFolder()
-			local re = ReplicatedStorage:FindFirstChild("RemoteEvents")
-			if re then return re end
-			for _, d in ipairs(ReplicatedStorage:GetDescendants()) do
-				if d.Name == "RemoteEvents" and (d:IsA("Folder") or d:IsA("Configuration")) then
-					return d
-				end
-			end
-			return nil
-		end
-
-		local function findFishRemote(name)
-			local re = getRemoteEventsFolder()
-			if re then
-				local direct = re:FindFirstChild(name, true)
-				if direct and (direct:IsA("RemoteEvent") or direct:IsA("RemoteFunction")) then
-					return direct
-				end
-			end
-			local found = ReplicatedStorage:FindFirstChild(name, true)
-			if found and (found:IsA("RemoteEvent") or found:IsA("RemoteFunction")) then
-				return found
-			end
-			return nil
-		end
-
-		local function callFishRemote(name, ...)
-			local r = findFishRemote(name)
-			if not r then return false end
-			local args = table.pack(...)
-			local ok = pcall(function()
-				if r:IsA("RemoteEvent") then
-					r:FireServer(table.unpack(args, 1, args.n))
-				elseif r:IsA("RemoteFunction") then
-					r:InvokeServer(table.unpack(args, 1, args.n))
-				end
-			end)
-			return ok
-		end
-
-		local function isFishingTool(inst)
-			if not inst or not inst:IsA("Tool") then return false end
-			local low = string.lower(inst.Name)
-			if low:find("rod") or low:find("fish") or low:find("câu") or low:find("pole") then
-				return true
-			end
-			for _, c in ipairs(inst:GetChildren()) do
-				local clow = string.lower(c.Name)
-				if clow:find("bobber") or clow:find("line") or clow:find("hook") or clow:find("fish") then
-					return true
-				end
-			end
-			return false
-		end
-
-		local function findFishingTool()
-			local ch = LP.Character
-			if ch then
-				for _, t in ipairs(ch:GetChildren()) do
-					if isFishingTool(t) then return t end
-				end
-			end
-			local bp = LP:FindFirstChildOfClass("Backpack")
-			if bp then
-				for _, t in ipairs(bp:GetChildren()) do
-					if isFishingTool(t) then return t end
-				end
-			end
-			return nil
-		end
-
-		local hookedSignals = {}
-		local function hookCatchSignal(rem)
-			if not rem or not rem:IsA("RemoteEvent") or hookedSignals[rem] then return end
-			hookedSignals[rem] = true
-			m:Add(rem.OnClientEvent:Connect(function(...)
-				if not alive or not State:Get("AutoFish") then return end
-				local args = table.pack(...)
-				task.delay(0.3, function()
-					if alive and State:Get("AutoFish") then
-						callFishRemote("ConfirmCatchItem", table.unpack(args, 1, args.n))
-						callFishRemote("EndCatching", true)
-					end
-				end)
-			end))
-		end
-
-		local initialTimer = findFishRemote("StartCatchTimer")
-		if initialTimer then
-			hookCatchSignal(initialTimer)
-		else
-			warn("[Panel] Auto Câu Cá: Đang chờ tạo Remote StartCatchTimer (sẽ tự bắt khi xuất hiện).")
-		end
-
-		m:Add(ReplicatedStorage.DescendantAdded:Connect(function(d)
-			if d.Name == "StartCatchTimer" and d:IsA("RemoteEvent") then
-				hookCatchSignal(d)
-			end
-		end))
-
-		task.spawn(function()
-			local lastCast = 0
-			while alive and State:Get("AutoFish") do
-				local _, _, hum = me()
-				local tool = findFishingTool()
-				if tool and hum and hum.Health > 0 then
-					if tool.Parent ~= LP.Character then
-						pcall(function() hum:EquipTool(tool) end)
-						task.wait(0.25)
-					end
-					local now = os.clock()
-					if tool.Parent == LP.Character and (now - lastCast) >= 2.2 then
-						lastCast = now
-						pcall(function() tool:Activate() end)
-					end
-				end
-				task.wait(0.35)
-				if not hookedSignals[findFishRemote("StartCatchTimer")] then
-					local lateTimer = findFishRemote("StartCatchTimer")
-					if lateTimer then hookCatchSignal(lateTimer) end
-				end
-			end
-		end)
-	end)
-
 	local CHAR_FLAGS = { "Speed", "FlyAir", "FlyDron", "FlyDown", "NoClip", "TeleDron", "TeleKill", "JumpingAir", "PlayerBarrier" }
 	root:Add(LP.CharacterAdded:Connect(function(char)
 		NoClip.snap = {}
@@ -2440,7 +2310,7 @@ local C = {
 
 local function fmt(v) return string.format("%g", math.floor(v * 100 + 0.5) / 100) end
 
--- Giữ nguyên tất cả các tab gốc + tab "Kéo Đồ" + Hitbox Player trong tab "Aim Player" + Auto Câu Cá trong tab "Khác"
+-- Giữ nguyên tất cả các tab gốc + tab "Kéo Đồ" + Hitbox Player & thanh kéo trong tab "Aim Player"
 local PAGES = {
 	{ "Main", {
 		{ "t", "Kích hoạt Nút nổi", "FloatBtns" },
@@ -2503,7 +2373,6 @@ local PAGES = {
 		{ "s", "Phạm vi quét (Scan Range)", "ScanRange" },
 	} },
 	{ "Khác", {
-		{ "t", "Auto Câu Cá", "AutoFish" },
 		{ "t", "Player Barrier", "PlayerBarrier" },
 		{ "s", "Barrier - Kích thước", "BarrierSize" },
 		{ "t", "Fly Down", "FlyDown" },
@@ -3021,4 +2890,4 @@ World:Init(root)
 UI:Build(root, shutdown)
 UI:Floating(root)
 
-print("[DebugPanel + Brings Items + Hitbox Player + Auto Fish] Sẵn sàng. Phím E/Q hoặc nút ▲▼ để lên/xuống khi bay.")
+print("[DebugPanel + Brings Items + Hitbox Player] Sẵn sàng. Phím E/Q hoặc nút ▲▼ để lên/xuống khi bay.")
