@@ -277,12 +277,17 @@ local function refreshAllFloatingButtons()
 end
 
 -- =========================================================
--- MODULE: NPC GOD MODE (ĐẶT Ở TAB CHÍNH - TRÊN FARM CÂY)
+-- MODULE: NPC GOD MODE (CHẶN TAKEDAMAGE + NPCATTACK + PROJECTILE)
 -- =========================================================
 local godActive = false
 local hookInstalled = false
 local godNamecall = nil
 local godHumConns = {}
+
+local BLOCKED_NPC_REMOTES = {
+    ClientTriggerNPCAttack = true,
+    NPCProjectileDamagePlayer = true,
+}
 
 local function godNotify(title, text)
     pcall(function()
@@ -314,7 +319,7 @@ local function ensureHooks()
                 godActive
                 and getnamecallmethod() == "FireServer"
                 and typeof(self) == "Instance"
-                and self.Name == "ClientTriggerNPCAttack"
+                and BLOCKED_NPC_REMOTES[self.Name]
             then
                 return nil
             end
@@ -364,7 +369,7 @@ local function setNpcGodMode(state, showNotify)
         table.insert(godHumConns, LocalPlayer.CharacterAdded:Connect(hookHum))
 
         if shouldNotify and not wasAlreadyOn then
-            godNotify("God Mode", "NPC attacks blocked.")
+            godNotify("God Mode", "NPC + Projectile damage blocked.")
         end
         refreshAllFloatingButtons()
         return true
