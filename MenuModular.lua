@@ -3,7 +3,7 @@
 	Giữ nguyên toàn bộ chức năng, tab gốc (Main / Model / Aim Player / Esp Model / Player / Khác / Btn sw)
 	và tab "Kéo Đồ (Brings)", giữ thanh Tab dọc nằm ở bên trái,
 	đã tích hợp Kill Aura và Godmode Npc vào phần Main (bán kính Kill Aura tối đa 150),
-	và thêm Tab "Auto Farm" đầy đủ tính năng.
+	và thêm Tab "Auto Farm" với phần chọn Auto gộp chung vào từng tính năng.
 	Đặt vào StarterPlayer > StarterPlayerScripts (hoặc dán vào executor để test).
 ]]
 
@@ -445,12 +445,8 @@ local function feature(flag, enable)
 end
 
 -- ===================== MODULE: AutoFarmEngine =====================
-local AutoFarm = {
-	FuelList = {},
-	CompressList = {},
-	ConsumeList = {},
-}
-
+-- Các bảng chọn dưới đây chỉ là cấu hình (config) bên trong tính năng Auto tương ứng,
+-- KHÔNG phải chức năng riêng hay toggle riêng trên thanh/nút nổi.
 local CAMPFIRE_FUEL_ITEMS = { "Log", "Coal", "Fuel Canister", "Oil Barrel", "Biofuel" }
 local SCRAP_COMPRESS_ITEMS = {
 	"Bolt",
@@ -482,8 +478,21 @@ local FOOD_CONSUME_LIST = {
 	"Meat? Sandwich",
 }
 
+local AutoFarm = {
+	Config = {
+		FuelItems = { Log = true, Coal = true, ["Fuel Canister"] = true, ["Oil Barrel"] = true, Biofuel = true },
+		CompressItems = {
+			Bolt = true, ["Sheet Metal"] = true, ["UFO Junk"] = true, ["UFO Component"] = true,
+			["Broken Fan"] = true, Log = true, ["Broken Radio"] = true, ["Broken Microwave"] = true,
+			Tyre = true, ["Metal Chair"] = true, ["Old Car Engine"] = true, ["Washing Machine"] = true,
+			["Cultist Experiment"] = true, ["Cultist Prototype"] = true, ["UFO Scrap"] = true,
+		},
+		ConsumeItems = {},
+	},
+}
+
 for _, n in ipairs(FOOD_CONSUME_LIST) do
-	AutoFarm.ConsumeList[n] = false
+	AutoFarm.Config.ConsumeItems[n] = false
 end
 
 local function afMoveItemToPos(item, position)
@@ -664,7 +673,7 @@ function AutoFarm:Init()
 		end)
 	end)
 
-	-- 2. Auto Fuel Campfire
+	-- 2. Auto Fuel Campfire (đọc cấu hình chọn nhiên liệu trong AutoFarm.Config.FuelItems)
 	feature("AF_FuelCampfire", function(m)
 		local running = true
 		local campfireDropPos = Vector3.new(0, 19, 0)
@@ -674,7 +683,7 @@ function AutoFarm:Init()
 			local itemsFolder = Workspace:FindFirstChild("Items") or Workspace:WaitForChild("Items", 5)
 			while running and State:Get("AF_FuelCampfire") do
 				if itemsFolder then
-					for itemName, enabled in pairs(AutoFarm.FuelList) do
+					for itemName, enabled in pairs(AutoFarm.Config.FuelItems) do
 						if enabled then
 							for _, item in ipairs(itemsFolder:GetChildren()) do
 								if not running or not State:Get("AF_FuelCampfire") then break end
@@ -690,7 +699,7 @@ function AutoFarm:Init()
 		end)
 	end)
 
-	-- 3. Auto Wood / Scrap Compress
+	-- 3. Auto Wood / Scrap Compress (đọc cấu hình chọn món trong AutoFarm.Config.CompressItems)
 	feature("AF_ScrapCompress", function(m)
 		local running = true
 		local woodCutterPos = Vector3.new(21.15, 19, -6.12)
@@ -700,7 +709,7 @@ function AutoFarm:Init()
 			local itemsFolder = Workspace:FindFirstChild("Items") or Workspace:WaitForChild("Items", 5)
 			while running and State:Get("AF_ScrapCompress") do
 				if itemsFolder then
-					for itemName, enabled in pairs(AutoFarm.CompressList) do
+					for itemName, enabled in pairs(AutoFarm.Config.CompressItems) do
 						if enabled then
 							for _, item in ipairs(itemsFolder:GetChildren()) do
 								if not running or not State:Get("AF_ScrapCompress") then break end
@@ -780,7 +789,7 @@ function AutoFarm:Init()
 		end)
 	end)
 
-	-- 7. Auto Consume
+	-- 7. Auto Consume (đọc cấu hình chọn thức ăn trong AutoFarm.Config.ConsumeItems)
 	feature("AF_AutoConsume", function(m)
 		local running = true
 		local maxDist = 200
@@ -802,7 +811,7 @@ function AutoFarm:Init()
 				if not rootPart or not itemsFolder then return nil end
 				local closestItem, closestDist = nil, math.huge
 				for _, item in ipairs(itemsFolder:GetChildren()) do
-					if AutoFarm.ConsumeList[item.Name] then
+					if AutoFarm.Config.ConsumeItems[item.Name] then
 						local part = (item:IsA("Model") and (item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart")))
 							or (item:IsA("BasePart") and item)
 							or nil
@@ -821,7 +830,7 @@ function AutoFarm:Init()
 			local function consumeInventoryFood()
 				local inv = LP:FindFirstChild("Inventory")
 				if not inv then return end
-				for foodName, enabled in pairs(AutoFarm.ConsumeList) do
+				for foodName, enabled in pairs(AutoFarm.Config.ConsumeItems) do
 					if enabled then
 						local item = inv:FindFirstChild(foodName)
 						if item and (item:GetAttribute("RestoreHunger") or item:GetAttribute("RestoreHealth")) then
@@ -2684,13 +2693,13 @@ local PAGES = {
 	} },
 	{ "Auto Farm", {
 		{ "t", "Auto Days", "AF_AutoDays" },
-		{ "t", "Auto Fuel Campfire", "AF_FuelCampfire" },
-		{ "t", "Auto Wood / Scrap Compress", "AF_ScrapCompress" },
+		{ "t", "Auto Fuel Campfire", "AF_FuelCampfire", "FuelItems" },
+		{ "t", "Auto Wood / Scrap Compress", "AF_ScrapCompress", "CompressItems" },
 		{ "a", "Auto Farm Trees (Chạy 1 lần)", "RunTreesOnce" },
 		{ "t", "Auto Cook", "AF_AutoCook" },
 		{ "a", "Cook All Meat Now", "CookAllMeatNow" },
 		{ "t", "Auto Plant Saplings", "AF_PlantSaplings" },
-		{ "t", "Auto Consume", "AF_AutoConsume" },
+		{ "t", "Auto Consume", "AF_AutoConsume", "ConsumeItems" },
 	} },
 	{ "Model", {
 		{ "t", "Hitbox All Mod", "HitboxAllMod" },
@@ -2773,61 +2782,124 @@ do
 	table.insert(PAGES, { "Btn sw", rows })
 end
 
-local function createSelectionGroup(root, page, headerText, itemList, stateMap)
-	local header = new("TextLabel", {
-		Text = headerText,
+local PICKER_DEFS = {
+	FuelItems = { title = "Chọn nhiên liệu:", items = CAMPFIRE_FUEL_ITEMS, map = AutoFarm.Config.FuelItems },
+	CompressItems = { title = "Chọn đồ nén:", items = SCRAP_COMPRESS_ITEMS, map = AutoFarm.Config.CompressItems },
+	ConsumeItems = { title = "Chọn thức ăn:", items = FOOD_CONSUME_LIST, map = AutoFarm.Config.ConsumeItems },
+}
+
+local function appendItemPicker(root, page, pickerKey)
+	local pdef = PICKER_DEFS[pickerKey]
+	if not pdef then return end
+
+	local box = new("Frame", {
+		Size = UDim2.new(1, -8, 0, 26),
+		BackgroundColor3 = C.bar,
+		BorderSizePixel = 0,
+		AutomaticSize = Enum.AutomaticSize.Y,
+	}, page)
+	new("UICorner", { CornerRadius = UDim.new(0, 6) }, box)
+	new("UIListLayout", { Padding = UDim.new(0, 3) }, box)
+	new("UIPadding", { PaddingTop = UDim.fromOffset(4), PaddingBottom = UDim.fromOffset(4), PaddingLeft = UDim.fromOffset(6), PaddingRight = UDim.fromOffset(6) }, box)
+
+	local headRow = new("Frame", { Size = UDim2.new(1, 0, 0, 20), BackgroundTransparency = 1 }, box)
+	local countLbl = new("TextLabel", {
 		Font = Enum.Font.GothamBold,
 		TextSize = 11,
 		TextColor3 = C.muted,
 		BackgroundTransparency = 1,
 		TextXAlignment = Enum.TextXAlignment.Left,
-		Position = UDim2.fromOffset(4, 0),
-		Size = UDim2.new(1, -12, 0, 18),
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.new(1, -116, 1, 0),
 		TextTruncate = Enum.TextTruncate.AtEnd,
-	}, page)
+	}, headRow)
 
-	for _, itemName in ipairs(itemList) do
-		local row = new("Frame", { Size = UDim2.new(1, -8, 0, 26), BackgroundColor3 = C.row, BorderSizePixel = 0 }, page)
-		new("UICorner", { CornerRadius = UDim.new(0, 6) }, row)
-		new("TextLabel", {
-			Text = "  • " .. itemName,
+	local toggleListBtn = new("TextButton", {
+		Text = "Danh sách ▼",
+		Font = Enum.Font.GothamBold,
+		TextSize = 10,
+		TextColor3 = C.text,
+		BackgroundColor3 = C.tab,
+		Size = UDim2.fromOffset(72, 18),
+		Position = UDim2.new(1, -112, 0, 1),
+	}, headRow)
+	new("UICorner", { CornerRadius = UDim.new(0, 4) }, toggleListBtn)
+
+	local allBtn = new("TextButton", {
+		Text = "Tất cả",
+		Font = Enum.Font.GothamBold,
+		TextSize = 10,
+		TextColor3 = C.text,
+		BackgroundColor3 = C.action,
+		Size = UDim2.fromOffset(36, 18),
+		Position = UDim2.new(1, -36, 0, 1),
+	}, headRow)
+	new("UICorner", { CornerRadius = UDim.new(0, 4) }, allBtn)
+
+	local listHolder = new("Frame", {
+		Size = UDim2.new(1, 0, 0, 0),
+		BackgroundTransparency = 1,
+		AutomaticSize = Enum.AutomaticSize.Y,
+		Visible = false,
+	}, box)
+	new("UIListLayout", { Padding = UDim.new(0, 2) }, listHolder)
+
+	local itemButtons = {}
+	local function refreshSummary()
+		local picked = 0
+		for _, name in ipairs(pdef.items) do
+			if pdef.map[name] == true then picked += 1 end
+		end
+		countLbl.Text = string.format("%s (%d/%d)", pdef.title, picked, #pdef.items)
+		for name, b in pairs(itemButtons) do
+			local on = pdef.map[name] == true
+			b.BackgroundColor3 = on and C.on or C.off
+		end
+	end
+
+	for _, itemName in ipairs(pdef.items) do
+		local ib = new("TextButton", {
+			Text = itemName,
 			Font = Enum.Font.Gotham,
 			TextSize = 11,
 			TextColor3 = C.text,
-			BackgroundTransparency = 1,
-			TextXAlignment = Enum.TextXAlignment.Left,
-			Position = UDim2.fromOffset(6, 0),
-			Size = UDim2.new(1, -70, 1, 0),
+			Size = UDim2.new(1, 0, 0, 22),
 			TextTruncate = Enum.TextTruncate.AtEnd,
-		}, row)
-
-		local btn = new("TextButton", {
-			Font = Enum.Font.GothamBold,
-			TextSize = 11,
-			TextColor3 = C.text,
-			Size = UDim2.fromOffset(52, 20),
-			Position = UDim2.new(1, -58, 0, 3),
-		}, row)
-		new("UICorner", { CornerRadius = UDim.new(0, 5) }, btn)
-
-		local function sync()
-			local on = stateMap[itemName] == true
-			btn.Text = on and "ON" or "OFF"
-			btn.BackgroundColor3 = on and C.on or C.off
-		end
-		sync()
-
-		root:Add(btn.MouseButton1Click:Connect(function()
-			stateMap[itemName] = not (stateMap[itemName] == true)
-			sync()
+		}, listHolder)
+		new("UICorner", { CornerRadius = UDim.new(0, 4) }, ib)
+		itemButtons[itemName] = ib
+		root:Add(ib.MouseButton1Click:Connect(function()
+			pdef.map[itemName] = not (pdef.map[itemName] == true)
+			refreshSummary()
 		end))
 	end
-	return header
+
+	root:Add(toggleListBtn.MouseButton1Click:Connect(function()
+		listHolder.Visible = not listHolder.Visible
+		toggleListBtn.Text = listHolder.Visible and "Thu gọn ▲" or "Danh sách ▼"
+	end))
+
+	root:Add(allBtn.MouseButton1Click:Connect(function()
+		local allOn = true
+		for _, name in ipairs(pdef.items) do
+			if pdef.map[name] ~= true then
+				allOn = false
+				break
+			end
+		end
+		local nextVal = not allOn
+		for _, name in ipairs(pdef.items) do
+			pdef.map[name] = nextVal
+		end
+		refreshSummary()
+	end))
+
+	refreshSummary()
 end
 
 local function populateAutoFarmPage(root, page, rows)
 	for _, r in ipairs(rows) do
-		local kind, label, key = r[1], r[2], r[3]
+		local kind, label, key, pickerKey = r[1], r[2], r[3], r[4]
 		if kind == "a" then
 			local btn = new("TextButton", {
 				Text = label,
@@ -2876,12 +2948,12 @@ local function populateAutoFarmPage(root, page, rows)
 			refresh()
 			State:Bind("*", function(f) if f == key then refresh() end end)
 			root:Add(b.MouseButton1Click:Connect(function() State:Set(key, not State:Get(key)) end))
+
+			if pickerKey then
+				appendItemPicker(root, page, pickerKey)
+			end
 		end
 	end
-
-	createSelectionGroup(root, page, "Chọn nhiên liệu Campfire:", CAMPFIRE_FUEL_ITEMS, AutoFarm.FuelList)
-	createSelectionGroup(root, page, "Chọn đồ nén Gỗ / Phế liệu:", SCRAP_COMPRESS_ITEMS, AutoFarm.CompressList)
-	createSelectionGroup(root, page, "Chọn thức ăn Auto Consume:", FOOD_CONSUME_LIST, AutoFarm.ConsumeList)
 end
 
 local function populateBringsItemsPage(root, page)
