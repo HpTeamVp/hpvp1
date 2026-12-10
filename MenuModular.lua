@@ -1,1619 +1,2513 @@
---[[
-	ROBLOX LOCAL SCRIPT / EXECUTOR SCRIPT
-	Gộp đầy đủ:
-	1. Tab Tiện Ích ("Tiện Ích"):
-	   - All Mod IM (giữ nguyên toàn bộ logic & thông số gốc)
-	   - Fly Air (giữ nguyên toàn bộ logic, nút ▲/▼, phím E/Q)
-	   - Fly Down (giữ nguyên toàn bộ logic, NoClip, độ sâu DOWN_DEPTH, nút ▲/▼, phím E/Q)
-	   - Speed (giữ nguyên toàn bộ logic & thông số WALK_SPEED)
-	2. Tab ON/OFF ("ON/OFF"):
-	   - Bật/tắt nút nổi (Floating Button) cho BẤT KỲ chức năng nào
-	   - Kéo thả tự do (drag) từng nút nổi trên màn hình (chuột & cảm ứng)
-	   - Bấm trực tiếp nút nổi để bật/tắt nhanh chức năng tương ứng và đồng bộ trạng thái 2 chiều với tab Tiện Ích.
-
-	Đặt vào StarterPlayer > StarterPlayerScripts hoặc chạy trực tiếp trên executor.
-]]
-
+-- Script Việt Hoá bởi Hoàng Kim Moder
+local WindUI = loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
 local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+local Camera = workspace.CurrentCamera
 local RunService = game:GetService("RunService")
-local UIS = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
-
-local LP = Players.LocalPlayer
-local PlayerGui = LP:WaitForChild("PlayerGui")
-
--- ============================================================================
--- 1. MODULE: HEADLESS ALL MOD IM (GIỮ NGUYÊN TOÀN BỘ LOGIC GỐC)
--- ============================================================================
-local ModImModule = {}
-do
-	local ENABLED = true
-	local MOD_RANGE = 150
-	local MIN_RANGE = 10
-	local MAX_RANGE = 500
-	local SCAN_INTERVAL = 0.1
-	local STEP_INTERVAL = 0.2
-
-	local function RangedAimDownHook(_entry)
-	end
-
-	local candidates = {}
-	local targetList = {}
-	local records = {}
-	local scanAcc = 0
-	local stepAcc = 1
-	local heartbeatConn = nil
-	local addedConn = nil
-	local removingConn = nil
-
-	local function clamp(v, a, b)
-		return math.max(a, math.min(b, v))
-	end
-
-	local function getHRP()
-		local char = LP.Character
-		if not char then return nil end
-		return char:FindFirstChild("HumanoidRootPart")
-	end
-
-	local function checkHumanoid(hum)
-		if not hum or not hum.Parent then return nil end
-		local okHealth, hp = pcall(function() return hum.Health end)
-		if not okHealth or type(hp) ~= "number" or hp <= 0 then return nil end
-
-		local model = hum.Parent
-		if not model or not model:IsA("Model") then return nil end
-		if model == LP.Character or Players:GetPlayerFromCharacter(model) then return nil end
-
-		local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
-		if not root or not root:IsA("BasePart") then return nil end
-
-		return model, root
-	end
-
-	local function refreshTargets()
-		local hrp = getHRP()
-		if not hrp then
-			table.clear(targetList)
-			return
-		end
-
-		local range = clamp(tonumber(MOD_RANGE) or MOD_RANGE, MIN_RANGE, MAX_RANGE) + 25
-		local pos = hrp.Position
-		local list = {}
-
-		for hum in pairs(candidates) do
-			local model, root = checkHumanoid(hum)
-			if model and root then
-				local dist = (root.Position - pos).Magnitude
-				if dist <= range then
-					list[#list + 1] = {
-						model = model,
-						hum = hum,
-						root = root,
-						dist = dist,
-						score = dist + math.abs(root.Position.Y - pos.Y) * 0.25,
-					}
-				end
-			elseif not hum.Parent then
-				candidates[hum] = nil
-			end
-		end
-
-		table.sort(list, function(a, b) return a.score < b.score end)
-		targetList = list
-	end
-
-	local function applyIm(entry)
-		local model, hum = entry.model, entry.hum
-		local rec = {
-			pivot = model:GetPivot(),
-			hum = hum,
-			ws = hum.WalkSpeed,
-			jp = hum.JumpPower,
-			jh = hum.JumpHeight,
-			ar = hum.AutoRotate,
-			anch = {},
-			touch = {},
-		}
-
-		for _, part in ipairs(model:GetDescendants()) do
-			if part:IsA("BasePart") then
-				rec.anch[part] = part.Anchored
-				rec.touch[part] = part.CanTouch
-				part.Anchored = true
-				part.CanTouch = false
-			end
-		end
-
-		records[model] = rec
-		return rec
-	end
-
-	local function holdIm(entry, rec)
-		local hum = entry.hum
-		if hum and hum.Parent then
-			hum.WalkSpeed = 0
-			hum.JumpPower = 0
-			hum.JumpHeight = 0
-			hum.AutoRotate = false
-		end
-		if entry.root and entry.root.Parent and entry.root.Anchored == false then
-			entry.root.Anchored = true
-		end
-		pcall(RangedAimDownHook, entry)
-	end
-
-	local function restoreModel(model)
-		local rec = records[model]
-		if not rec then return end
-		records[model] = nil
-
-		if rec.pivot and model and model.Parent and rec.hum and rec.hum.Parent and rec.hum.Health > 0 then
-			pcall(function() model:PivotTo(rec.pivot) end)
-		end
-
-		for part, anchVal in pairs(rec.anch) do
-			if part and part.Parent then
-				pcall(function()
-					part.Anchored = anchVal
-					part.CanTouch = rec.touch[part]
-				end)
-			end
-		end
-
-		local hum = rec.hum
-		if hum and hum.Parent then
-			pcall(function()
-				hum.WalkSpeed = rec.ws
-				hum.JumpPower = rec.jp
-				hum.JumpHeight = rec.jh
-				hum.AutoRotate = rec.ar
-			end)
-		end
-	end
-
-	local function restoreAll()
-		for model in pairs(records) do
-			restoreModel(model)
-		end
-	end
-
-	local function stepIm()
-		local range = clamp(tonumber(MOD_RANGE) or MOD_RANGE, MIN_RANGE, MAX_RANGE)
-		local seen = {}
-
-		for _, entry in ipairs(targetList) do
-			local rec = records[entry.model]
-			if entry.dist <= range or (rec and entry.dist <= range + 20) then
-				seen[entry.model] = true
-				if not rec then
-					rec = applyIm(entry)
-				end
-				holdIm(entry, rec)
-			end
-		end
-
-		for model in pairs(records) do
-			if not seen[model] then
-				restoreModel(model)
-			end
-		end
-	end
-
-	local function stopAllModIm()
-		if heartbeatConn then
-			heartbeatConn:Disconnect()
-			heartbeatConn = nil
-		end
-		restoreAll()
-	end
-
-	local function startAllModIm()
-		stopAllModIm()
-		if not ENABLED then return end
-
-		scanAcc = SCAN_INTERVAL
-		stepAcc = STEP_INTERVAL
-
-		heartbeatConn = RunService.Heartbeat:Connect(function(dt)
-			if not ENABLED then return end
-
-			scanAcc += dt
-			if scanAcc >= SCAN_INTERVAL then
-				scanAcc = 0
-				refreshTargets()
-			end
-
-			stepAcc += dt
-			if stepAcc >= STEP_INTERVAL then
-				stepAcc = 0
-				stepIm()
-			end
-		end)
-	end
-
-	local function trackDescendant(desc)
-		if desc:IsA("Humanoid") then
-			candidates[desc] = true
-		end
-	end
-
-	for _, desc in ipairs(Workspace:GetDescendants()) do
-		trackDescendant(desc)
-	end
-
-	addedConn = Workspace.DescendantAdded:Connect(trackDescendant)
-	removingConn = Workspace.DescendantRemoving:Connect(function(desc)
-		candidates[desc] = nil
-		if desc:IsA("Model") and records[desc] then
-			records[desc] = nil
-		end
-	end)
-
-	function SetAllModImEnabled(state)
-		ENABLED = (state == true)
-		if ENABLED then
-			startAllModIm()
-		else
-			stopAllModIm()
-		end
-		if ModImModule.OnStateChanged then
-			ModImModule.OnStateChanged(ENABLED)
-		end
-	end
-
-	function SetAllModImRange(range)
-		MOD_RANGE = clamp(tonumber(range) or MOD_RANGE, MIN_RANGE, MAX_RANGE)
-	end
-
-	ModImModule.IsEnabled = function() return ENABLED end
-	ModImModule.SetEnabled = SetAllModImEnabled
-	ModImModule.GetRange = function() return MOD_RANGE end
-	ModImModule.SetRange = SetAllModImRange
-	ModImModule.MinRange = MIN_RANGE
-	ModImModule.MaxRange = MAX_RANGE
-
-	if ENABLED then
-		startAllModIm()
-	end
-end
-
--- ============================================================================
--- 2. MODULE: HEADLESS FLY AIR (GIỮ NGUYÊN TOÀN BỘ LOGIC GỐC)
--- ============================================================================
-local FlyAirModule = {}
-do
-	local ENABLED = true
-	local FLY_SPEED = 50
-	local MIN_SPEED = 5
-	local MAX_SPEED = 300
-	local SHOW_MOBILE_BUTTONS = true
-
-	local keyUp, keyDown = false, false
-	local btnUp, btnDown = false, false
-	local savedPlatformStand = nil
-	local bodyVelocity = nil
-	local bodyGyro = nil
-	local heartbeatConn = nil
-	local charAddedConn = nil
-	local mobileGui = nil
-
-	local function clamp(v, a, b)
-		return math.max(a, math.min(b, v))
-	end
-
-	local function cam()
-		return Workspace.CurrentCamera
-	end
-
-	local function me()
-		local char = LP.Character
-		if not char then return nil, nil, nil end
-		return char, char:FindFirstChild("HumanoidRootPart"), char:FindFirstChildOfClass("Humanoid")
-	end
-
-	local function getVertInput()
-		local v = 0
-		if keyUp or btnUp then v += 1 end
-		if keyDown or btnDown then v -= 1 end
-		return v
-	end
-
-	local function cleanupPhysics()
-		if bodyVelocity then
-			bodyVelocity:Destroy()
-			bodyVelocity = nil
-		end
-		if bodyGyro then
-			bodyGyro:Destroy()
-			bodyGyro = nil
-		end
-	end
-
-	local function restoreCharacterState(hum)
-		if hum and savedPlatformStand ~= nil then
-			pcall(function()
-				hum.PlatformStand = savedPlatformStand
-			end)
-		end
-		savedPlatformStand = nil
-	end
-
-	local function setMobileButtonsVisible(visible)
-		btnUp = false
-		btnDown = false
-		if mobileGui then
-			mobileGui.Enabled = visible and SHOW_MOBILE_BUTTONS
-		end
-	end
-
-	local function createMobileControls()
-		if mobileGui then
-			mobileGui:Destroy()
-			mobileGui = nil
-		end
-
-		local gui = Instance.new("ScreenGui")
-		gui.Name = "HeadlessFlyAirGui"
-		gui.ResetOnSpawn = false
-		gui.IgnoreGuiInset = true
-		gui.DisplayOrder = 100
-		gui.Enabled = false
-		gui.Parent = PlayerGui
-
-		local holder = Instance.new("Frame")
-		holder.Size = UDim2.fromOffset(60, 124)
-		holder.AnchorPoint = Vector2.new(1, 0.5)
-		holder.Position = UDim2.new(1, -20, 0.5, 0)
-		holder.BackgroundTransparency = 1
-		holder.Parent = gui
-
-		local function makeBtn(txt, yPos, setter)
-			local b = Instance.new("TextButton")
-			b.Text = txt
-			b.Font = Enum.Font.GothamBold
-			b.TextSize = 24
-			b.TextColor3 = Color3.fromRGB(235, 235, 240)
-			b.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
-			b.BackgroundTransparency = 0.2
-			b.Size = UDim2.fromOffset(60, 58)
-			b.Position = UDim2.fromOffset(0, yPos)
-			b.Parent = holder
-
-			local corner = Instance.new("UICorner")
-			corner.CornerRadius = UDim.new(0, 10)
-			corner.Parent = b
-
-			b.InputBegan:Connect(function(inp)
-				if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-					setter(true)
-				end
-			end)
-
-			b.InputEnded:Connect(function(inp)
-				if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-					setter(false)
-				end
-			end)
-		end
-
-		makeBtn("▲", 0, function(state) btnUp = state end)
-		makeBtn("▼", 66, function(state) btnDown = state end)
-
-		mobileGui = gui
-	end
-
-	local function attachFlight(char)
-		cleanupPhysics()
-		local _, hrp, hum = me()
-		if not char or not hrp or not hum or hum.Health <= 0 then return false end
-
-		if savedPlatformStand == nil then
-			savedPlatformStand = hum.PlatformStand
-		end
-		hum.PlatformStand = true
-
-		local bv = Instance.new("BodyVelocity")
-		bv.MaxForce = Vector3.one * 1e9
-		bv.Velocity = Vector3.zero
-		bv.Parent = hrp
-
-		local bg = Instance.new("BodyGyro")
-		bg.MaxTorque = Vector3.one * 1e9
-		bg.P = 20000
-		bg.D = 1000
-		bg.CFrame = hrp.CFrame
-		bg.Parent = hrp
-
-		bodyVelocity = bv
-		bodyGyro = bg
-		return true
-	end
-
-	local function stopFlyAir()
-		if heartbeatConn then
-			heartbeatConn:Disconnect()
-			heartbeatConn = nil
-		end
-		cleanupPhysics()
-		local _, _, hum = me()
-		restoreCharacterState(hum)
-		setMobileButtonsVisible(false)
-	end
-
-	local function startFlyAir()
-		stopFlyAir()
-		if not ENABLED then return end
-
-		if LP.Character then
-			attachFlight(LP.Character)
-		end
-		setMobileButtonsVisible(true)
-
-		heartbeatConn = RunService.Heartbeat:Connect(function()
-			if not ENABLED then return end
-			local char, r, h = me()
-			local c = cam()
-			if not char or not r or not h or not c or h.Health <= 0 then
-				cleanupPhysics()
-				return
-			end
-
-			if not bodyVelocity or bodyVelocity.Parent ~= r or not bodyGyro or bodyGyro.Parent ~= r then
-				attachFlight(char)
-			end
-
-			if savedPlatformStand == nil then
-				savedPlatformStand = h.PlatformStand
-			end
-			if not h.PlatformStand then
-				h.PlatformStand = true
-			end
-
-			local look = c.CFrame.LookVector
-			if bodyGyro then
-				bodyGyro.CFrame = CFrame.Angles(0, math.atan2(-look.X, -look.Z), 0)
-			end
-
-			local sp = clamp(tonumber(FLY_SPEED) or FLY_SPEED, MIN_SPEED, MAX_SPEED)
-			local vert = getVertInput()
-			local dir = h.MoveDirection
-			local vy = vert * sp
-
-			if bodyVelocity then
-				bodyVelocity.Velocity = Vector3.new(dir.X * sp, vy, dir.Z * sp)
-			end
-		end)
-	end
-
-	function SetFlyAirEnabled(state)
-		ENABLED = (state == true)
-		if ENABLED then
-			startFlyAir()
-		else
-			stopFlyAir()
-		end
-		if FlyAirModule.OnStateChanged then
-			FlyAirModule.OnStateChanged(ENABLED)
-		end
-	end
-
-	function SetFlyAirSpeed(speed)
-		FLY_SPEED = clamp(tonumber(speed) or FLY_SPEED, MIN_SPEED, MAX_SPEED)
-	end
-
-	UIS.InputBegan:Connect(function(inp, gp)
-		if gp then return end
-		if inp.KeyCode == Enum.KeyCode.E then
-			keyUp = true
-		elseif inp.KeyCode == Enum.KeyCode.Q then
-			keyDown = true
-		end
-	end)
-
-	UIS.InputEnded:Connect(function(inp)
-		if inp.KeyCode == Enum.KeyCode.E then
-			keyUp = false
-		elseif inp.KeyCode == Enum.KeyCode.Q then
-			keyDown = false
-		end
-	end)
-
-	charAddedConn = LP.CharacterAdded:Connect(function(char)
-		savedPlatformStand = nil
-		cleanupPhysics()
-		if not ENABLED then return end
-		char:WaitForChild("HumanoidRootPart", 10)
-		char:WaitForChild("Humanoid", 10)
-		task.wait(0.2)
-		if ENABLED then
-			attachFlight(char)
-			setMobileButtonsVisible(true)
-		end
-	end)
-
-	createMobileControls()
-	if ENABLED then
-		startFlyAir()
-	end
-
-	FlyAirModule.IsEnabled = function() return ENABLED end
-	FlyAirModule.SetEnabled = SetFlyAirEnabled
-	FlyAirModule.GetSpeed = function() return FLY_SPEED end
-	FlyAirModule.SetSpeed = SetFlyAirSpeed
-	FlyAirModule.MinSpeed = MIN_SPEED
-	FlyAirModule.MaxSpeed = MAX_SPEED
-end
-
--- ============================================================================
--- 3. MODULE: HEADLESS FLY DOWN (GIỮ NGUYÊN TOÀN BỘ LOGIC GỐC)
--- ============================================================================
-local FlyDownModule = {}
-do
-	local ENABLED = true
-	local FLY_SPEED = 50
-	local MIN_SPEED = 5
-	local MAX_SPEED = 300
-	local DOWN_DEPTH = 8
-	local MIN_DEPTH = 2
-	local MAX_DEPTH = 100
-	local SHOW_MOBILE_BUTTONS = true
-
-	local keyUp, keyDown = false, false
-	local btnUp, btnDown = false, false
-	local savedPlatformStand = nil
-	local savedCollide = {}
-	local bodyVelocity = nil
-	local bodyGyro = nil
-	local holdY = nil
-	local heartbeatConn = nil
-	local steppedConn = nil
-	local charAddedConn = nil
-	local mobileGui = nil
-
-	local function clamp(v, a, b)
-		return math.max(a, math.min(b, v))
-	end
-
-	local function cam()
-		return Workspace.CurrentCamera
-	end
-
-	local function me()
-		local char = LP.Character
-		if not char then return nil, nil, nil end
-		return char, char:FindFirstChild("HumanoidRootPart"), char:FindFirstChildOfClass("Humanoid")
-	end
-
-	local function getVertInput()
-		local v = 0
-		if keyUp or btnUp then v += 1 end
-		if keyDown or btnDown then v -= 1 end
-		return v
-	end
-
-	local function groundY(hrp)
-		local rp = RaycastParams.new()
-		rp.FilterType = Enum.RaycastFilterType.Exclude
-		if LP.Character then
-			rp.FilterDescendantsInstances = { LP.Character }
-		end
-		local res = Workspace:Raycast(hrp.Position, Vector3.new(0, -1000, 0), rp)
-		return res and res.Position.Y or nil
-	end
-
-	local function setNoClip(enabled)
-		if steppedConn then
-			steppedConn:Disconnect()
-			steppedConn = nil
-		end
-
-		if enabled then
-			steppedConn = RunService.Stepped:Connect(function()
-				local char = LP.Character
-				if not char then return end
-				for _, part in ipairs(char:GetDescendants()) do
-					if part:IsA("BasePart") then
-						if savedCollide[part] == nil then
-							savedCollide[part] = part.CanCollide
-						end
-						if part.CanCollide then
-							part.CanCollide = false
-						end
-					end
-				end
-			end)
-		else
-			for part, origCollide in pairs(savedCollide) do
-				if part and part.Parent then
-					pcall(function()
-						part.CanCollide = origCollide
-					end)
-				end
-			end
-			table.clear(savedCollide)
-		end
-	end
-
-	local function cleanupPhysics()
-		if bodyVelocity then
-			bodyVelocity:Destroy()
-			bodyVelocity = nil
-		end
-		if bodyGyro then
-			bodyGyro:Destroy()
-			bodyGyro = nil
-		end
-	end
-
-	local function restoreCharacterState(hum)
-		if hum and savedPlatformStand ~= nil then
-			pcall(function()
-				hum.PlatformStand = savedPlatformStand
-			end)
-		end
-		savedPlatformStand = nil
-	end
-
-	local function setMobileButtonsVisible(visible)
-		btnUp = false
-		btnDown = false
-		if mobileGui then
-			mobileGui.Enabled = visible and SHOW_MOBILE_BUTTONS
-		end
-	end
-
-	local function createMobileControls()
-		if mobileGui then
-			mobileGui:Destroy()
-			mobileGui = nil
-		end
-
-		local gui = Instance.new("ScreenGui")
-		gui.Name = "HeadlessFlyDownGui"
-		gui.ResetOnSpawn = false
-		gui.IgnoreGuiInset = true
-		gui.DisplayOrder = 100
-		gui.Enabled = false
-		gui.Parent = PlayerGui
-
-		local holder = Instance.new("Frame")
-		holder.Size = UDim2.fromOffset(60, 124)
-		holder.AnchorPoint = Vector2.new(1, 0.5)
-		holder.Position = UDim2.new(1, -20, 0.5, 0)
-		holder.BackgroundTransparency = 1
-		holder.Parent = gui
-
-		local function makeBtn(txt, yPos, setter)
-			local b = Instance.new("TextButton")
-			b.Text = txt
-			b.Font = Enum.Font.GothamBold
-			b.TextSize = 24
-			b.TextColor3 = Color3.fromRGB(235, 235, 240)
-			b.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
-			b.BackgroundTransparency = 0.2
-			b.Size = UDim2.fromOffset(60, 58)
-			b.Position = UDim2.fromOffset(0, yPos)
-			b.Parent = holder
-
-			local corner = Instance.new("UICorner")
-			corner.CornerRadius = UDim.new(0, 10)
-			corner.Parent = b
-
-			b.InputBegan:Connect(function(inp)
-				if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-					setter(true)
-				end
-			end)
-
-			b.InputEnded:Connect(function(inp)
-				if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-					setter(false)
-				end
-			end)
-		end
-
-		makeBtn("▲", 0, function(state) btnUp = state end)
-		makeBtn("▼", 66, function(state) btnDown = state end)
-
-		mobileGui = gui
-	end
-
-	local function attachFlight(char, resetHoldY)
-		cleanupPhysics()
-		local _, hrp, hum = me()
-		if not char or not hrp or not hum or hum.Health <= 0 then return false end
-
-		if savedPlatformStand == nil then
-			savedPlatformStand = hum.PlatformStand
-		end
-		hum.PlatformStand = true
-		setNoClip(true)
-
-		local depth = clamp(tonumber(DOWN_DEPTH) or DOWN_DEPTH, MIN_DEPTH, MAX_DEPTH)
-		if resetHoldY or holdY == nil then
-			holdY = (groundY(hrp) or hrp.Position.Y) - depth
-		end
-
-		local bv = Instance.new("BodyVelocity")
-		bv.MaxForce = Vector3.one * 1e9
-		bv.Velocity = Vector3.zero
-		bv.Parent = hrp
-
-		local bg = Instance.new("BodyGyro")
-		bg.MaxTorque = Vector3.one * 1e9
-		bg.P = 20000
-		bg.D = 1000
-		bg.CFrame = hrp.CFrame
-		bg.Parent = hrp
-
-		bodyVelocity = bv
-		bodyGyro = bg
-		return true
-	end
-
-	local function stopFlyDown()
-		if heartbeatConn then
-			heartbeatConn:Disconnect()
-			heartbeatConn = nil
-		end
-		cleanupPhysics()
-		setNoClip(false)
-		local _, _, hum = me()
-		restoreCharacterState(hum)
-		holdY = nil
-		setMobileButtonsVisible(false)
-	end
-
-	local function startFlyDown()
-		stopFlyDown()
-		if not ENABLED then return end
-
-		if LP.Character then
-			attachFlight(LP.Character, true)
-		end
-		setMobileButtonsVisible(true)
-
-		heartbeatConn = RunService.Heartbeat:Connect(function(dt)
-			if not ENABLED then return end
-			local char, r, h = me()
-			local c = cam()
-			if not char or not r or not h or not c or h.Health <= 0 then
-				cleanupPhysics()
-				return
-			end
-
-			if not bodyVelocity or bodyVelocity.Parent ~= r or not bodyGyro or bodyGyro.Parent ~= r then
-				attachFlight(char, holdY == nil)
-			end
-
-			if savedPlatformStand == nil then
-				savedPlatformStand = h.PlatformStand
-			end
-			if not h.PlatformStand then
-				h.PlatformStand = true
-			end
-
-			local look = c.CFrame.LookVector
-			if bodyGyro then
-				bodyGyro.CFrame = CFrame.Angles(0, math.atan2(-look.X, -look.Z), 0) * CFrame.Angles(math.pi / 2, 0, 0)
-			end
-
-			local sp = clamp(tonumber(FLY_SPEED) or FLY_SPEED, MIN_SPEED, MAX_SPEED)
-			local vert = getVertInput()
-			local dir = h.MoveDirection
-
-			if holdY == nil then
-				local depth = clamp(tonumber(DOWN_DEPTH) or DOWN_DEPTH, MIN_DEPTH, MAX_DEPTH)
-				holdY = (groundY(r) or r.Position.Y) - depth
-			end
-
-			holdY += vert * math.min(sp, 40) * dt
-			local vy = clamp((holdY - r.Position.Y) * 5, -sp, sp)
-
-			if bodyVelocity then
-				bodyVelocity.Velocity = Vector3.new(dir.X * sp, vy, dir.Z * sp)
-			end
-		end)
-	end
-
-	function SetFlyDownEnabled(state)
-		ENABLED = (state == true)
-		if ENABLED then
-			startFlyDown()
-		else
-			stopFlyDown()
-		end
-		if FlyDownModule.OnStateChanged then
-			FlyDownModule.OnStateChanged(ENABLED)
-		end
-	end
-
-	function SetFlyDownSpeed(speed)
-		FLY_SPEED = clamp(tonumber(speed) or FLY_SPEED, MIN_SPEED, MAX_SPEED)
-	end
-
-	function SetFlyDownDepth(depth)
-		local clampedDepth = clamp(tonumber(depth) or DOWN_DEPTH, MIN_DEPTH, MAX_DEPTH)
-		local delta = clampedDepth - DOWN_DEPTH
-		DOWN_DEPTH = clampedDepth
-		if holdY ~= nil then
-			holdY -= delta
-		end
-	end
-
-	UIS.InputBegan:Connect(function(inp, gp)
-		if gp then return end
-		if inp.KeyCode == Enum.KeyCode.E then
-			keyUp = true
-		elseif inp.KeyCode == Enum.KeyCode.Q then
-			keyDown = true
-		end
-	end)
-
-	UIS.InputEnded:Connect(function(inp)
-		if inp.KeyCode == Enum.KeyCode.E then
-			keyUp = false
-		elseif inp.KeyCode == Enum.KeyCode.Q then
-			keyDown = false
-		end
-	end)
-
-	charAddedConn = LP.CharacterAdded:Connect(function(char)
-		savedPlatformStand = nil
-		table.clear(savedCollide)
-		holdY = nil
-		cleanupPhysics()
-		if not ENABLED then return end
-		char:WaitForChild("HumanoidRootPart", 10)
-		char:WaitForChild("Humanoid", 10)
-		task.wait(0.2)
-		if ENABLED then
-			attachFlight(char, true)
-			setMobileButtonsVisible(true)
-		end
-	end)
-
-	createMobileControls()
-	if ENABLED then
-		startFlyDown()
-	end
-
-	FlyDownModule.IsEnabled = function() return ENABLED end
-	FlyDownModule.SetEnabled = SetFlyDownEnabled
-	FlyDownModule.GetSpeed = function() return FLY_SPEED end
-	FlyDownModule.SetSpeed = SetFlyDownSpeed
-	FlyDownModule.GetDepth = function() return DOWN_DEPTH end
-	FlyDownModule.SetDepth = SetFlyDownDepth
-	FlyDownModule.MinSpeed = MIN_SPEED
-	FlyDownModule.MaxSpeed = MAX_SPEED
-	FlyDownModule.MinDepth = MIN_DEPTH
-	FlyDownModule.MaxDepth = MAX_DEPTH
-end
-
--- ============================================================================
--- 4. MODULE: HEADLESS SPEED (GIỮ NGUYÊN TOÀN BỘ LOGIC GỐC)
--- ============================================================================
-local SpeedModule = {}
-do
-	local ENABLED = true
-	local WALK_SPEED = 32
-	local MIN_SPEED = 1
-	local MAX_SPEED = 300
-
-	local function clamp(v, a, b)
-		return math.max(a, math.min(b, v))
-	end
-
-	local savedWalkSpeed = nil
-	local lastEnabled = nil
-
-	local function getHumanoid()
-		local char = LP.Character
-		if not char then return nil end
-		return char:FindFirstChildOfClass("Humanoid")
-	end
-
-	local function saveOriginal(hum)
-		if hum and savedWalkSpeed == nil then
-			savedWalkSpeed = hum.WalkSpeed
-		end
-	end
-
-	local function restoreOriginal(hum)
-		if hum and savedWalkSpeed ~= nil then
-			pcall(function()
-				hum.WalkSpeed = savedWalkSpeed
-			end)
-		end
-		savedWalkSpeed = nil
-	end
-
-	local function applySpeed()
-		local targetSpeed = clamp(tonumber(WALK_SPEED) or WALK_SPEED, MIN_SPEED, MAX_SPEED)
-		local hum = getHumanoid()
-
-		if ENABLED then
-			if lastEnabled ~= true then
-				saveOriginal(hum)
-				lastEnabled = true
-			end
-			if hum and hum.Health > 0 then
-				if savedWalkSpeed == nil then
-					saveOriginal(hum)
-				end
-				if hum.WalkSpeed ~= targetSpeed then
-					hum.WalkSpeed = targetSpeed
-				end
-			end
-		else
-			if lastEnabled == true then
-				restoreOriginal(hum)
-			end
-			lastEnabled = false
-		end
-	end
-
-	RunService.Heartbeat:Connect(applySpeed)
-
-	LP.CharacterAdded:Connect(function(char)
-		savedWalkSpeed = nil
-		if not ENABLED then return end
-		local hum = char:WaitForChild("Humanoid", 10)
-		task.wait(0.2)
-		if ENABLED and hum and hum.Health > 0 then
-			saveOriginal(hum)
-			hum.WalkSpeed = clamp(tonumber(WALK_SPEED) or WALK_SPEED, MIN_SPEED, MAX_SPEED)
-		end
-	end)
-
-	function SetSpeedEnabled(state)
-		ENABLED = (state == true)
-		applySpeed()
-		if SpeedModule.OnStateChanged then
-			SpeedModule.OnStateChanged(ENABLED)
-		end
-	end
-
-	function SetWalkSpeedValue(speed)
-		WALK_SPEED = clamp(tonumber(speed) or WALK_SPEED, MIN_SPEED, MAX_SPEED)
-		if ENABLED then
-			applySpeed()
-		end
-	end
-
-	applySpeed()
-
-	SpeedModule.IsEnabled = function() return ENABLED end
-	SpeedModule.SetEnabled = SetSpeedEnabled
-	SpeedModule.GetSpeed = function() return WALK_SPEED end
-	SpeedModule.SetSpeed = SetWalkSpeedValue
-	SpeedModule.MinSpeed = MIN_SPEED
-	SpeedModule.MaxSpeed = MAX_SPEED
-end
-
--- ============================================================================
--- 5. GIAO DIỆN: TAB TIỆN ÍCH + TAB ON/OFF + NÚT NỔI KÉO THẢ TỰ DO
--- ============================================================================
-local existingGui = PlayerGui:FindFirstChild("UtilityAndFloatingOnOffGui")
-if existingGui then
-	existingGui:Destroy()
-end
-
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "UtilityAndFloatingOnOffGui"
-ScreenGui.ResetOnSpawn = false
-ScreenGui.IgnoreGuiInset = true
-ScreenGui.DisplayOrder = 150
-ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-ScreenGui.Parent = PlayerGui
-
--- Nút mở/thu gọn bảng chính
-local ToggleHubBtn = Instance.new("TextButton")
-ToggleHubBtn.Name = "ToggleHubBtn"
-ToggleHubBtn.Size = UDim2.fromOffset(112, 34)
-ToggleHubBtn.Position = UDim2.fromOffset(14, 14)
-ToggleHubBtn.BackgroundColor3 = Color3.fromRGB(30, 32, 42)
-ToggleHubBtn.Text = "MENU TIỆN ÍCH"
-ToggleHubBtn.Font = Enum.Font.GothamBold
-ToggleHubBtn.TextSize = 12
-ToggleHubBtn.TextColor3 = Color3.fromRGB(240, 242, 250)
-ToggleHubBtn.Parent = ScreenGui
-
-local hubBtnCorner = Instance.new("UICorner")
-hubBtnCorner.CornerRadius = UDim.new(0, 8)
-hubBtnCorner.Parent = ToggleHubBtn
-
--- Khung menu chính
-local MainFrame = Instance.new("Frame")
-MainFrame.Name = "MainFrame"
-MainFrame.Size = UDim2.fromOffset(330, 390)
-MainFrame.Position = UDim2.fromOffset(14, 56)
-MainFrame.BackgroundColor3 = Color3.fromRGB(22, 24, 32)
-MainFrame.BorderSizePixel = 0
-MainFrame.Active = true
-MainFrame.Parent = ScreenGui
-
-local mainCorner = Instance.new("UICorner")
-mainCorner.CornerRadius = UDim.new(0, 12)
-mainCorner.Parent = MainFrame
-
-local mainStroke = Instance.new("UIStroke")
-mainStroke.Color = Color3.fromRGB(60, 65, 85)
-mainStroke.Thickness = 1
-mainStroke.Parent = MainFrame
-
--- Thanh tiêu đề kéo khung menu
-local TitleBar = Instance.new("Frame")
-TitleBar.Name = "TitleBar"
-TitleBar.Size = UDim2.new(1, 0, 0, 38)
-TitleBar.BackgroundColor3 = Color3.fromRGB(30, 33, 44)
-TitleBar.BorderSizePixel = 0
-TitleBar.Parent = MainFrame
-
-local titleCorner = Instance.new("UICorner")
-titleCorner.CornerRadius = UDim.new(0, 12)
-titleCorner.Parent = TitleBar
-
-local TitleLabel = Instance.new("TextLabel")
-TitleLabel.Size = UDim2.new(1, -44, 1, 0)
-TitleLabel.Position = UDim2.fromOffset(12, 0)
-TitleLabel.BackgroundTransparency = 1
-TitleLabel.Text = "HỆ THỐNG TIỆN ÍCH & NÚT NỔI"
-TitleLabel.Font = Enum.Font.GothamBold
-TitleLabel.TextSize = 13
-TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
-TitleLabel.TextColor3 = Color3.fromRGB(240, 242, 252)
-TitleLabel.Parent = TitleBar
-
-local CloseBtn = Instance.new("TextButton")
-CloseBtn.Size = UDim2.fromOffset(28, 28)
-CloseBtn.Position = UDim2.new(1, -34, 0.5, -14)
-CloseBtn.BackgroundColor3 = Color3.fromRGB(48, 52, 68)
-CloseBtn.Text = "—"
-CloseBtn.Font = Enum.Font.GothamBold
-CloseBtn.TextSize = 14
-CloseBtn.TextColor3 = Color3.fromRGB(235, 235, 245)
-CloseBtn.Parent = TitleBar
-
-local closeCorner = Instance.new("UICorner")
-closeCorner.CornerRadius = UDim.new(0, 6)
-closeCorner.Parent = CloseBtn
-
--- Kéo thả khung menu chính
-do
-	local dragging = false
-	local dragInput = nil
-	local dragStart = Vector2.zero
-	local startPos = UDim2.new()
-
-	TitleBar.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			dragging = true
-			dragStart = input.Position
-			startPos = MainFrame.Position
-
-			input.Changed:Connect(function()
-				if input.UserInputState == Enum.UserInputState.End then
-					dragging = false
-				end
-			end)
-		end
-	end)
-
-	TitleBar.InputChanged:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-			dragInput = input
-		end
-	end)
-
-	UIS.InputChanged:Connect(function(input)
-		if input == dragInput and dragging then
-			local delta = input.Position - dragStart
-			MainFrame.Position = UDim2.new(
-				startPos.X.Scale,
-				startPos.X.Offset + delta.X,
-				startPos.Y.Scale,
-				startPos.Y.Offset + delta.Y
-			)
-		end
-	end)
-end
-
--- Thanh chuyển Tab: "Tiện Ích" và "ON/OFF"
-local TabBar = Instance.new("Frame")
-TabBar.Name = "TabBar"
-TabBar.Size = UDim2.new(1, -16, 0, 32)
-TabBar.Position = UDim2.fromOffset(8, 44)
-TabBar.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
-TabBar.BorderSizePixel = 0
-TabBar.Parent = MainFrame
-
-local tabBarCorner = Instance.new("UICorner")
-tabBarCorner.CornerRadius = UDim.new(0, 8)
-tabBarCorner.Parent = TabBar
-
-local TabUtilityBtn = Instance.new("TextButton")
-TabUtilityBtn.Size = UDim2.new(0.5, -4, 1, -6)
-TabUtilityBtn.Position = UDim2.fromOffset(3, 3)
-TabUtilityBtn.BackgroundColor3 = Color3.fromRGB(52, 92, 220)
-TabUtilityBtn.Text = "Tiện Ích"
-TabUtilityBtn.Font = Enum.Font.GothamBold
-TabUtilityBtn.TextSize = 12
-TabUtilityBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-TabUtilityBtn.Parent = TabBar
-
-local tabUtilCorner = Instance.new("UICorner")
-tabUtilCorner.CornerRadius = UDim.new(0, 6)
-tabUtilCorner.Parent = TabUtilityBtn
-
-local TabOnOffBtn = Instance.new("TextButton")
-TabOnOffBtn.Size = UDim2.new(0.5, -4, 1, -6)
-TabOnOffBtn.Position = UDim2.new(0.5, 1, 0, 3)
-TabOnOffBtn.BackgroundColor3 = Color3.fromRGB(28, 31, 42)
-TabOnOffBtn.Text = "ON/OFF"
-TabOnOffBtn.Font = Enum.Font.GothamBold
-TabOnOffBtn.TextSize = 12
-TabOnOffBtn.TextColor3 = Color3.fromRGB(185, 190, 210)
-TabOnOffBtn.Parent = TabBar
-
-local tabOnOffCorner = Instance.new("UICorner")
-tabOnOffCorner.CornerRadius = UDim.new(0, 6)
-tabOnOffCorner.Parent = TabOnOffBtn
-
--- Container nội dung từng Tab
-local UtilityPage = Instance.new("ScrollingFrame")
-UtilityPage.Name = "UtilityPage"
-UtilityPage.Size = UDim2.new(1, -16, 1, -86)
-UtilityPage.Position = UDim2.fromOffset(8, 82)
-UtilityPage.BackgroundTransparency = 1
-UtilityPage.ScrollBarThickness = 4
-UtilityPage.CanvasSize = UDim2.new(0, 0, 0, 0)
-UtilityPage.AutomaticCanvasSize = Enum.AutomaticSize.Y
-UtilityPage.Visible = true
-UtilityPage.Parent = MainFrame
-
-local utilLayout = Instance.new("UIListLayout")
-utilLayout.Padding = UDim.new(0, 8)
-utilLayout.SortOrder = Enum.SortOrder.LayoutOrder
-utilLayout.Parent = UtilityPage
-
-local OnOffPage = Instance.new("ScrollingFrame")
-OnOffPage.Name = "OnOffPage"
-OnOffPage.Size = UDim2.new(1, -16, 1, -86)
-OnOffPage.Position = UDim2.fromOffset(8, 82)
-OnOffPage.BackgroundTransparency = 1
-OnOffPage.ScrollBarThickness = 4
-OnOffPage.CanvasSize = UDim2.new(0, 0, 0, 0)
-OnOffPage.AutomaticCanvasSize = Enum.AutomaticSize.Y
-OnOffPage.Visible = false
-OnOffPage.Parent = MainFrame
-
-local onOffLayout = Instance.new("UIListLayout")
-onOffLayout.Padding = UDim.new(0, 8)
-onOffLayout.SortOrder = Enum.SortOrder.LayoutOrder
-onOffLayout.Parent = OnOffPage
-
-local function switchTab(tabName)
-	local isUtil = (tabName == "Utility")
-	UtilityPage.Visible = isUtil
-	OnOffPage.Visible = not isUtil
-
-	TabUtilityBtn.BackgroundColor3 = isUtil and Color3.fromRGB(52, 92, 220) or Color3.fromRGB(28, 31, 42)
-	TabUtilityBtn.TextColor3 = isUtil and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(185, 190, 210)
-
-	TabOnOffBtn.BackgroundColor3 = (not isUtil) and Color3.fromRGB(52, 92, 220) or Color3.fromRGB(28, 31, 42)
-	TabOnOffBtn.TextColor3 = (not isUtil) and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(185, 190, 210)
-end
-
-TabUtilityBtn.MouseButton1Click:Connect(function() switchTab("Utility") end)
-TabOnOffBtn.MouseButton1Click:Connect(function() switchTab("OnOff") end)
-
-CloseBtn.MouseButton1Click:Connect(function()
-	MainFrame.Visible = false
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UIS = game:GetService("UserInputService")
+
+local Window = WindUI:CreateWindow({
+    Folder = "HoangKimModer",
+    Title = "HOÀNG KIM MODER",
+    Icon = "star",
+    Author = "Hoàng Kim Moder",
+    Theme = "Dark",
+    Size = UDim2.fromOffset(500, 350),
+    HasOutline = true,
+})
+
+pcall(function()
+    Window:EditOpenButton({
+        Title = "Mở Hoàng Kim Moder",
+        Icon = "pointer",
+        CornerRadius = UDim.new(0, 6),
+        StrokeThickness = 2,
+        Color = ColorSequence.new(Color3.fromRGB(200, 0, 255), Color3.fromRGB(0, 200, 255)),
+        Draggable = true,
+    })
 end)
 
-ToggleHubBtn.MouseButton1Click:Connect(function()
-	MainFrame.Visible = not MainFrame.Visible
+local function safeCreateTab(title, icon)
+    local ok, tab = pcall(function()
+        return Window:Tab({ Title = title, Icon = icon })
+    end)
+    if ok and tab then
+        return tab
+    end
+    return Window:Tab({ Title = title })
+end
+
+local Tabs = {
+    Main = safeCreateTab("Chính", "star"),
+    Teleport = safeCreateTab("Dịch Chuyển", "rocket"),
+    Bring = safeCreateTab("Kéo Vật Phẩm", "package"),
+    Hitbox = safeCreateTab("Vùng Đánh", "target"),
+    AutoDays = safeCreateTab("Tự Động Farm", "sun"),
+    KillAll = safeCreateTab("Tiêu Diệt Quái", "skull"),
+    Misc = safeCreateTab("Tiện Ích", "gift"),
+    OnOff = safeCreateTab("ON/OFF", "toggle-right"),
+    Esp = safeCreateTab("Định Vị", "eye"),
+    Credits = safeCreateTab("Thông Tin", "award")
+}
+
+local function safeCall(obj, method, opts)
+    if not obj then return nil end
+    local ok, res = pcall(function()
+        return obj[method](obj, opts)
+    end)
+    if ok then
+        return res
+    end
+    return nil
+end
+
+local traderPos = Vector3.new(-37.08, 6.98, -16.33)
+
+-- =========================================================
+-- HỆ THỐNG ĐỒNG BỘ TRẠNG THÁI & NÚT NỔI KÉO THẢ TỰ DO
+-- =========================================================
+local FeatureControllers = {}
+local FloatingRegistry = {}
+
+local existingFloatGui = PlayerGui:FindFirstChild("HoangKimFloatingButtonsGui")
+if existingFloatGui then
+    existingFloatGui:Destroy()
+end
+
+local FloatingGui = Instance.new("ScreenGui")
+FloatingGui.Name = "HoangKimFloatingButtonsGui"
+FloatingGui.ResetOnSpawn = false
+FloatingGui.IgnoreGuiInset = true
+FloatingGui.DisplayOrder = 250
+FloatingGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+FloatingGui.Parent = PlayerGui
+
+local function makeFreeDraggable(guiObject, onFinishDrag)
+    local dragging = false
+    local moved = false
+    local activeInput = nil
+    local dragStart = Vector2.zero
+    local startPos = UDim2.new()
+
+    guiObject.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            moved = false
+            activeInput = input
+            dragStart = input.Position
+            startPos = guiObject.Position
+
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    local wasMoved = moved
+                    dragging = false
+                    moved = false
+                    if activeInput == input then
+                        activeInput = nil
+                    end
+                    if onFinishDrag then
+                        onFinishDrag(wasMoved)
+                    end
+                end
+            end)
+        end
+    end)
+
+    guiObject.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            if dragging and (activeInput == nil or activeInput == input) then
+                activeInput = input
+            end
+        end
+    end)
+
+    UIS.InputChanged:Connect(function(input)
+        if dragging and input == activeInput then
+            local delta = input.Position - dragStart
+            if delta.Magnitude > 5 then
+                moved = true
+            end
+            guiObject.Position = UDim2.new(
+                startPos.X.Scale,
+                startPos.X.Offset + delta.X,
+                startPos.Y.Scale,
+                startPos.Y.Offset + delta.Y
+            )
+        end
+    end)
+end
+
+local function registerFloatingFeature(opts)
+    local id = opts.id
+    local label = opts.label or id
+    local defaultPos = opts.defaultPos or UDim2.fromOffset(380, 90)
+    local getState = opts.getState
+    local setState = opts.setState
+
+    local btn = Instance.new("TextButton")
+    btn.Name = "HKM_Float_" .. id
+    btn.Size = UDim2.fromOffset(124, 42)
+    btn.Position = defaultPos
+    btn.BackgroundColor3 = Color3.fromRGB(32, 35, 48)
+    btn.BackgroundTransparency = 0.08
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 11
+    btn.TextColor3 = Color3.fromRGB(245, 247, 255)
+    btn.TextWrapped = true
+    btn.Visible = false
+    btn.Active = true
+    btn.Parent = FloatingGui
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 10)
+    corner.Parent = btn
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Thickness = 1.6
+    stroke.Color = Color3.fromRGB(110, 120, 155)
+    stroke.Parent = btn
+
+    local function refreshBtn()
+        local active = false
+        if getState then
+            local ok, res = pcall(getState)
+            if ok then active = (res == true) end
+        end
+        btn.Text = label .. "\n" .. (active and "[ ON ]" or "[ OFF ]")
+        btn.BackgroundColor3 = active and Color3.fromRGB(34, 132, 78) or Color3.fromRGB(36, 39, 52)
+        stroke.Color = active and Color3.fromRGB(90, 230, 140) or Color3.fromRGB(110, 120, 155)
+    end
+
+    local blockClick = false
+    makeFreeDraggable(btn, function(wasMoved)
+        if wasMoved then
+            blockClick = true
+            task.delay(0.06, function()
+                blockClick = false
+            end)
+        end
+    end)
+
+    btn.MouseButton1Click:Connect(function()
+        if blockClick then return end
+        local current = false
+        if getState then
+            local ok, res = pcall(getState)
+            if ok then current = (res == true) end
+        end
+        if setState then
+            pcall(setState, not current)
+        end
+        refreshBtn()
+    end)
+
+    local entry = {
+        id = id,
+        label = label,
+        button = btn,
+        defaultPos = defaultPos,
+        refreshBtn = refreshBtn,
+        setFloatingVisible = function(vis)
+            btn.Visible = (vis == true)
+            refreshBtn()
+        end,
+        isFloatingVisible = function()
+            return btn.Visible
+        end,
+        resetPos = function()
+            btn.Position = defaultPos
+        end,
+    }
+
+    FloatingRegistry[id] = entry
+    FeatureControllers[id] = {
+        getState = getState,
+        setState = setState,
+        refreshBtn = refreshBtn,
+    }
+
+    return entry
+end
+
+local function refreshAllFloatingButtons()
+    for _, entry in pairs(FloatingRegistry) do
+        entry.refreshBtn()
+    end
+end
+
+-- =========================================================
+-- TAB CHÍNH
+-- =========================================================
+safeCall(Tabs.Main, "Section", { Title = "Farm Cây (Cầm Rìu Trên Tay)" })
+
+safeCall(Tabs.Main, "Button", {
+    Title = "Tự Động Chặt Cây / Gỗ",
+    Callback = function()
+        pcall(function()
+            loadstring(game:HttpGet("https://raw.githubusercontent.com/ewiuy438/treefarm.github.io/refs/heads/main/ere.lua"))()
+        end)
+    end,
+})
+
+getgenv().AutoPlantSaplings = false
+
+safeCall(Tabs.Main, "Toggle", {
+    Title = "Tự Động Trồng Cây Non",
+    Default = false,
+    Callback = function(state)
+        getgenv().AutoPlantSaplings = state
+        refreshAllFloatingButtons()
+    end
+})
+
+task.spawn(function()
+    while true do
+        if getgenv().AutoPlantSaplings then
+            pcall(function()
+                local itemsFolder = Workspace:FindFirstChild("Items")
+                local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
+                local requestPlant = remoteEvents and remoteEvents:FindFirstChild("RequestPlantItem")
+                if itemsFolder and requestPlant then
+                    for _, item in ipairs(itemsFolder:GetChildren()) do
+                        if item.Name == "Sapling" then
+                            local part = item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart")
+                            if part then
+                                if not item.PrimaryPart then
+                                    pcall(function() item.PrimaryPart = part end)
+                                end
+                                if remoteEvents:FindFirstChild("RequestStartDraggingItem") then
+                                    remoteEvents.RequestStartDraggingItem:FireServer(item)
+                                end
+                                task.wait(0.1)
+                                requestPlant:InvokeServer(item, part.Position)
+                            end
+                        end
+                    end
+                end
+            end)
+        end
+        task.wait(1)
+    end
 end)
 
--- ============================================================================
--- 6. HỆ THỐNG NÚT NỔI KÉO THẢ TỰ DO (FLOATING BUTTONS)
--- ============================================================================
-local FloatingContainer = Instance.new("Frame")
-FloatingContainer.Name = "FloatingButtonsContainer"
-FloatingContainer.Size = UDim2.fromScale(1, 1)
-FloatingContainer.BackgroundTransparency = 1
-FloatingContainer.Parent = ScreenGui
+safeCall(Tabs.Main, "Section", { Title = "Tự Động Châm Lửa Trại" })
 
-local featureRegistry = {}
+local CAMPFIRE_FUEL_ITEMS = {"Log", "Coal", "Fuel Canister", "Oil Barrel", "Biofuel"}
+getgenv().AutoFuelCampfireList = {}
+getgenv().AutoFuelCampfireOn = false
 
--- Hàm làm bất kỳ GuiObject nào có thể kéo thả tự do bằng chuột hoặc cảm ứng
-local function makeDraggable(guiObj, onDragStateChanged)
-	local dragging = false
-	local moved = false
-	local dragInput = nil
-	local dragStart = Vector2.zero
-	local startPos = UDim2.new()
-
-	guiObj.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			dragging = true
-			moved = false
-			dragStart = input.Position
-			startPos = guiObj.Position
-			if onDragStateChanged then
-				onDragStateChanged(true, false)
-			end
-
-			input.Changed:Connect(function()
-				if input.UserInputState == Enum.UserInputState.End then
-					local wasMoved = moved
-					dragging = false
-					moved = false
-					if onDragStateChanged then
-						onDragStateChanged(false, wasMoved)
-					end
-				end
-			end)
-		end
-	end)
-
-	guiObj.InputChanged:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-			dragInput = input
-		end
-	end)
-
-	UIS.InputChanged:Connect(function(input)
-		if input == dragInput and dragging then
-			local delta = input.Position - dragStart
-			if delta.Magnitude > 5 then
-				moved = true
-			end
-			guiObj.Position = UDim2.new(
-				startPos.X.Scale,
-				startPos.X.Offset + delta.X,
-				startPos.Y.Scale,
-				startPos.Y.Offset + delta.Y
-			)
-		end
-	end)
-end
-
-local function createFloatingButton(cfg)
-	local btn = Instance.new("TextButton")
-	btn.Name = "FloatBtn_" .. cfg.id
-	btn.Size = UDim2.fromOffset(118, 42)
-	btn.Position = cfg.defaultPos
-	btn.BackgroundColor3 = Color3.fromRGB(32, 36, 48)
-	btn.BackgroundTransparency = 0.1
-	btn.Font = Enum.Font.GothamBold
-	btn.TextSize = 12
-	btn.TextColor3 = Color3.fromRGB(245, 247, 255)
-	btn.TextWrapped = true
-	btn.Visible = false
-	btn.Active = true
-	btn.Parent = FloatingContainer
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 10)
-	corner.Parent = btn
-
-	local stroke = Instance.new("UIStroke")
-	stroke.Thickness = 1.5
-	stroke.Color = Color3.fromRGB(90, 98, 125)
-	stroke.Parent = btn
-
-	local function refreshVisual()
-		local active = cfg.getEnabled()
-		btn.Text = cfg.shortName .. ": " .. (active and "ON" or "OFF")
-		btn.BackgroundColor3 = active and Color3.fromRGB(36, 128, 76) or Color3.fromRGB(38, 41, 54)
-		stroke.Color = active and Color3.fromRGB(85, 225, 135) or Color3.fromRGB(95, 102, 128)
-	end
-
-	local justDragged = false
-	makeDraggable(btn, function(isDragging, wasMoved)
-		if not isDragging and wasMoved then
-			justDragged = true
-			task.delay(0.05, function()
-				justDragged = false
-			end)
-		end
-	end)
-
-	btn.MouseButton1Click:Connect(function()
-		if justDragged then return end
-		cfg.setEnabled(not cfg.getEnabled())
-		refreshVisual()
-	end)
-
-	return {
-		button = btn,
-		refreshVisual = refreshVisual,
-	}
-end
-
--- Hàm thêm chức năng vào cả Tab Tiện Ích và Tab ON/OFF (kích hoạt nút nổi)
-local function registerFeature(cfg)
-	local floatObj = createFloatingButton(cfg)
-
-	-- Card trong Tab Tiện Ích
-	local card = Instance.new("Frame")
-	card.Name = "Card_" .. cfg.id
-	card.Size = UDim2.new(1, -6, 0, cfg.hasNumberInput and 74 or 44)
-	card.BackgroundColor3 = Color3.fromRGB(30, 33, 44)
-	card.BorderSizePixel = 0
-	card.Parent = UtilityPage
-
-	local cardCorner = Instance.new("UICorner")
-	cardCorner.CornerRadius = UDim.new(0, 8)
-	cardCorner.Parent = card
-
-	local nameLbl = Instance.new("TextLabel")
-	nameLbl.Size = UDim2.new(1, -96, 0, 32)
-	nameLbl.Position = UDim2.fromOffset(10, 6)
-	nameLbl.BackgroundTransparency = 1
-	nameLbl.Text = cfg.label
-	nameLbl.Font = Enum.Font.GothamBold
-	nameLbl.TextSize = 12
-	nameLbl.TextXAlignment = Enum.TextXAlignment.Left
-	nameLbl.TextColor3 = Color3.fromRGB(238, 240, 250)
-	nameLbl.Parent = card
-
-	local toggleBtn = Instance.new("TextButton")
-	toggleBtn.Size = UDim2.fromOffset(76, 28)
-	toggleBtn.Position = UDim2.new(1, -86, 0, 8)
-	toggleBtn.Font = Enum.Font.GothamBold
-	toggleBtn.TextSize = 11
-	toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	toggleBtn.Parent = card
-
-	local tCorner = Instance.new("UICorner")
-	tCorner.CornerRadius = UDim.new(0, 6)
-	tCorner.Parent = toggleBtn
-
-	local function syncFeatureUI()
-		local en = cfg.getEnabled()
-		toggleBtn.Text = en and "ON" or "OFF"
-		toggleBtn.BackgroundColor3 = en and Color3.fromRGB(42, 148, 88) or Color3.fromRGB(145, 52, 58)
-		floatObj.refreshVisual()
-	end
-
-	toggleBtn.MouseButton1Click:Connect(function()
-		cfg.setEnabled(not cfg.getEnabled())
-		syncFeatureUI()
-	end)
-
-	if cfg.hasNumberInput then
-		local valLbl = Instance.new("TextLabel")
-		valLbl.Size = UDim2.new(0.55, 0, 0, 24)
-		valLbl.Position = UDim2.fromOffset(10, 42)
-		valLbl.BackgroundTransparency = 1
-		valLbl.Text = cfg.paramLabel .. ":"
-		valLbl.Font = Enum.Font.Gotham
-		valLbl.TextSize = 11
-		valLbl.TextXAlignment = Enum.TextXAlignment.Left
-		valLbl.TextColor3 = Color3.fromRGB(190, 195, 215)
-		valLbl.Parent = card
-
-		local box = Instance.new("TextBox")
-		box.Size = UDim2.fromOffset(86, 24)
-		box.Position = UDim2.new(1, -96, 0, 42)
-		box.BackgroundColor3 = Color3.fromRGB(20, 22, 30)
-		box.Text = tostring(cfg.getParam())
-		box.Font = Enum.Font.GothamBold
-		box.TextSize = 11
-		box.TextColor3 = Color3.fromRGB(240, 245, 255)
-		box.ClearTextOnFocus = false
-		box.Parent = card
-
-		local bCorner = Instance.new("UICorner")
-		bCorner.CornerRadius = UDim.new(0, 6)
-		bCorner.Parent = box
-
-		box.FocusLost:Connect(function()
-			local num = tonumber(box.Text)
-			if num then
-				cfg.setParam(num)
-			end
-			box.Text = tostring(cfg.getParam())
-		end)
-	end
-
-	-- Hàng điều khiển Nút Nổi trong Tab ON/OFF
-	local onOffRow = Instance.new("Frame")
-	onOffRow.Name = "FloatRow_" .. cfg.id
-	onOffRow.Size = UDim2.new(1, -6, 0, 46)
-	onOffRow.BackgroundColor3 = Color3.fromRGB(30, 33, 44)
-	onOffRow.BorderSizePixel = 0
-	onOffRow.Parent = OnOffPage
-
-	local rowCorner = Instance.new("UICorner")
-	rowCorner.CornerRadius = UDim.new(0, 8)
-	rowCorner.Parent = onOffRow
-
-	local rowLbl = Instance.new("TextLabel")
-	rowLbl.Size = UDim2.new(1, -138, 1, 0)
-	rowLbl.Position = UDim2.fromOffset(10, 0)
-	rowLbl.BackgroundTransparency = 1
-	rowLbl.Text = "Nút nổi: " .. cfg.shortName
-	rowLbl.Font = Enum.Font.GothamBold
-	rowLbl.TextSize = 12
-	rowLbl.TextXAlignment = Enum.TextXAlignment.Left
-	rowLbl.TextColor3 = Color3.fromRGB(238, 240, 250)
-	rowLbl.Parent = onOffRow
-
-	local resetPosBtn = Instance.new("TextButton")
-	resetPosBtn.Size = UDim2.fromOffset(42, 28)
-	resetPosBtn.Position = UDim2.new(1, -130, 0.5, -14)
-	resetPosBtn.BackgroundColor3 = Color3.fromRGB(52, 56, 74)
-	resetPosBtn.Text = "Reset"
-	resetPosBtn.Font = Enum.Font.GothamBold
-	resetPosBtn.TextSize = 10
-	resetPosBtn.TextColor3 = Color3.fromRGB(220, 225, 245)
-	resetPosBtn.Parent = onOffRow
-
-	local rCorner = Instance.new("UICorner")
-	rCorner.CornerRadius = UDim.new(0, 6)
-	rCorner.Parent = resetPosBtn
-
-	resetPosBtn.MouseButton1Click:Connect(function()
-		floatObj.button.Position = cfg.defaultPos
-	end)
-
-	local floatSwitch = Instance.new("TextButton")
-	floatSwitch.Size = UDim2.fromOffset(76, 28)
-	floatSwitch.Position = UDim2.new(1, -82, 0.5, -14)
-	floatSwitch.Font = Enum.Font.GothamBold
-	floatSwitch.TextSize = 11
-	floatSwitch.TextColor3 = Color3.fromRGB(255, 255, 255)
-	floatSwitch.Parent = onOffRow
-
-	local fsCorner = Instance.new("UICorner")
-	fsCorner.CornerRadius = UDim.new(0, 6)
-	fsCorner.Parent = floatSwitch
-
-	local floatEnabled = false
-	local function syncFloatSwitch()
-		floatObj.button.Visible = floatEnabled
-		floatSwitch.Text = floatEnabled and "ON" or "OFF"
-		floatSwitch.BackgroundColor3 = floatEnabled and Color3.fromRGB(52, 120, 225) or Color3.fromRGB(68, 72, 90)
-		floatObj.refreshVisual()
-	end
-
-	floatSwitch.MouseButton1Click:Connect(function()
-		floatEnabled = not floatEnabled
-		syncFloatSwitch()
-	end)
-
-	cfg.onExternalStateChanged = function()
-		syncFeatureUI()
-	end
-
-	syncFeatureUI()
-	syncFloatSwitch()
-
-	featureRegistry[cfg.id] = {
-		setFloatEnabled = function(state)
-			floatEnabled = (state == true)
-			syncFloatSwitch()
-		end,
-		resetPosition = function()
-			floatObj.button.Position = cfg.defaultPos
-		end,
-	}
-end
-
--- Đăng ký các chức năng vào Tab Tiện Ích + Tab ON/OFF
-registerFeature({
-	id = "AllModIm",
-	label = "All Mod IM",
-	shortName = "Mod IM",
-	defaultPos = UDim2.fromOffset(360, 80),
-	getEnabled = ModImModule.IsEnabled,
-	setEnabled = ModImModule.SetEnabled,
-	hasNumberInput = true,
-	paramLabel = "Phạm vi (MOD_RANGE)",
-	getParam = ModImModule.GetRange,
-	setParam = ModImModule.SetRange,
+safeCall(Tabs.Main, "Dropdown", {
+    Title = "Chọn Nguyên Liệu Châm Lửa Trại",
+    Values = CAMPFIRE_FUEL_ITEMS,
+    Value = {},
+    Multi = true,
+    AllowNone = true,
+    Callback = function(selected)
+        getgenv().AutoFuelCampfireList = {}
+        if type(selected) == "table" then
+            for _, item in ipairs(selected) do
+                getgenv().AutoFuelCampfireList[item] = true
+            end
+        end
+    end
 })
 
-registerFeature({
-	id = "FlyAir",
-	label = "Fly Air (E/Q hoặc ▲/▼)",
-	shortName = "Fly Air",
-	defaultPos = UDim2.fromOffset(360, 132),
-	getEnabled = FlyAirModule.IsEnabled,
-	setEnabled = FlyAirModule.SetEnabled,
-	hasNumberInput = true,
-	paramLabel = "Tốc độ bay (FLY_SPEED)",
-	getParam = FlyAirModule.GetSpeed,
-	setParam = FlyAirModule.SetSpeed,
+safeCall(Tabs.Main, "Toggle", {
+    Title = "Bật Tự Động Châm Lửa Trại",
+    Default = false,
+    Callback = function(state)
+        getgenv().AutoFuelCampfireOn = state
+        refreshAllFloatingButtons()
+    end
 })
 
-registerFeature({
-	id = "FlyDown",
-	label = "Fly Down (NoClip + E/Q)",
-	shortName = "Fly Down",
-	defaultPos = UDim2.fromOffset(360, 184),
-	getEnabled = FlyDownModule.IsEnabled,
-	setEnabled = FlyDownModule.SetEnabled,
-	hasNumberInput = true,
-	paramLabel = "Độ sâu (DOWN_DEPTH)",
-	getParam = FlyDownModule.GetDepth,
-	setParam = FlyDownModule.SetDepth,
-})
+local campfireDropPos = Vector3.new(0, 19, 0)
 
-registerFeature({
-	id = "Speed",
-	label = "Speed (WalkSpeed)",
-	shortName = "Speed",
-	defaultPos = UDim2.fromOffset(360, 236),
-	getEnabled = SpeedModule.IsEnabled,
-	setEnabled = SpeedModule.SetEnabled,
-	hasNumberInput = true,
-	paramLabel = "Tốc độ chạy (WALK_SPEED)",
-	getParam = SpeedModule.GetSpeed,
-	setParam = SpeedModule.SetSpeed,
-})
-
--- Nút bật/tắt tất cả nút nổi nhanh ở cuối Tab ON/OFF
-do
-	local bulkFrame = Instance.new("Frame")
-	bulkFrame.Name = "BulkFloatControls"
-	bulkFrame.Size = UDim2.new(1, -6, 0, 42)
-	bulkFrame.BackgroundColor3 = Color3.fromRGB(26, 29, 38)
-	bulkFrame.BorderSizePixel = 0
-	bulkFrame.Parent = OnOffPage
-
-	local bCorner = Instance.new("UICorner")
-	bCorner.CornerRadius = UDim.new(0, 8)
-	bCorner.Parent = bulkFrame
-
-	local allOnBtn = Instance.new("TextButton")
-	allOnBtn.Size = UDim2.new(0.5, -8, 1, -10)
-	allOnBtn.Position = UDim2.fromOffset(5, 5)
-	allOnBtn.BackgroundColor3 = Color3.fromRGB(46, 130, 215)
-	allOnBtn.Text = "Hiện All Nút Nổi"
-	allOnBtn.Font = Enum.Font.GothamBold
-	allOnBtn.TextSize = 11
-	allOnBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	allOnBtn.Parent = bulkFrame
-
-	local aCorner = Instance.new("UICorner")
-	aCorner.CornerRadius = UDim.new(0, 6)
-	aCorner.Parent = allOnBtn
-
-	local allOffBtn = Instance.new("TextButton")
-	allOffBtn.Size = UDim2.new(0.5, -8, 1, -10)
-	allOffBtn.Position = UDim2.new(0.5, 3, 0, 5)
-	allOffBtn.BackgroundColor3 = Color3.fromRGB(75, 80, 100)
-	allOffBtn.Text = "Ẩn All Nút Nổi"
-	allOffBtn.Font = Enum.Font.GothamBold
-	allOffBtn.TextSize = 11
-	allOffBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	allOffBtn.Parent = bulkFrame
-
-	local oCorner = Instance.new("UICorner")
-	oCorner.CornerRadius = UDim.new(0, 6)
-	oCorner.Parent = allOffBtn
-
-	allOnBtn.MouseButton1Click:Connect(function()
-		for _, item in pairs(featureRegistry) do
-			item.setFloatEnabled(true)
-		end
-	end)
-
-	allOffBtn.MouseButton1Click:Connect(function()
-		for _, item in pairs(featureRegistry) do
-			item.setFloatEnabled(false)
-		end
-	end)
+local function moveItemToPos(item, position)
+    local part = item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart") or item:FindFirstChild("Handle")
+    if not part then return end
+    if not item.PrimaryPart then pcall(function() item.PrimaryPart = part end) end
+    pcall(function()
+        local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
+        if remoteEvents and remoteEvents:FindFirstChild("RequestStartDraggingItem") then
+            remoteEvents.RequestStartDraggingItem:FireServer(item)
+        end
+        task.wait(0.05)
+        item:SetPrimaryPartCFrame(CFrame.new(position))
+        task.wait(0.05)
+        if remoteEvents and remoteEvents:FindFirstChild("StopDraggingItem") then
+            remoteEvents.StopDraggingItem:FireServer(item)
+        end
+    end)
 end
 
--- Đồng bộ callback khi trạng thái chức năng thay đổi từ bên ngoài
-ModImModule.OnStateChanged = function()
-	-- đồng bộ tự động qua getter
+task.spawn(function()
+    while true do
+        if getgenv().AutoFuelCampfireOn then
+            pcall(function()
+                local itemsFolder = Workspace:FindFirstChild("Items")
+                if itemsFolder then
+                    for itemName, enabled in pairs(getgenv().AutoFuelCampfireList) do
+                        if enabled then
+                            for _, item in ipairs(itemsFolder:GetChildren()) do
+                                if item.Name == itemName then
+                                    moveItemToPos(item, campfireDropPos)
+                                end
+                            end
+                        end
+                    end
+                end
+            end)
+        end
+        task.wait(2)
+    end
+end)
+
+safeCall(Tabs.Main, "Section", { Title = "Máy Nén Vật Phẩm Tự Động" })
+
+local itemsToCompress = {
+    "Bolt", "Sheet Metal", "UFO Junk", "UFO Component", "Broken Fan",
+    "Log", "Broken Radio", "Broken Microwave", "Tyre", "Metal Chair",
+    "Old Car Engine", "Washing Machine", "Cultist Experiment", "Cultist Prototype", "UFO Scrap"
+}
+
+getgenv().AutoWoodCompressList = {}
+getgenv().AutoWoodCompressOn = false
+local woodCutterPos = Vector3.new(21.15, 19, -6.12)
+
+safeCall(Tabs.Main, "Dropdown", {
+    Title = "Chọn Vật Phẩm Tự Động Nén",
+    Values = itemsToCompress,
+    Value = {},
+    Multi = true,
+    AllowNone = true,
+    Callback = function(selected)
+        getgenv().AutoWoodCompressList = {}
+        if type(selected) == "table" then
+            for _, item in ipairs(selected) do
+                getgenv().AutoWoodCompressList[item] = true
+            end
+        end
+    end
+})
+
+safeCall(Tabs.Main, "Toggle", {
+    Title = "Bật Tự Động Nén Vật Phẩm",
+    Default = false,
+    Callback = function(state)
+        getgenv().AutoWoodCompressOn = state
+        refreshAllFloatingButtons()
+    end
+})
+
+task.spawn(function()
+    while true do
+        if getgenv().AutoWoodCompressOn then
+            pcall(function()
+                local itemsFolder = Workspace:FindFirstChild("Items")
+                if itemsFolder then
+                    for itemName, enabled in pairs(getgenv().AutoWoodCompressList) do
+                        if enabled then
+                            for _, item in ipairs(itemsFolder:GetChildren()) do
+                                if item.Name == itemName then
+                                    moveItemToPos(item, woodCutterPos)
+                                end
+                            end
+                        end
+                    end
+                end
+            end)
+        end
+        task.wait(2)
+    end
+end)
+
+safeCall(Tabs.Main, "Section", { Title = "Tự Động Ăn Uống" })
+
+local ITEM_GROUPS = {
+    Food = {"Carrot", "Apple", "Berry", "Corn", "Pumpkin", "Chili", "Stew", "Hearty Stew", "Meat? Sandwich"}
+}
+
+getgenv().autoConsumeList = {}
+for _, item in ipairs(ITEM_GROUPS.Food) do
+    getgenv().autoConsumeList[item] = false
+end
+
+local AUTO_CONSUME_ENABLED = false
+local MAX_ITEM_DISTANCE = 200
+
+local function consume(item)
+    pcall(function()
+        local rem = ReplicatedStorage:FindFirstChild("RemoteEvents")
+        local req = rem and rem:FindFirstChild("RequestConsumeItem")
+        if req then
+            req:InvokeServer(item)
+        end
+    end)
+end
+
+local function findNearestFoodItem()
+    local character = LocalPlayer.Character
+    local rootPart = character and character:FindFirstChild("HumanoidRootPart")
+    local items = Workspace:FindFirstChild("Items")
+    if not rootPart or not items then return nil end
+    local closestItem, closestDistance = nil, math.huge
+    for _, item in pairs(items:GetChildren()) do
+        if getgenv().autoConsumeList[item.Name] then
+            local part = item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart")
+            if part then
+                local distance = (rootPart.Position - part.Position).Magnitude
+                if distance < closestDistance and distance <= MAX_ITEM_DISTANCE then
+                    closestItem = item
+                    closestDistance = distance
+                end
+            end
+        end
+    end
+    return closestItem
+end
+
+local function consumeInventoryFood()
+    local inventory = LocalPlayer:FindFirstChild("Inventory")
+    if not inventory then return end
+    for foodName, enabled in pairs(getgenv().autoConsumeList) do
+        if enabled then
+            local item = inventory:FindFirstChild(foodName)
+            if item and (item:GetAttribute("RestoreHunger") or item:GetAttribute("RestoreHealth")) then
+                consume(item)
+            end
+        end
+    end
+end
+
+task.spawn(function()
+    while true do
+        if AUTO_CONSUME_ENABLED then
+            consumeInventoryFood()
+            local item = findNearestFoodItem()
+            if item and (item:GetAttribute("RestoreHunger") or item:GetAttribute("RestoreHealth")) then
+                consume(item)
+            end
+        end
+        task.wait(0.3)
+    end
+end)
+
+safeCall(Tabs.Main, "Dropdown", {
+    Title = "Chọn Thức Ăn Tự Dùng",
+    Values = ITEM_GROUPS.Food,
+    Value = {},
+    Multi = true,
+    AllowNone = true,
+    Callback = function(selected)
+        getgenv().autoConsumeList = {}
+        if type(selected) == "table" then
+            for _, food in ipairs(selected) do
+                getgenv().autoConsumeList[food] = true
+            end
+        end
+    end
+})
+
+safeCall(Tabs.Main, "Toggle", {
+    Title = "Bật Tự Động Ăn Uống",
+    Default = false,
+    Callback = function(state)
+        AUTO_CONSUME_ENABLED = state
+        refreshAllFloatingButtons()
+    end
+})
+
+safeCall(Tabs.Main, "Section", { Title = "Tự Động Nhặt Đồ Vào Túi" })
+
+local AUTO_COLLECT_ITEM_GROUPS = {
+    Food = {"Carrot", "Apple", "Berry", "Cake", "Pumpkin", "Corn", "Ribs", "Meat? Sandwich"},
+    Fuel = {"Fuel Canister", "Coal", "Sapling", "Log", "Oil Barrel", "Biofuel"},
+    Scrappable = {"Alpha Wolf Corpse", "Wolf Corpse", "UFO Junk", "Sheet Metal", "Bolt", "Broken Fan", "UFO Component", "Broken Radio", "Tyre", "Broken Microwave", "Old Car Engine", "Metal Chair", "Cultist Prototype", "Cultist Experiment", "Washing Machine", "UFO Scrap"},
+    Other = {"Bandage", "Revolver Ammo", "Lost Child", "Item Chest", "Rifle Ammo", "Rifle"}
+}
+
+local allAutoCollectItems = {}
+for _, items in pairs(AUTO_COLLECT_ITEM_GROUPS) do
+    for _, item in ipairs(items) do
+        table.insert(allAutoCollectItems, item)
+    end
+end
+
+local collectToggles_AutoCollect = {}
+for _, item in ipairs(allAutoCollectItems) do
+    collectToggles_AutoCollect[item] = false
+end
+
+local function getSack()
+    local inv = LocalPlayer:FindFirstChild("Inventory")
+    if not inv then return nil end
+    return inv:FindFirstChild("Old Sack") or inv:FindFirstChild("Good Sack") or inv:FindFirstChild("Giant Sack")
+end
+
+local function storeItem(item)
+    local sack = getSack()
+    if not sack then return end
+    pcall(function()
+        local rem = ReplicatedStorage:FindFirstChild("RemoteEvents")
+        local req = rem and rem:FindFirstChild("RequestBagStoreItem")
+        if req then
+            req:InvokeServer(sack, item)
+        end
+    end)
+end
+
+local function findNearestItem()
+    local character = LocalPlayer.Character
+    local rootPart = character and character:FindFirstChild("HumanoidRootPart")
+    local items = Workspace:FindFirstChild("Items")
+    if not rootPart or not items then return nil end
+    local closestItem, closestDistance = nil, math.huge
+    for itemName, enabled in pairs(collectToggles_AutoCollect) do
+        if enabled then
+            for _, item in pairs(items:GetChildren()) do
+                if item.Name == itemName then
+                    local part = item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart")
+                    if part then
+                        local distance = (rootPart.Position - part.Position).Magnitude
+                        if distance < closestDistance and distance <= MAX_ITEM_DISTANCE then
+                            closestItem = item
+                            closestDistance = distance
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return closestItem
+end
+
+local AUTO_COLLECT_ENABLED = false
+
+function startAutoCollect()
+    if AUTO_COLLECT_ENABLED then return end
+    AUTO_COLLECT_ENABLED = true
+    task.spawn(function()
+        while AUTO_COLLECT_ENABLED do
+            local item = findNearestItem()
+            if item then
+                storeItem(item)
+            end
+            task.wait(0.3)
+        end
+    end)
+end
+
+function stopAutoCollect()
+    AUTO_COLLECT_ENABLED = false
+end
+
+safeCall(Tabs.Main, "Dropdown", {
+    Title = "Chọn Vật Phẩm Tự Nhặt",
+    Values = allAutoCollectItems,
+    Value = {},
+    Multi = true,
+    AllowNone = true,
+    Callback = function(selected)
+        for _, item in ipairs(allAutoCollectItems) do
+            collectToggles_AutoCollect[item] = type(selected) == "table" and (table.find(selected, item) ~= nil)
+        end
+    end
+})
+
+safeCall(Tabs.Main, "Toggle", {
+    Title = "Bật Tự Động Nhặt Đồ",
+    Default = false,
+    Callback = function(state)
+        if state then
+            startAutoCollect()
+        else
+            stopAutoCollect()
+        end
+        refreshAllFloatingButtons()
+    end
+})
+
+-- =========================================================
+-- TAB DỊCH CHUYỂN
+-- =========================================================
+safeCall(Tabs.Teleport, "Section", { Title = "Địa Điểm Dịch Chuyển" })
+
+safeCall(Tabs.Teleport, "Button", {
+    Title = "Dịch Chuyển Về Lửa Trại",
+    Callback = function()
+        local char = LocalPlayer.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if hrp then
+            hrp.CFrame = CFrame.new(
+                13.287363052368164, 3.999999761581421, 0.36212217807769775,
+                0.6022269129753113, -2.275036159460342e-08, 0.7983249425888062,
+                6.430457055728311e-09, 1, 2.364672191390582e-08,
+                -0.7983249425888062, -9.1070981866892e-09, 0.6022269129753113
+            )
+        end
+    end
+})
+
+safeCall(Tabs.Teleport, "Button", {
+    Title = "Dịch Chuyển Đến Thương Nhân",
+    Callback = function()
+        local pos = Vector3.new(-37.08, 3.98, -16.33)
+        local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+        if hrp then
+            hrp.CFrame = CFrame.new(pos)
+        end
+    end
+})
+
+safeCall(Tabs.Teleport, "Button", {
+    Title = "Dịch Chuyển Đến Cây Ngẫu Nhiên",
+    Callback = function()
+        local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+        local map = Workspace:FindFirstChild("Map")
+        if not hrp or not map then return end
+        local foliage = map:FindFirstChild("Foliage") or map:FindFirstChild("Landmarks")
+        if not foliage then return end
+        local trees = {}
+        for _, obj in ipairs(foliage:GetChildren()) do
+            if obj.Name == "Small Tree" and obj:IsA("Model") then
+                local trunk = obj:FindFirstChild("Trunk") or obj.PrimaryPart
+                if trunk then
+                    table.insert(trees, trunk)
+                end
+            end
+        end
+        if #trees > 0 then
+            local trunk = trees[math.random(1, #trees)]
+            local targetPosition = trunk.CFrame.Position + trunk.CFrame.RightVector * 3
+            hrp.CFrame = CFrame.new(targetPosition)
+        end
+    end
+})
+
+safeCall(Tabs.Teleport, "Button", {
+    Title = "Dịch Chuyển Đến Đe Rèn",
+    Callback = function()
+        pcall(function()
+            local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+            local target = Workspace.Map.Landmarks.ToolWorkshop.Building:GetChildren()[13]
+            if target and target:FindFirstChild("Union") and hrp then
+                hrp.CFrame = target.Union.CFrame
+            end
+        end)
+    end
+})
+
+safeCall(Tabs.Teleport, "Button", {
+    Title = "Dịch Chuyển Đến Pháo Đài",
+    Callback = function()
+        pcall(function()
+            local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+            local target = Workspace.Map.Landmarks.Stronghold.Building.Sign.ScaledModel
+            if hrp and target then
+                hrp.CFrame = target:GetPivot()
+            end
+        end)
+    end
+})
+
+-- =========================================================
+-- TAB KÉO VẬT PHẨM
+-- =========================================================
+safeCall(Tabs.Bring, "Section", { Title = "Mở Rương & Kéo Đồ" })
+
+local autoOpenChests = false
+safeCall(Tabs.Bring, "Toggle", {
+    Title = "Tự Động Mở Rương",
+    Default = false,
+    Callback = function(state)
+        autoOpenChests = state
+        refreshAllFloatingButtons()
+        if state then
+            task.spawn(function()
+                while autoOpenChests do
+                    pcall(function()
+                        local chests = Workspace:FindFirstChild("Items")
+                        if chests then
+                            for _, chest in ipairs(chests:GetChildren()) do
+                                if chest:IsA("Model") and chest.Name:match("^Item Chest%d*$") then
+                                    local prompt = chest:FindFirstChildWhichIsA("ProximityPrompt", true)
+                                    if prompt and fireproximityprompt then
+                                        fireproximityprompt(prompt, 3)
+                                    end
+                                end
+                            end
+                        end
+                    end)
+                    task.wait(2)
+                end
+            end)
+        end
+    end
+})
+
+local BRING_OPTIONS = {
+    "Kéo Tất Cả Vật Phẩm", "Tự Động Nướng Thịt", "Kéo Gỗ", "Kéo Trẻ Lạc", "Súng Lục (Revolver)",
+    "Súng Trường (Rifle)", "Đạn Súng Trường", "Đạn Súng Lục", "Kiếm Katana", "Cưa Máy", "Chùy Gai (Morningstar)",
+    "Súng ShotGun Chiến Thuật", "Phi Tiêu Kunai", "Khiên Chống Bạo Động", "Giáo (Spear)", "Rìu Tốt", "Rìu Mạnh", "Giáp Da",
+    "Giáp Sắt", "Giáp Gai", "Chồng Tiền Xu", "Băng Gạc", "Hộp Cứu Thương", "Túi Tốt", "Túi Khổng Lồ",
+    "Động Cơ Xe Hơi", "Quạt Hỏng", "Đài Hỏng", "Tấm Kim Loại", "Lốp Xe", "Than Đá", "Bình Nhiên Liệu",
+    "Nhiên Liệu Sinh Học", "Thùng Dầu", "Da Sói", "Da Sói Đầu Đàn", "Da Gấu", "Ngọc Giáo Đồ",
+    "Nguyên Mẫu Giáo Đồ", "Thí Nghiệm Giáo Đồ", "Đèn Pin Cũ", "Đèn Pin Mạnh", "Chân Thỏ",
+    "Rìu Băng", "Xương Sườn", "Kiếm Băng", "Kiếm Laser", "Phi Tiêu Băng", "Quả Cầu Tuyết", "Súng Tia",
+    "Pháo Laser", "Giáp Ngoài Hành Tinh", "Rác UFO", "Linh Kiện UFO", "Phế Liệu UFO", "Ngọc Rừng", "Da Cáo Tuyết"
+}
+
+local BRING_CALLBACKS = {}
+
+BRING_CALLBACKS["Kéo Tất Cả Vật Phẩm"] = function()
+    local items = Workspace:FindFirstChild("Items")
+    local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+    if not items or not hrp then return end
+    for _, item in ipairs(items:GetChildren()) do
+        local part = item:FindFirstChildWhichIsA("BasePart") or (item:IsA("BasePart") and item)
+        if part then
+            pcall(function() part.CFrame = hrp.CFrame + Vector3.new(0, 3, 0) end)
+        end
+    end
+end
+
+BRING_CALLBACKS["Tự Động Nướng Thịt"] = function()
+    local items = Workspace:FindFirstChild("Items")
+    if not items then return end
+    local campfirePos = Vector3.new(1.87, 4.33, -3.67)
+    for _, item in pairs(items:GetChildren()) do
+        if (item:IsA("Model") or item:IsA("BasePart")) and item.Name:lower():find("meat") then
+            local part = item:FindFirstChildWhichIsA("BasePart") or item
+            if part then
+                pcall(function() part.CFrame = CFrame.new(campfirePos + Vector3.new(math.random(-2,2), 0.5, math.random(-2,2))) end)
+            end
+        end
+    end
+end
+
+BRING_CALLBACKS["Kéo Gỗ"] = function()
+    local items = Workspace:FindFirstChild("Items")
+    local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+    if not items or not root then return end
+    for _, item in pairs(items:GetChildren()) do
+        if item.Name:lower():find("log") and item:IsA("Model") then
+            local main = item:FindFirstChildWhichIsA("BasePart")
+            if main then
+                pcall(function() main.CFrame = root.CFrame * CFrame.new(math.random(-5,5), 0, math.random(-5,5)) end)
+            end
+        end
+    end
+end
+
+local function bringByName(name)
+    local items = Workspace:FindFirstChild("Items")
+    local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+    if not items or not hrp then return end
+    for _, item in ipairs(items:GetChildren()) do
+        if item:IsA("Model") and item.Name:lower():find(name) then
+            local part = item:FindFirstChildWhichIsA("BasePart")
+            if part then
+                pcall(function() part.CFrame = hrp.CFrame + Vector3.new(0, 2, 0) end)
+            end
+        end
+    end
+end
+
+BRING_CALLBACKS["Kéo Trẻ Lạc"] = function()
+    local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    for _, model in ipairs(Workspace:GetDescendants()) do
+        if model:IsA("Model") and model.Name:lower():find("lost") and model:FindFirstChild("HumanoidRootPart") then
+            pcall(function() model:PivotTo(hrp.CFrame + Vector3.new(0, 2, 0)) end)
+        end
+    end
+end
+
+local BY_NAME_LIST = {
+    ["Súng Lục (Revolver)"] = "revolver", ["Súng Trường (Rifle)"] = "rifle", ["Đạn Súng Trường"] = "rifle ammo",
+    ["Đạn Súng Lục"] = "revolver ammo", ["Kiếm Katana"] = "katana", ["Cưa Máy"] = "chainsaw",
+    ["Chùy Gai (Morningstar)"] = "morningstar", ["Súng ShotGun Chiến Thuật"] = "tactical shotgun",
+    ["Phi Tiêu Kunai"] = "kunai", ["Khiên Chống Bạo Động"] = "riot shield", ["Giáo (Spear)"] = "spear",
+    ["Rìu Tốt"] = "good axe", ["Rìu Mạnh"] = "strong axe", ["Giáp Da"] = "leather armor",
+    ["Giáp Sắt"] = "iron armor", ["Giáp Gai"] = "thorn armor", ["Chồng Tiền Xu"] = "coin stack",
+    ["Băng Gạc"] = "bandage", ["Hộp Cứu Thương"] = "medkit", ["Túi Tốt"] = "good sack",
+    ["Túi Khổng Lồ"] = "giant sack", ["Động Cơ Xe Hơi"] = "car engine", ["Quạt Hỏng"] = "broken fan",
+    ["Đài Hỏng"] = "broken radio", ["Tấm Kim Loại"] = "sheet metal", ["Lốp Xe"] = "tyre",
+    ["Than Đá"] = "coal", ["Bình Nhiên Liệu"] = "fuel canister", ["Nhiên Liệu Sinh Học"] = "biofuel",
+    ["Thùng Dầu"] = "oil barrel", ["Da Sói"] = "wolf pelt", ["Da Sói Đầu Đàn"] = "alpha wolf pelt",
+    ["Da Gấu"] = "bear pelt", ["Ngọc Giáo Đồ"] = "cultist gem", ["Nguyên Mẫu Giáo Đồ"] = "cultist prototype",
+    ["Thí Nghiệm Giáo Đồ"] = "cultist experiment", ["Đèn Pin Cũ"] = "old flashlight",
+    ["Đèn Pin Mạnh"] = "strong flashlight", ["Chân Thỏ"] = "rabbit foot", ["Rìu Băng"] = "ice axe",
+    ["Xương Sườn"] = "ribs", ["Kiếm Băng"] = "ice sword", ["Kiếm Laser"] = "laser sword",
+    ["Phi Tiêu Băng"] = "frozen shuriken", ["Quả Cầu Tuyết"] = "snowball", ["Súng Tia"] = "ray gun",
+    ["Pháo Laser"] = "laser cannon", ["Giáp Ngoài Hành Tinh"] = "alien armor", ["Rác UFO"] = "ufo junk",
+    ["Linh Kiện UFO"] = "ufo component", ["Phế Liệu UFO"] = "ufo scrap", ["Ngọc Rừng"] = "forest gem",
+    ["Da Cáo Tuyết"] = "arctic fox pelt"
+}
+
+for option, name in pairs(BY_NAME_LIST) do
+    BRING_CALLBACKS[option] = function()
+        bringByName(name)
+    end
+end
+
+local selectedBring = BRING_OPTIONS[1]
+
+safeCall(Tabs.Bring, "Dropdown", {
+    Title = "Chọn Vật Phẩm Muốn Kéo",
+    Values = BRING_OPTIONS,
+    Value = BRING_OPTIONS[1],
+    Multi = false,
+    AllowNone = false,
+    Callback = function(choice)
+        selectedBring = choice
+    end
+})
+
+safeCall(Tabs.Bring, "Button", {
+    Title = "Kéo Vật Phẩm Đã Chọn",
+    Callback = function()
+        local cb = BRING_CALLBACKS[selectedBring]
+        if cb then cb() end
+    end
+})
+
+-- =========================================================
+-- TAB VÙNG ĐÁNH (HITBOX)
+-- =========================================================
+safeCall(Tabs.Hitbox, "Section", { Title = "Mở Rộng Vùng Đánh Quái" })
+
+local hitboxSettings = {
+    Wolf = false, Bunny = false, Cultist = false, Bear = false,
+    PolarBear = false, ArcticFox = false, Mammoth = false, Alien = false,
+    AlienElite = false, Show = false, Size = 10
+}
+
+local function updateHitboxForModel(model)
+    local root = model:FindFirstChild("HumanoidRootPart")
+    if not root then return end
+    local name = model.Name:lower()
+    local shouldResize =
+        (hitboxSettings.Wolf and (name:find("wolf") or name:find("alpha"))) or
+        (hitboxSettings.Bunny and name:find("bunny")) or
+        (hitboxSettings.Cultist and (name:find("cultist") or name:find("cross"))) or
+        (hitboxSettings.Bear and name:find("bear")) or
+        (hitboxSettings.PolarBear and name:find("polar")) or
+        (hitboxSettings.ArcticFox and (name:find("arctic") or name:find("fox"))) or
+        (hitboxSettings.Mammoth and name:find("mammoth")) or
+        (hitboxSettings.Alien and name:find("alien")) or
+        (hitboxSettings.AlienElite and name:find("elite"))
+
+    if shouldResize then
+        pcall(function()
+            root.Size = Vector3.new(hitboxSettings.Size, hitboxSettings.Size, hitboxSettings.Size)
+            root.Transparency = hitboxSettings.Show and 0.5 or 1
+            root.Color = Color3.fromRGB(255, 255, 255)
+            root.Material = Enum.Material.Neon
+            root.CanCollide = false
+        end)
+    end
+end
+
+task.spawn(function()
+    while true do
+        pcall(function()
+            for _, model in ipairs(Workspace:GetDescendants()) do
+                if model:IsA("Model") and model:FindFirstChild("HumanoidRootPart") then
+                    updateHitboxForModel(model)
+                end
+            end
+        end)
+        task.wait(2)
+    end
+end)
+
+safeCall(Tabs.Hitbox, "Toggle", {Title = "Mở Rộng Hitbox Sói", Default = false, Callback = function(val) hitboxSettings.Wolf = val end})
+safeCall(Tabs.Hitbox, "Toggle", {Title = "Mở Rộng Hitbox Thỏ", Default = false, Callback = function(val) hitboxSettings.Bunny = val end})
+safeCall(Tabs.Hitbox, "Toggle", {Title = "Mở Rộng Hitbox Giáo Đồ", Default = false, Callback = function(val) hitboxSettings.Cultist = val end})
+safeCall(Tabs.Hitbox, "Toggle", {Title = "Mở Rộng Hitbox Gấu", Default = false, Callback = function(val) hitboxSettings.Bear = val end})
+safeCall(Tabs.Hitbox, "Toggle", {Title = "Mở Rộng Hitbox Gấu Bắc Cực", Default = false, Callback = function(val) hitboxSettings.PolarBear = val end})
+safeCall(Tabs.Hitbox, "Toggle", {Title = "Mở Rộng Hitbox Cáo Tuyết", Default = false, Callback = function(val) hitboxSettings.ArcticFox = val end})
+safeCall(Tabs.Hitbox, "Toggle", {Title = "Mở Rộng Hitbox Voi Ma Mút", Default = false, Callback = function(val) hitboxSettings.Mammoth = val end})
+safeCall(Tabs.Hitbox, "Toggle", {Title = "Mở Rộng Hitbox Người Ngoài Hành Tinh", Default = false, Callback = function(val) hitboxSettings.Alien = val end})
+safeCall(Tabs.Hitbox, "Toggle", {Title = "Mở Rộng Hitbox Tinh Anh Ngoài Hành Tinh", Default = false, Callback = function(val) hitboxSettings.AlienElite = val end})
+safeCall(Tabs.Hitbox, "Slider", {Title = "Kích Thước Hitbox", Value = {Min = 2, Max = 50, Default = 10}, Step = 1, Callback = function(val) hitboxSettings.Size = tonumber(val) or 10 end})
+safeCall(Tabs.Hitbox, "Toggle", {Title = "Hiển Thị Khung Hitbox", Default = false, Callback = function(val) hitboxSettings.Show = val end})
+
+-- =========================================================
+-- TAB TỰ ĐỘNG FARM NGÀY
+-- =========================================================
+safeCall(Tabs.AutoDays, "Section", { Title = "Tự Động Cày Ngày" })
+
+local autoDaysActive = false
+
+safeCall(Tabs.AutoDays, "Toggle", {
+    Title = "Kích Hoạt Tự Động Cày Ngày",
+    Default = false,
+    Callback = function(state)
+        autoDaysActive = state
+        refreshAllFloatingButtons()
+        if state then
+            task.spawn(function()
+                local VirtualInputManager = game:GetService("VirtualInputManager")
+                local center = Vector3.new(0.25, 7.82, -0.65)
+                local platformPosition = Vector3.new(-1.88, -40.59, 3.62)
+                local maxRadius = 1500
+                local radiusStep = 50
+                local angleStep = 10
+                local delay = 0.05
+                local carrotIterations = 15
+
+                local function ensurePlatform()
+                    if not Workspace:FindFirstChild("SafePlatform") then
+                        local platform = Instance.new("Part")
+                        platform.Size = Vector3.new(10, 1, 10)
+                        platform.Position = platformPosition - Vector3.new(0, 0.5, 0)
+                        platform.Anchored = true
+                        platform.Name = "SafePlatform"
+                        platform.Parent = Workspace
+                    end
+                end
+
+                local function lookAt(target)
+                    pcall(function()
+                        if Camera and target then
+                            Camera.CFrame = CFrame.new(Camera.CFrame.Position, target.Position)
+                        end
+                    end)
+                end
+
+                local function circleMovement(duration)
+                    local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                    if not root then return end
+                    local startTime = tick()
+                    while tick() - startTime < duration and autoDaysActive do
+                        for radius = 0, maxRadius, radiusStep do
+                            for angleDeg = 0, 360, angleStep do
+                                if not autoDaysActive then return end
+                                local angleRad = math.rad(angleDeg)
+                                local x = center.X + radius * math.cos(angleRad)
+                                local z = center.Z + radius * math.sin(angleRad)
+                                pcall(function() root.CFrame = CFrame.new(x, center.Y, z) end)
+                                task.wait(delay)
+                                if tick() - startTime >= duration then return end
+                            end
+                        end
+                    end
+                end
+
+                local function collectCarrots(times)
+                    local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                    if not root then return end
+                    for _ = 1, times do
+                        if not autoDaysActive then return end
+                        local items = {}
+                        local itemsFolder = Workspace:FindFirstChild("Items")
+                        local mapFolder = Workspace:FindFirstChild("Map")
+                        local foliageFolder = mapFolder and mapFolder:FindFirstChild("Foliage")
+                        local carrot = itemsFolder and itemsFolder:FindFirstChild("Carrot")
+                        local patch = foliageFolder and foliageFolder:FindFirstChild("Carrot Patch")
+                        local berry = itemsFolder and itemsFolder:FindFirstChild("Berry")
+                        if carrot then table.insert(items, carrot) end
+                        if patch then table.insert(items, patch) end
+                        if berry then table.insert(items, berry) end
+                        for _, target in ipairs(items) do
+                            if not autoDaysActive then return end
+                            local part = target:IsA("Model") and target.PrimaryPart or target
+                            if part then
+                                local direction = (part.Position - root.Position).Unit
+                                local offsetPos = part.Position - direction * 2
+                                pcall(function() root.CFrame = CFrame.new(offsetPos + Vector3.new(0, 2, 0)) end)
+                                lookAt(part)
+                                pcall(function()
+                                    if VirtualInputManager then
+                                        VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+                                        task.wait(0.1)
+                                        VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+                                    end
+                                end)
+                                break
+                            end
+                        end
+                        task.wait(0.2)
+                    end
+                end
+
+                ensurePlatform()
+                circleMovement(80)
+                if not autoDaysActive then return end
+                local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                if root then pcall(function() root.CFrame = CFrame.new(platformPosition) end) end
+                task.wait(60)
+                while autoDaysActive do
+                    collectCarrots(carrotIterations)
+                    if not autoDaysActive then break end
+                    root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                    if root then pcall(function() root.CFrame = CFrame.new(platformPosition) end) end
+                    task.wait(60)
+                end
+            end)
+        else
+            local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                pcall(function() hrp.CFrame = CFrame.new(traderPos) end)
+            end
+        end
+    end
+})
+
+safeCall(Tabs.AutoDays, "Section", { Title = "Tự Động Nướng Thức Ăn" })
+
+local campfireDropPos = Vector3.new(0, 19, 0)
+local autoCookItems = { "Morsel", "Steak", "Ribs" }
+getgenv().AutoDaysAutoCookEnabled = false
+
+safeCall(Tabs.AutoDays, "Toggle", {
+    Title = "Bật Tự Động Nướng Thức Ăn",
+    Default = false,
+    Callback = function(state)
+        getgenv().AutoDaysAutoCookEnabled = state
+        refreshAllFloatingButtons()
+    end
+})
+
+task.spawn(function()
+    while true do
+        if getgenv().AutoDaysAutoCookEnabled then
+            pcall(function()
+                local folder = Workspace:FindFirstChild("Items")
+                local remotes = ReplicatedStorage:FindFirstChild("RemoteEvents")
+                if folder then
+                    for _, itemName in ipairs(autoCookItems) do
+                        for _, item in ipairs(folder:GetChildren()) do
+                            if item.Name == itemName then
+                                local part = item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart") or item:FindFirstChild("Handle")
+                                if part then
+                                    if not item.PrimaryPart then
+                                        pcall(function() item.PrimaryPart = part end)
+                                    end
+                                    if remotes and remotes:FindFirstChild("RequestStartDraggingItem") then
+                                        remotes.RequestStartDraggingItem:FireServer(item)
+                                    end
+                                    task.wait(0.05)
+                                    item:SetPrimaryPartCFrame(CFrame.new(campfireDropPos))
+                                    task.wait(0.05)
+                                    if remotes and remotes:FindFirstChild("StopDraggingItem") then
+                                        remotes.StopDraggingItem:FireServer(item)
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end)
+        end
+        task.wait(2.5)
+    end
+end)
+
+-- =========================================================
+-- TAB TIÊU DIỆT QUÁI (KILL ALL)
+-- =========================================================
+safeCall(Tabs.KillAll, "Section", { Title = "Tự Động Đánh Quanh Người" })
+
+getgenv().KillAuraActive = false
+getgenv().KillAuraRadius = 100
+
+local toolsDamageIDs = {
+    ["Old Axe"] = "1_8982038982",
+    ["Good Axe"] = "112_8982038982",
+    ["Strong Axe"] = "116_8982038982",
+    ["Chainsaw"] = "647_8992824875",
+    ["Spear"] = "196_8999010016"
+}
+
+local function getAnyToolWithDamageID()
+    local inventory = LocalPlayer:FindFirstChild("Inventory")
+    if not inventory then return nil, nil end
+    for toolName, damageID in pairs(toolsDamageIDs) do
+        local tool = inventory:FindFirstChild(toolName)
+        if tool then
+            return tool, damageID
+        end
+    end
+    return nil, nil
+end
+
+local function equipTool(tool)
+    pcall(function()
+        local remotes = ReplicatedStorage:FindFirstChild("RemoteEvents")
+        local equipRem = remotes and remotes:FindFirstChild("EquipItemHandle")
+        if tool and equipRem then
+            equipRem:FireServer("FireAllClients", tool)
+        end
+    end)
+end
+
+safeCall(Tabs.KillAll, "Toggle", {
+    Title = "Tự Động Đánh Quanh Người (Kill Aura)",
+    Default = false,
+    Callback = function(state)
+        getgenv().KillAuraActive = state
+        refreshAllFloatingButtons()
+    end
+})
+
+safeCall(Tabs.KillAll, "Slider", {
+    Title = "Phạm Vi Kill Aura",
+    Step = 1,
+    Value = {Min = 10, Max = 150, Default = 100},
+    Callback = function(val)
+        getgenv().KillAuraRadius = tonumber(val) or 100
+    end
+})
+
+task.spawn(function()
+    while true do
+        if getgenv().KillAuraActive then
+            pcall(function()
+                local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                local charsFolder = Workspace:FindFirstChild("Characters")
+                local remotes = ReplicatedStorage:FindFirstChild("RemoteEvents")
+                local dmgRemote = remotes and remotes:FindFirstChild("ToolDamageObject")
+                if hrp and charsFolder and dmgRemote then
+                    local tool, damageID = getAnyToolWithDamageID()
+                    if tool and damageID then
+                        equipTool(tool)
+                        for _, mob in ipairs(charsFolder:GetChildren()) do
+                            if mob:IsA("Model") then
+                                local part = mob:FindFirstChildWhichIsA("BasePart")
+                                if part and (part.Position - hrp.Position).Magnitude <= tonumber(getgenv().KillAuraRadius) then
+                                    dmgRemote:InvokeServer(mob, tool, damageID, CFrame.new(part.Position))
+                                end
+                            end
+                        end
+                    end
+                end
+            end)
+        end
+        task.wait(0.1)
+    end
+end)
+
+-- =========================================================
+-- TAB TIỆN ÍCH (CHỈ SỐ, HIỂN THỊ + ALL MOD IM, FLY AIR, FLY DOWN, SPEED)
+-- =========================================================
+safeCall(Tabs.Misc, "Section", { Title = "Chỉ Số & Hiển Thị" })
+
+getgenv().speedEnabled = false
+getgenv().speedValue = 28
+
+safeCall(Tabs.Misc, "Toggle", {
+    Title = "Tăng Tốc Chạy",
+    Default = false,
+    Callback = function(v)
+        getgenv().speedEnabled = v
+        local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid")
+        if hum then hum.WalkSpeed = v and getgenv().speedValue or 16 end
+        refreshAllFloatingButtons()
+    end
+})
+
+safeCall(Tabs.Misc, "Slider", {
+    Title = "Tốc Độ Chạy",
+    Value = {Min = 16, Max = 600, Default = 28},
+    Step = 1,
+    Callback = function(val)
+        getgenv().speedValue = tonumber(val) or 28
+        if getgenv().speedEnabled then
+            local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid")
+            if hum then hum.WalkSpeed = getgenv().speedValue end
+        end
+    end
+})
+
+getgenv().jpEnabled = false
+getgenv().jpValue = 60
+
+safeCall(Tabs.Misc, "Toggle", {
+    Title = "Tăng Lực Nhảy",
+    Default = false,
+    Callback = function(v)
+        getgenv().jpEnabled = v
+        local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid")
+        if hum then
+            hum.JumpPower = v and getgenv().jpValue or 50
+        end
+        refreshAllFloatingButtons()
+    end
+})
+
+safeCall(Tabs.Misc, "Slider", {
+    Title = "Sức Nhảy",
+    Value = {Min = 50, Max = 300, Default = 60},
+    Step = 1,
+    Callback = function(val)
+        getgenv().jpValue = tonumber(val) or 60
+        if getgenv().jpEnabled then
+            local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid")
+            if hum then
+                hum.JumpPower = getgenv().jpValue
+            end
+        end
+    end
+})
+
+local fullbrightActive = false
+
+safeCall(Tabs.Misc, "Toggle", {
+    Title = "Sáng Toàn Bản Đồ (Fullbright)",
+    Default = false,
+    Callback = function(state)
+        fullbrightActive = state
+        refreshAllFloatingButtons()
+        if state then
+            task.spawn(function()
+                local Lighting = game:GetService("Lighting")
+                while fullbrightActive do
+                    pcall(function()
+                        Lighting.Ambient = Color3.new(1, 1, 1)
+                        Lighting.Brightness = 10
+                        Lighting.OutdoorAmbient = Color3.new(1, 1, 1)
+                        Lighting.ClockTime = 12
+                    end)
+                    task.wait(10)
+                end
+            end)
+        end
+    end
+})
+
+local Noclip_Mingle = false
+
+safeCall(Tabs.Misc, "Toggle", {
+    Title = "Đi Xuyên Tường (Noclip)",
+    Default = false,
+    Callback = function(state)
+        Noclip_Mingle = state
+        refreshAllFloatingButtons()
+        if not state and LocalPlayer and LocalPlayer.Character then
+            for _, part in pairs(LocalPlayer.Character:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    part.CanCollide = true
+                end
+            end
+        end
+    end
+})
+
+RunService.Stepped:Connect(function()
+    if Noclip_Mingle and LocalPlayer and LocalPlayer.Character then
+        for _, part in pairs(LocalPlayer.Character:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.CanCollide = false
+            end
+        end
+    end
+end)
+
+local showFPS, showPing = true, true
+local fpsText, msText = nil, nil
+pcall(function()
+    if Drawing and Drawing.new then
+        fpsText = Drawing.new("Text")
+        msText = Drawing.new("Text")
+        fpsText.Size, fpsText.Position, fpsText.Color, fpsText.Center, fpsText.Outline, fpsText.Visible =
+            16, Vector2.new(Camera.ViewportSize.X - 100, 10), Color3.fromRGB(0, 255, 0), false, true, showFPS
+        msText.Size, msText.Position, msText.Color, msText.Center, msText.Outline, msText.Visible =
+            16, Vector2.new(Camera.ViewportSize.X - 100, 30), Color3.fromRGB(0, 255, 0), false, true, showPing
+    end
+end)
+
+local fpsCounter, fpsLastUpdate = 0, tick()
+
+RunService.RenderStepped:Connect(function()
+    fpsCounter += 1
+    if tick() - fpsLastUpdate >= 1 then
+        if fpsText then
+            fpsText.Text = "FPS: " .. tostring(fpsCounter)
+            fpsText.Visible = showFPS
+        end
+        if msText then
+            if showPing then
+                local ping = 0
+                pcall(function()
+                    local pingStat = game:GetService("Stats").Network.ServerStatsItem["Data Ping"]
+                    ping = pingStat and math.floor(pingStat:GetValue()) or 0
+                end)
+                msText.Text = "Ping: " .. ping .. " ms"
+                if ping <= 60 then
+                    msText.Color = Color3.fromRGB(0, 255, 0)
+                elseif ping <= 120 then
+                    msText.Color = Color3.fromRGB(255, 165, 0)
+                else
+                    msText.Color = Color3.fromRGB(255, 0, 0)
+                end
+                msText.Visible = true
+            else
+                msText.Visible = false
+            end
+        end
+        fpsCounter = 0
+        fpsLastUpdate = tick()
+    end
+end)
+
+safeCall(Tabs.Misc, "Toggle", {Title = "Hiện FPS", Default = true, Callback = function(val) showFPS = val; if fpsText then fpsText.Visible = val end end})
+safeCall(Tabs.Misc, "Toggle", {Title = "Hiện Ping (ms)", Default = true, Callback = function(val) showPing = val; if msText then msText.Visible = val end end})
+
+safeCall(Tabs.Misc, "Button", {
+    Title = "Tối Ưu Giảm Lag (Tăng FPS)",
+    Callback = function()
+        pcall(function()
+            settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+            local lighting = game:GetService("Lighting")
+            lighting.Brightness = 0
+            lighting.FogEnd = 100
+            lighting.GlobalShadows = false
+            lighting.EnvironmentDiffuseScale = 0
+            lighting.EnvironmentSpecularScale = 0
+            lighting.ClockTime = 14
+            lighting.OutdoorAmbient = Color3.new(0, 0, 0)
+            local terrain = Workspace:FindFirstChildOfClass("Terrain")
+            if terrain then
+                terrain.WaterWaveSize = 0
+                terrain.WaterWaveSpeed = 0
+                terrain.WaterReflectance = 0
+                terrain.WaterTransparency = 1
+            end
+            for _, obj in ipairs(lighting:GetDescendants()) do
+                if obj:IsA("PostEffect") or obj:IsA("BloomEffect") or obj:IsA("ColorCorrectionEffect") or obj:IsA("SunRaysEffect") or obj:IsA("BlurEffect") then
+                    obj.Enabled = false
+                end
+            end
+            for _, obj in ipairs(game:GetDescendants()) do
+                if obj:IsA("ParticleEmitter") or obj:IsA("Trail") then
+                    obj.Enabled = false
+                elseif obj:IsA("Texture") or obj:IsA("Decal") then
+                    obj.Transparency = 1
+                end
+            end
+            for _, part in ipairs(Workspace:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    part.CastShadow = false
+                end
+            end
+        end)
+        print("✅ Hoàng Kim Moder: Đã bật chế độ Tăng FPS!")
+    end
+})
+
+-- ---------------------------------------------------------
+-- CHỨC NĂNG BỔ SUNG VÀO TAB TIỆN ÍCH: ALL MOD IM
+-- ---------------------------------------------------------
+safeCall(Tabs.Misc, "Section", { Title = "All Mod IM (Giữ Mục Tiêu)" })
+
+local modImEnabled = false
+local modImRange = 150
+local MOD_IM_MIN_RANGE = 10
+local MOD_IM_MAX_RANGE = 500
+local modImCandidates = {}
+local modImTargets = {}
+local modImRecords = {}
+local modImScanAcc = 0
+local modImStepAcc = 1
+local modImHeartbeatConn = nil
+
+local function clampNum(v, a, b)
+    return math.max(a, math.min(b, v))
+end
+
+local function modImGetHRP()
+    local char = LocalPlayer.Character
+    if not char then return nil end
+    return char:FindFirstChild("HumanoidRootPart")
+end
+
+local function modImCheckHumanoid(hum)
+    if not hum or not hum.Parent then return nil end
+    local okHealth, hp = pcall(function() return hum.Health end)
+    if not okHealth or type(hp) ~= "number" or hp <= 0 then return nil end
+
+    local model = hum.Parent
+    if not model or not model:IsA("Model") then return nil end
+    if model == LocalPlayer.Character or Players:GetPlayerFromCharacter(model) then return nil end
+
+    local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+    if not root or not root:IsA("BasePart") then return nil end
+
+    return model, root
+end
+
+local function modImRefreshTargets()
+    local hrp = modImGetHRP()
+    if not hrp then
+        table.clear(modImTargets)
+        return
+    end
+
+    local range = clampNum(tonumber(modImRange) or modImRange, MOD_IM_MIN_RANGE, MOD_IM_MAX_RANGE) + 25
+    local pos = hrp.Position
+    local list = {}
+
+    for hum in pairs(modImCandidates) do
+        local model, root = modImCheckHumanoid(hum)
+        if model and root then
+            local dist = (root.Position - pos).Magnitude
+            if dist <= range then
+                list[#list + 1] = {
+                    model = model,
+                    hum = hum,
+                    root = root,
+                    dist = dist,
+                    score = dist + math.abs(root.Position.Y - pos.Y) * 0.25,
+                }
+            end
+        elseif not hum.Parent then
+            modImCandidates[hum] = nil
+        end
+    end
+
+    table.sort(list, function(a, b) return a.score < b.score end)
+    modImTargets = list
+end
+
+local function modImApply(entry)
+    local model, hum = entry.model, entry.hum
+    local rec = {
+        pivot = model:GetPivot(),
+        hum = hum,
+        ws = hum.WalkSpeed,
+        jp = hum.JumpPower,
+        jh = hum.JumpHeight,
+        ar = hum.AutoRotate,
+        anch = {},
+        touch = {},
+    }
+
+    for _, part in ipairs(model:GetDescendants()) do
+        if part:IsA("BasePart") then
+            rec.anch[part] = part.Anchored
+            rec.touch[part] = part.CanTouch
+            part.Anchored = true
+            part.CanTouch = false
+        end
+    end
+
+    modImRecords[model] = rec
+    return rec
+end
+
+local function modImHold(entry, rec)
+    local hum = entry.hum
+    if hum and hum.Parent then
+        hum.WalkSpeed = 0
+        hum.JumpPower = 0
+        hum.JumpHeight = 0
+        hum.AutoRotate = false
+    end
+    if entry.root and entry.root.Parent and entry.root.Anchored == false then
+        entry.root.Anchored = true
+    end
+end
+
+local function modImRestoreModel(model)
+    local rec = modImRecords[model]
+    if not rec then return end
+    modImRecords[model] = nil
+
+    if rec.pivot and model and model.Parent and rec.hum and rec.hum.Parent and rec.hum.Health > 0 then
+        pcall(function() model:PivotTo(rec.pivot) end)
+    end
+
+    for part, anchVal in pairs(rec.anch) do
+        if part and part.Parent then
+            pcall(function()
+                part.Anchored = anchVal
+                part.CanTouch = rec.touch[part]
+            end)
+        end
+    end
+
+    local hum = rec.hum
+    if hum and hum.Parent then
+        pcall(function()
+            hum.WalkSpeed = rec.ws
+            hum.JumpPower = rec.jp
+            hum.JumpHeight = rec.jh
+            hum.AutoRotate = rec.ar
+        end)
+    end
+end
+
+local function modImRestoreAll()
+    for model in pairs(modImRecords) do
+        modImRestoreModel(model)
+    end
+end
+
+local function modImStep()
+    local range = clampNum(tonumber(modImRange) or modImRange, MOD_IM_MIN_RANGE, MOD_IM_MAX_RANGE)
+    local seen = {}
+
+    for _, entry in ipairs(modImTargets) do
+        local rec = modImRecords[entry.model]
+        if entry.dist <= range or (rec and entry.dist <= range + 20) then
+            seen[entry.model] = true
+            if not rec then
+                rec = modImApply(entry)
+            end
+            modImHold(entry, rec)
+        end
+    end
+
+    for model in pairs(modImRecords) do
+        if not seen[model] then
+            modImRestoreModel(model)
+        end
+    end
+end
+
+local function stopModIm()
+    if modImHeartbeatConn then
+        modImHeartbeatConn:Disconnect()
+        modImHeartbeatConn = nil
+    end
+    modImRestoreAll()
+end
+
+local function startModIm()
+    stopModIm()
+    if not modImEnabled then return end
+    modImScanAcc = 0.1
+    modImStepAcc = 0.2
+    modImHeartbeatConn = RunService.Heartbeat:Connect(function(dt)
+        if not modImEnabled then return end
+        modImScanAcc += dt
+        if modImScanAcc >= 0.1 then
+            modImScanAcc = 0
+            modImRefreshTargets()
+        end
+        modImStepAcc += dt
+        if modImStepAcc >= 0.2 then
+            modImStepAcc = 0
+            modImStep()
+        end
+    end)
+end
+
+for _, desc in ipairs(Workspace:GetDescendants()) do
+    if desc:IsA("Humanoid") then
+        modImCandidates[desc] = true
+    end
+end
+
+Workspace.DescendantAdded:Connect(function(desc)
+    if desc:IsA("Humanoid") then
+        modImCandidates[desc] = true
+    end
+end)
+
+Workspace.DescendantRemoving:Connect(function(desc)
+    modImCandidates[desc] = nil
+    if desc:IsA("Model") and modImRecords[desc] then
+        modImRecords[desc] = nil
+    end
+end)
+
+local function setModImState(state)
+    modImEnabled = (state == true)
+    if modImEnabled then
+        startModIm()
+    else
+        stopModIm()
+    end
+    refreshAllFloatingButtons()
+end
+
+safeCall(Tabs.Misc, "Toggle", {
+    Title = "Bật All Mod IM",
+    Default = false,
+    Callback = setModImState
+})
+
+safeCall(Tabs.Misc, "Slider", {
+    Title = "Phạm Vi All Mod IM (MOD_RANGE)",
+    Value = {Min = MOD_IM_MIN_RANGE, Max = MOD_IM_MAX_RANGE, Default = 150},
+    Step = 5,
+    Callback = function(val)
+        modImRange = clampNum(tonumber(val) or 150, MOD_IM_MIN_RANGE, MOD_IM_MAX_RANGE)
+    end
+})
+
+-- ---------------------------------------------------------
+-- CHỨC NĂNG BỔ SUNG VÀO TAB TIỆN ÍCH: FLY AIR
+-- ---------------------------------------------------------
+safeCall(Tabs.Misc, "Section", { Title = "Fly Air (Bay Trên Không - E/Q & ▲/▼)" })
+
+local flyAirEnabled = false
+local flyAirSpeed = 50
+local FLY_AIR_MIN_SPEED = 5
+local FLY_AIR_MAX_SPEED = 300
+local flyAirKeyUp, flyAirKeyDown = false, false
+local flyAirBtnUp, flyAirBtnDown = false, false
+local flyAirSavedPlatformStand = nil
+local flyAirBV = nil
+local flyAirBG = nil
+local flyAirConn = nil
+local flyAirMobileGui = nil
+
+local function flyAirMe()
+    local char = LocalPlayer.Character
+    if not char then return nil, nil, nil end
+    return char, char:FindFirstChild("HumanoidRootPart"), char:FindFirstChildOfClass("Humanoid")
+end
+
+local function flyAirCleanupPhysics()
+    if flyAirBV then flyAirBV:Destroy(); flyAirBV = nil end
+    if flyAirBG then flyAirBG:Destroy(); flyAirBG = nil end
+end
+
+local function flyAirRestoreChar(hum)
+    if hum and flyAirSavedPlatformStand ~= nil then
+        pcall(function() hum.PlatformStand = flyAirSavedPlatformStand end)
+    end
+    flyAirSavedPlatformStand = nil
+end
+
+local function createFlyAirMobileGui()
+    if flyAirMobileGui then flyAirMobileGui:Destroy(); flyAirMobileGui = nil end
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "HKM_FlyAirMobileGui"
+    gui.ResetOnSpawn = false
+    gui.IgnoreGuiInset = true
+    gui.DisplayOrder = 120
+    gui.Enabled = false
+    gui.Parent = PlayerGui
+
+    local holder = Instance.new("Frame")
+    holder.Size = UDim2.fromOffset(60, 124)
+    holder.AnchorPoint = Vector2.new(1, 0.5)
+    holder.Position = UDim2.new(1, -20, 0.5, 0)
+    holder.BackgroundTransparency = 1
+    holder.Parent = gui
+
+    local function makeBtn(txt, yPos, setter)
+        local b = Instance.new("TextButton")
+        b.Text = txt
+        b.Font = Enum.Font.GothamBold
+        b.TextSize = 24
+        b.TextColor3 = Color3.fromRGB(235, 235, 240)
+        b.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+        b.BackgroundTransparency = 0.2
+        b.Size = UDim2.fromOffset(60, 58)
+        b.Position = UDim2.fromOffset(0, yPos)
+        b.Parent = holder
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 10)
+        b.InputBegan:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                setter(true)
+            end
+        end)
+        b.InputEnded:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                setter(false)
+            end
+        end)
+    end
+
+    makeBtn("▲", 0, function(st) flyAirBtnUp = st end)
+    makeBtn("▼", 66, function(st) flyAirBtnDown = st end)
+    flyAirMobileGui = gui
+end
+
+local function flyAirAttach(char)
+    flyAirCleanupPhysics()
+    local _, hrp, hum = flyAirMe()
+    if not char or not hrp or not hum or hum.Health <= 0 then return false end
+    if flyAirSavedPlatformStand == nil then
+        flyAirSavedPlatformStand = hum.PlatformStand
+    end
+    hum.PlatformStand = true
+
+    local bv = Instance.new("BodyVelocity")
+    bv.MaxForce = Vector3.one * 1e9
+    bv.Velocity = Vector3.zero
+    bv.Parent = hrp
+
+    local bg = Instance.new("BodyGyro")
+    bg.MaxTorque = Vector3.one * 1e9
+    bg.P = 20000
+    bg.D = 1000
+    bg.CFrame = hrp.CFrame
+    bg.Parent = hrp
+
+    flyAirBV = bv
+    flyAirBG = bg
+    return true
+end
+
+local function stopFlyAir()
+    if flyAirConn then flyAirConn:Disconnect(); flyAirConn = nil end
+    flyAirCleanupPhysics()
+    local _, _, hum = flyAirMe()
+    flyAirRestoreChar(hum)
+    flyAirBtnUp = false
+    flyAirBtnDown = false
+    if flyAirMobileGui then flyAirMobileGui.Enabled = false end
+end
+
+local function startFlyAir()
+    stopFlyAir()
+    if not flyAirEnabled then return end
+    if LocalPlayer.Character then flyAirAttach(LocalPlayer.Character) end
+    if flyAirMobileGui then flyAirMobileGui.Enabled = true end
+
+    flyAirConn = RunService.Heartbeat:Connect(function()
+        if not flyAirEnabled then return end
+        local char, r, h = flyAirMe()
+        local c = Workspace.CurrentCamera
+        if not char or not r or not h or not c or h.Health <= 0 then
+            flyAirCleanupPhysics()
+            return
+        end
+        if not flyAirBV or flyAirBV.Parent ~= r or not flyAirBG or flyAirBG.Parent ~= r then
+            flyAirAttach(char)
+        end
+        if flyAirSavedPlatformStand == nil then flyAirSavedPlatformStand = h.PlatformStand end
+        if not h.PlatformStand then h.PlatformStand = true end
+
+        local look = c.CFrame.LookVector
+        if flyAirBG then
+            flyAirBG.CFrame = CFrame.Angles(0, math.atan2(-look.X, -look.Z), 0)
+        end
+
+        local sp = clampNum(tonumber(flyAirSpeed) or flyAirSpeed, FLY_AIR_MIN_SPEED, FLY_AIR_MAX_SPEED)
+        local vert = 0
+        if flyAirKeyUp or flyAirBtnUp then vert += 1 end
+        if flyAirKeyDown or flyAirBtnDown then vert -= 1 end
+        local dir = h.MoveDirection
+        if flyAirBV then
+            flyAirBV.Velocity = Vector3.new(dir.X * sp, vert * sp, dir.Z * sp)
+        end
+    end)
+end
+
+local function setFlyAirState(state)
+    flyAirEnabled = (state == true)
+    if flyAirEnabled then startFlyAir() else stopFlyAir() end
+    refreshAllFloatingButtons()
+end
+
+createFlyAirMobileGui()
+
+safeCall(Tabs.Misc, "Toggle", {
+    Title = "Bật Fly Air",
+    Default = false,
+    Callback = setFlyAirState
+})
+
+safeCall(Tabs.Misc, "Slider", {
+    Title = "Tốc Độ Fly Air (FLY_SPEED)",
+    Value = {Min = FLY_AIR_MIN_SPEED, Max = FLY_AIR_MAX_SPEED, Default = 50},
+    Step = 5,
+    Callback = function(val)
+        flyAirSpeed = clampNum(tonumber(val) or 50, FLY_AIR_MIN_SPEED, FLY_AIR_MAX_SPEED)
+    end
+})
+
+-- ---------------------------------------------------------
+-- CHỨC NĂNG BỔ SUNG VÀO TAB TIỆN ÍCH: FLY DOWN
+-- ---------------------------------------------------------
+safeCall(Tabs.Misc, "Section", { Title = "Fly Down (Bay Dưới Mặt Đất - NoClip)" })
+
+local flyDownEnabled = false
+local flyDownSpeed = 50
+local FLY_DOWN_MIN_SPEED = 5
+local FLY_DOWN_MAX_SPEED = 300
+local flyDownDepth = 8
+local FLY_DOWN_MIN_DEPTH = 2
+local FLY_DOWN_MAX_DEPTH = 100
+local flyDownSavedPlatformStand = nil
+local flyDownSavedCollide = {}
+local flyDownBV = nil
+local flyDownBG = nil
+local flyDownHoldY = nil
+local flyDownConn = nil
+local flyDownSteppedConn = nil
+local flyDownMobileGui = nil
+
+local function flyDownMe()
+    local char = LocalPlayer.Character
+    if not char then return nil, nil, nil end
+    return char, char:FindFirstChild("HumanoidRootPart"), char:FindFirstChildOfClass("Humanoid")
+end
+
+local function flyDownGroundY(hrp)
+    local rp = RaycastParams.new()
+    rp.FilterType = Enum.RaycastFilterType.Exclude
+    if LocalPlayer.Character then
+        rp.FilterDescendantsInstances = { LocalPlayer.Character }
+    end
+    local res = Workspace:Raycast(hrp.Position, Vector3.new(0, -1000, 0), rp)
+    return res and res.Position.Y or nil
+end
+
+local function flyDownSetNoClip(enabled)
+    if flyDownSteppedConn then flyDownSteppedConn:Disconnect(); flyDownSteppedConn = nil end
+    if enabled then
+        flyDownSteppedConn = RunService.Stepped:Connect(function()
+            local char = LocalPlayer.Character
+            if not char then return end
+            for _, part in ipairs(char:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    if flyDownSavedCollide[part] == nil then
+                        flyDownSavedCollide[part] = part.CanCollide
+                    end
+                    if part.CanCollide then
+                        part.CanCollide = false
+                    end
+                end
+            end
+        end)
+    else
+        for part, orig in pairs(flyDownSavedCollide) do
+            if part and part.Parent then
+                pcall(function() part.CanCollide = orig end)
+            end
+        end
+        table.clear(flyDownSavedCollide)
+    end
+end
+
+local function flyDownCleanupPhysics()
+    if flyDownBV then flyDownBV:Destroy(); flyDownBV = nil end
+    if flyDownBG then flyDownBG:Destroy(); flyDownBG = nil end
+end
+
+local function flyDownRestoreChar(hum)
+    if hum and flyDownSavedPlatformStand ~= nil then
+        pcall(function() hum.PlatformStand = flyDownSavedPlatformStand end)
+    end
+    flyDownSavedPlatformStand = nil
+end
+
+local function createFlyDownMobileGui()
+    if flyDownMobileGui then flyDownMobileGui:Destroy(); flyDownMobileGui = nil end
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "HKM_FlyDownMobileGui"
+    gui.ResetOnSpawn = false
+    gui.IgnoreGuiInset = true
+    gui.DisplayOrder = 121
+    gui.Enabled = false
+    gui.Parent = PlayerGui
+
+    local holder = Instance.new("Frame")
+    holder.Size = UDim2.fromOffset(60, 124)
+    holder.AnchorPoint = Vector2.new(1, 0.5)
+    holder.Position = UDim2.new(1, -90, 0.5, 0)
+    holder.BackgroundTransparency = 1
+    holder.Parent = gui
+
+    local function makeBtn(txt, yPos, setter)
+        local b = Instance.new("TextButton")
+        b.Text = txt
+        b.Font = Enum.Font.GothamBold
+        b.TextSize = 24
+        b.TextColor3 = Color3.fromRGB(235, 235, 240)
+        b.BackgroundColor3 = Color3.fromRGB(45, 40, 55)
+        b.BackgroundTransparency = 0.2
+        b.Size = UDim2.fromOffset(60, 58)
+        b.Position = UDim2.fromOffset(0, yPos)
+        b.Parent = holder
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 10)
+        b.InputBegan:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                setter(true)
+            end
+        end)
+        b.InputEnded:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                setter(false)
+            end
+        end)
+    end
+
+    makeBtn("▲", 0, function(st) flyAirBtnUp = st end)
+    makeBtn("▼", 66, function(st) flyAirBtnDown = st end)
+    flyDownMobileGui = gui
+end
+
+local function flyDownAttach(char, resetHoldY)
+    flyDownCleanupPhysics()
+    local _, hrp, hum = flyDownMe()
+    if not char or not hrp or not hum or hum.Health <= 0 then return false end
+    if flyDownSavedPlatformStand == nil then
+        flyDownSavedPlatformStand = hum.PlatformStand
+    end
+    hum.PlatformStand = true
+    flyDownSetNoClip(true)
+
+    local depth = clampNum(tonumber(flyDownDepth) or flyDownDepth, FLY_DOWN_MIN_DEPTH, FLY_DOWN_MAX_DEPTH)
+    if resetHoldY or flyDownHoldY == nil then
+        flyDownHoldY = (flyDownGroundY(hrp) or hrp.Position.Y) - depth
+    end
+
+    local bv = Instance.new("BodyVelocity")
+    bv.MaxForce = Vector3.one * 1e9
+    bv.Velocity = Vector3.zero
+    bv.Parent = hrp
+
+    local bg = Instance.new("BodyGyro")
+    bg.MaxTorque = Vector3.one * 1e9
+    bg.P = 20000
+    bg.D = 1000
+    bg.CFrame = hrp.CFrame
+    bg.Parent = hrp
+
+    flyDownBV = bv
+    flyDownBG = bg
+    return true
+end
+
+local function stopFlyDown()
+    if flyDownConn then flyDownConn:Disconnect(); flyDownConn = nil end
+    flyDownCleanupPhysics()
+    flyDownSetNoClip(false)
+    local _, _, hum = flyDownMe()
+    flyDownRestoreChar(hum)
+    flyDownHoldY = nil
+    if flyDownMobileGui then flyDownMobileGui.Enabled = false end
+end
+
+local function startFlyDown()
+    stopFlyDown()
+    if not flyDownEnabled then return end
+    if LocalPlayer.Character then flyDownAttach(LocalPlayer.Character, true) end
+    if flyDownMobileGui then flyDownMobileGui.Enabled = true end
+
+    flyDownConn = RunService.Heartbeat:Connect(function(dt)
+        if not flyDownEnabled then return end
+        local char, r, h = flyDownMe()
+        local c = Workspace.CurrentCamera
+        if not char or not r or not h or not c or h.Health <= 0 then
+            flyDownCleanupPhysics()
+            return
+        end
+        if not flyDownBV or flyDownBV.Parent ~= r or not flyDownBG or flyDownBG.Parent ~= r then
+            flyDownAttach(char, flyDownHoldY == nil)
+        end
+        if flyDownSavedPlatformStand == nil then flyDownSavedPlatformStand = h.PlatformStand end
+        if not h.PlatformStand then h.PlatformStand = true end
+
+        local look = c.CFrame.LookVector
+        if flyDownBG then
+            flyDownBG.CFrame = CFrame.Angles(0, math.atan2(-look.X, -look.Z), 0) * CFrame.Angles(math.pi / 2, 0, 0)
+        end
+
+        local sp = clampNum(tonumber(flyDownSpeed) or flyDownSpeed, FLY_DOWN_MIN_SPEED, FLY_DOWN_MAX_SPEED)
+        local vert = 0
+        if flyAirKeyUp or flyAirBtnUp then vert += 1 end
+        if flyAirKeyDown or flyAirBtnDown then vert -= 1 end
+        local dir = h.MoveDirection
+
+        if flyDownHoldY == nil then
+            local depth = clampNum(tonumber(flyDownDepth) or flyDownDepth, FLY_DOWN_MIN_DEPTH, FLY_DOWN_MAX_DEPTH)
+            flyDownHoldY = (flyDownGroundY(r) or r.Position.Y) - depth
+        end
+
+        flyDownHoldY += vert * math.min(sp, 40) * dt
+        local vy = clampNum((flyDownHoldY - r.Position.Y) * 5, -sp, sp)
+        if flyDownBV then
+            flyDownBV.Velocity = Vector3.new(dir.X * sp, vy, dir.Z * sp)
+        end
+    end)
+end
+
+local function setFlyDownState(state)
+    flyDownEnabled = (state == true)
+    if flyDownEnabled then startFlyDown() else stopFlyDown() end
+    refreshAllFloatingButtons()
+end
+
+createFlyDownMobileGui()
+
+safeCall(Tabs.Misc, "Toggle", {
+    Title = "Bật Fly Down",
+    Default = false,
+    Callback = setFlyDownState
+})
+
+safeCall(Tabs.Misc, "Slider", {
+    Title = "Tốc Độ Fly Down (FLY_SPEED)",
+    Value = {Min = FLY_DOWN_MIN_SPEED, Max = FLY_DOWN_MAX_SPEED, Default = 50},
+    Step = 5,
+    Callback = function(val)
+        flyDownSpeed = clampNum(tonumber(val) or 50, FLY_DOWN_MIN_SPEED, FLY_DOWN_MAX_SPEED)
+    end
+})
+
+safeCall(Tabs.Misc, "Slider", {
+    Title = "Độ Sâu Fly Down (DOWN_DEPTH)",
+    Value = {Min = FLY_DOWN_MIN_DEPTH, Max = FLY_DOWN_MAX_DEPTH, Default = 8},
+    Step = 1,
+    Callback = function(val)
+        local clamped = clampNum(tonumber(val) or 8, FLY_DOWN_MIN_DEPTH, FLY_DOWN_MAX_DEPTH)
+        local delta = clamped - flyDownDepth
+        flyDownDepth = clamped
+        if flyDownHoldY ~= nil then
+            flyDownHoldY -= delta
+        end
+    end
+})
+
+-- ---------------------------------------------------------
+-- CHỨC NĂNG BỔ SUNG VÀO TAB TIỆN ÍCH: SPEED MODULE (WALK_SPEED = 32)
+-- ---------------------------------------------------------
+safeCall(Tabs.Misc, "Section", { Title = "Speed Module (Khoá WalkSpeed)" })
+
+local speedModEnabled = false
+local speedModWalkSpeed = 32
+local SPEED_MOD_MIN = 1
+local SPEED_MOD_MAX = 300
+local speedModSavedWS = nil
+local speedModLastState = nil
+
+local function speedModApply()
+    local target = clampNum(tonumber(speedModWalkSpeed) or speedModWalkSpeed, SPEED_MOD_MIN, SPEED_MOD_MAX)
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+
+    if speedModEnabled then
+        if speedModLastState ~= true then
+            if hum and speedModSavedWS == nil then
+                speedModSavedWS = hum.WalkSpeed
+            end
+            speedModLastState = true
+        end
+        if hum and hum.Health > 0 then
+            if speedModSavedWS == nil then
+                speedModSavedWS = hum.WalkSpeed
+            end
+            if hum.WalkSpeed ~= target then
+                hum.WalkSpeed = target
+            end
+        end
+    else
+        if speedModLastState == true and hum and speedModSavedWS ~= nil then
+            pcall(function() hum.WalkSpeed = speedModSavedWS end)
+        end
+        speedModSavedWS = nil
+        speedModLastState = false
+    end
+end
+
+RunService.Heartbeat:Connect(speedModApply)
+
+LocalPlayer.CharacterAdded:Connect(function(char)
+    speedModSavedWS = nil
+    flyAirSavedPlatformStand = nil
+    flyAirCleanupPhysics()
+    flyDownSavedPlatformStand = nil
+    table.clear(flyDownSavedCollide)
+    flyDownHoldY = nil
+    flyDownCleanupPhysics()
+
+    local hum = char:WaitForChild("Humanoid", 10)
+    char:WaitForChild("HumanoidRootPart", 10)
+    task.wait(0.2)
+
+    if speedModEnabled and hum and hum.Health > 0 then
+        speedModSavedWS = hum.WalkSpeed
+        hum.WalkSpeed = clampNum(tonumber(speedModWalkSpeed) or speedModWalkSpeed, SPEED_MOD_MIN, SPEED_MOD_MAX)
+    end
+    if flyAirEnabled then
+        flyAirAttach(char)
+        if flyAirMobileGui then flyAirMobileGui.Enabled = true end
+    end
+    if flyDownEnabled then
+        flyDownAttach(char, true)
+        if flyDownMobileGui then flyDownMobileGui.Enabled = true end
+    end
+end)
+
+UIS.InputBegan:Connect(function(inp, gp)
+    if gp then return end
+    if inp.KeyCode == Enum.KeyCode.E then
+        flyAirKeyUp = true
+    elseif inp.KeyCode == Enum.KeyCode.Q then
+        flyAirKeyDown = true
+    end
+end)
+
+UIS.InputEnded:Connect(function(inp)
+    if inp.KeyCode == Enum.KeyCode.E then
+        flyAirKeyUp = false
+    elseif inp.KeyCode == Enum.KeyCode.Q then
+        flyAirKeyDown = false
+    end
+end)
+
+local function setSpeedModState(state)
+    speedModEnabled = (state == true)
+    speedModApply()
+    refreshAllFloatingButtons()
+end
+
+safeCall(Tabs.Misc, "Toggle", {
+    Title = "Bật Speed Module",
+    Default = false,
+    Callback = setSpeedModState
+})
+
+safeCall(Tabs.Misc, "Slider", {
+    Title = "Tốc Độ Speed Module (WALK_SPEED)",
+    Value = {Min = SPEED_MOD_MIN, Max = SPEED_MOD_MAX, Default = 32},
+    Step = 1,
+    Callback = function(val)
+        speedModWalkSpeed = clampNum(tonumber(val) or 32, SPEED_MOD_MIN, SPEED_MOD_MAX)
+        if speedModEnabled then
+            speedModApply()
+        end
+    end
+})
+
+-- =========================================================
+-- TAB ĐỊNH VỊ (ESP)
+-- =========================================================
+safeCall(Tabs.Esp, "Section", { Title = "Hiển Thị Định Vị Vật Thể" })
+
+local function createESPLabel(parent)
+    if parent:FindFirstChild("ESP_Label") then return end
+    pcall(function()
+        local billboard = Instance.new("BillboardGui")
+        billboard.Name = "ESP_Label"
+        billboard.Adornee = parent
+        billboard.Size = UDim2.new(0, 50, 0, 50)
+        billboard.StudsOffset = Vector3.new(0, 3, 0)
+        billboard.AlwaysOnTop = true
+        billboard.Parent = parent
+
+        local textLabel = Instance.new("TextLabel")
+        textLabel.Size = UDim2.new(1, 0, 1, 0)
+        textLabel.BackgroundTransparency = 1
+        textLabel.Text = parent.Name
+        textLabel.TextColor3 = Color3.fromRGB(25, 25, 112)
+        textLabel.TextStrokeTransparency = 0.5
+        textLabel.TextScaled = true
+        textLabel.Font = Enum.Font.SourceSansBold
+        textLabel.Parent = billboard
+    end)
+end
+
+local function createESPHighlight(item)
+    if item:FindFirstChild("Highlight") then return end
+    pcall(function()
+        local highlight = Instance.new("Highlight")
+        highlight.Name = "Highlight"
+        highlight.Parent = item
+        highlight.Adornee = item
+        highlight.FillTransparency = 0.5
+        highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+        if item.Name == "Bandage" then
+            highlight.FillColor = Color3.fromRGB(0, 0, 0)
+        elseif item.Name == "Log" then
+            highlight.FillColor = Color3.fromRGB(139, 69, 19)
+        elseif item.Name == "Coal" then
+            highlight.FillColor = Color3.fromRGB(50, 50, 50)
+        elseif item.Name == "Fuel Canister" then
+            highlight.FillColor = Color3.fromRGB(255, 0, 0)
+        elseif item.Name == "Revolver Ammo" then
+            highlight.FillColor = Color3.fromRGB(255, 215, 0)
+        end
+    end)
+end
+
+local function removeESP(item)
+    pcall(function()
+        if item:FindFirstChild("Highlight") then item.Highlight:Destroy() end
+        if item:FindFirstChild("ESP_Label") then item.ESP_Label:Destroy() end
+    end)
+end
+
+local function ESPisFood(item) return item:GetAttribute("RestoreHunger") end
+local function ESPisScrappable(item) return item:GetAttribute("Scrappable") end
+local function ESPisFuel(item) return item:GetAttribute("BurnFuel") end
+
+local ESP_ITEMS = {
+    Health = {"Bandage"},
+    Fuel = {"Fuel Canister", "Coal", "Sapling", "Log"},
+    Food = {"Carrot", "Apple", "Berry"},
+    Scrappable = {"Alpha Wolf Corpse", "Wolf Corpse"},
+    Other = {
+        "Revolver Ammo", "Lost Child", "Lost Child2", "Lost Child3", "Item Chest", "Rifle Ammo",
+        "Rifle", "Ammo", "Revolver", "Leather Body", "Iron Body"
+    }
+}
+
+local function toggleCategoryESP(category, enabled, customCheck)
+    local items = ESP_ITEMS[category]
+    local itemsFolder = Workspace:FindFirstChild("Items")
+    local charsFolder = Workspace:FindFirstChild("Characters")
+    if enabled then
+        if itemsFolder then
+            for _, item in pairs(itemsFolder:GetChildren()) do
+                if (table.find(items, item.Name) or (customCheck and customCheck(item))) then
+                    createESPHighlight(item)
+                    createESPLabel(item)
+                end
+            end
+        end
+        if charsFolder then
+            for _, item in pairs(charsFolder:GetChildren()) do
+                if (table.find(items, item.Name) or (customCheck and customCheck(item))) then
+                    createESPHighlight(item)
+                    createESPLabel(item)
+                end
+            end
+        end
+        if itemsFolder and not _G["esp_"..category.."Added"] then
+            _G["esp_"..category.."Added"] = itemsFolder.ChildAdded:Connect(function(item)
+                if (table.find(items, item.Name) or (customCheck and customCheck(item))) then
+                    createESPHighlight(item)
+                    createESPLabel(item)
+                end
+            end)
+        end
+        if charsFolder and not _G["esp_"..category.."CharAdded"] then
+            _G["esp_"..category.."CharAdded"] = charsFolder.ChildAdded:Connect(function(item)
+                if (table.find(items, item.Name) or (customCheck and customCheck(item))) then
+                    createESPHighlight(item)
+                    createESPLabel(item)
+                end
+            end)
+        end
+    else
+        if itemsFolder then
+            for _, item in pairs(itemsFolder:GetChildren()) do
+                if (table.find(items, item.Name) or (customCheck and customCheck(item))) then
+                    removeESP(item)
+                end
+            end
+        end
+        if charsFolder then
+            for _, item in pairs(charsFolder:GetChildren()) do
+                if (table.find(items, item.Name) or (customCheck and customCheck(item))) then
+                    removeESP(item)
+                end
+            end
+        end
+        if _G["esp_"..category.."Added"] then
+            _G["esp_"..category.."Added"]:Disconnect()
+            _G["esp_"..category.."Added"] = nil
+        end
+        if _G["esp_"..category.."CharAdded"] then
+            _G["esp_"..category.."CharAdded"]:Disconnect()
+            _G["esp_"..category.."CharAdded"] = nil
+        end
+    end
+end
+
+safeCall(Tabs.Esp, "Toggle", {Title = "Định Vị Hồi Máu", Default = false, Callback = function(state) toggleCategoryESP("Health", state) end})
+safeCall(Tabs.Esp, "Toggle", {Title = "Định Vị Nhiên Liệu", Default = false, Callback = function(state) toggleCategoryESP("Fuel", state, ESPisFuel) end})
+safeCall(Tabs.Esp, "Toggle", {Title = "Định Vị Thức Ăn", Default = false, Callback = function(state) toggleCategoryESP("Food", state, ESPisFood) end})
+safeCall(Tabs.Esp, "Toggle", {Title = "Định Vị Phế Liệu", Default = false, Callback = function(state) toggleCategoryESP("Scrappable", state, ESPisScrappable) end})
+safeCall(Tabs.Esp, "Toggle", {Title = "Định Vị Vật Phẩm Khác", Default = false, Callback = function(state) toggleCategoryESP("Other", state) end})
+
+-- =========================================================
+-- TAB THÔNG TIN
+-- =========================================================
+safeCall(Tabs.Credits, "Section", { Title = "Thông Tin Tác Giả" })
+
+safeCall(Tabs.Credits, "Button", {
+    Title = "SAO CHÉP THÔNG TIN HOÀNG KIM MODER",
+    Description = "Nhấn để sao chép tên tác giả Hoàng Kim Moder",
+    Callback = function()
+        pcall(function()
+            if setclipboard then
+                setclipboard("Hoàng Kim Moder")
+            end
+            WindUI:Notify({
+                Title = "Đã Sao Chép!",
+                Content = "Đã sao chép thông tin Hoàng Kim Moder vào bộ nhớ tạm.",
+                Duration = 3,
+            })
+        end)
+    end,
+})
+
+safeCall(Tabs.Credits, "Paragraph", {
+    Title = "GIỚI THIỆU HOÀNG KIM MODER",
+    Desc = "Bản mod được Việt hoá và phát triển bởi Hoàng Kim Moder. Chúc bạn trải nghiệm game mượt mà và vui vẻ!",
+    Color = "Green",
+    Locked = false,
+})
+
+-- =========================================================
+-- ĐĂNG KÝ NÚT NỔI & TAB ON/OFF CHO MỌI CHỨC NĂNG
+-- =========================================================
+local floatDefinitions = {
+    -- Tiện ích mới thêm
+    { id = "AllModIm", label = "All Mod IM", defaultPos = UDim2.fromOffset(350, 70), getState = function() return modImEnabled end, setState = setModImState },
+    { id = "FlyAir", label = "Fly Air", defaultPos = UDim2.fromOffset(350, 120), getState = function() return flyAirEnabled end, setState = setFlyAirState },
+    { id = "FlyDown", label = "Fly Down", defaultPos = UDim2.fromOffset(350, 170), getState = function() return flyDownEnabled end, setState = setFlyDownState },
+    { id = "SpeedMod", label = "Speed (32)", defaultPos = UDim2.fromOffset(350, 220), getState = function() return speedModEnabled end, setState = setSpeedModState },
+
+    -- Tiện ích gốc
+    {
+        id = "SpeedHack",
+        label = "Tăng Tốc Chạy",
+        defaultPos = UDim2.fromOffset(210, 70),
+        getState = function() return getgenv().speedEnabled end,
+        setState = function(v)
+            getgenv().speedEnabled = v
+            local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid")
+            if hum then hum.WalkSpeed = v and getgenv().speedValue or 16 end
+            refreshAllFloatingButtons()
+        end
+    },
+    {
+        id = "JumpPower",
+        label = "Tăng Lực Nhảy",
+        defaultPos = UDim2.fromOffset(210, 120),
+        getState = function() return getgenv().jpEnabled end,
+        setState = function(v)
+            getgenv().jpEnabled = v
+            local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid")
+            if hum then hum.JumpPower = v and getgenv().jpValue or 50 end
+            refreshAllFloatingButtons()
+        end
+    },
+    {
+        id = "Fullbright",
+        label = "Fullbright",
+        defaultPos = UDim2.fromOffset(210, 170),
+        getState = function() return fullbrightActive end,
+        setState = function(state)
+            fullbrightActive = state
+            refreshAllFloatingButtons()
+            if state then
+                task.spawn(function()
+                    local Lighting = game:GetService("Lighting")
+                    while fullbrightActive do
+                        pcall(function()
+                            Lighting.Ambient = Color3.new(1, 1, 1)
+                            Lighting.Brightness = 10
+                            Lighting.OutdoorAmbient = Color3.new(1, 1, 1)
+                            Lighting.ClockTime = 12
+                        end)
+                        task.wait(10)
+                    end
+                end)
+            end
+        end
+    },
+    {
+        id = "Noclip",
+        label = "Noclip",
+        defaultPos = UDim2.fromOffset(210, 220),
+        getState = function() return Noclip_Mingle end,
+        setState = function(state)
+            Noclip_Mingle = state
+            refreshAllFloatingButtons()
+            if not state and LocalPlayer and LocalPlayer.Character then
+                for _, part in pairs(LocalPlayer.Character:GetDescendants()) do
+                    if part:IsA("BasePart") then part.CanCollide = true end
+                end
+            end
+        end
+    },
+
+    -- Chức năng các tab khác
+    {
+        id = "KillAura",
+        label = "Kill Aura",
+        defaultPos = UDim2.fromOffset(485, 70),
+        getState = function() return getgenv().KillAuraActive end,
+        setState = function(state) getgenv().KillAuraActive = state; refreshAllFloatingButtons() end
+    },
+    {
+        id = "AutoDays",
+        label = "Cày Ngày",
+        defaultPos = UDim2.fromOffset(485, 120),
+        getState = function() return autoDaysActive end,
+        setState = function(state) autoDaysActive = state; refreshAllFloatingButtons() end
+    },
+    {
+        id = "AutoCook",
+        label = "Nướng Đồ",
+        defaultPos = UDim2.fromOffset(485, 170),
+        getState = function() return getgenv().AutoDaysAutoCookEnabled end,
+        setState = function(state) getgenv().AutoDaysAutoCookEnabled = state; refreshAllFloatingButtons() end
+    },
+    {
+        id = "AutoOpenChest",
+        label = "Mở Rương",
+        defaultPos = UDim2.fromOffset(485, 220),
+        getState = function() return autoOpenChests end,
+        setState = function(state) autoOpenChests = state; refreshAllFloatingButtons() end
+    },
+    {
+        id = "AutoCollect",
+        label = "Nhặt Đồ",
+        defaultPos = UDim2.fromOffset(485, 270),
+        getState = function() return AUTO_COLLECT_ENABLED end,
+        setState = function(state) if state then startAutoCollect() else stopAutoCollect() end; refreshAllFloatingButtons() end
+    },
+    {
+        id = "AutoConsume",
+        label = "Ăn Uống",
+        defaultPos = UDim2.fromOffset(350, 270),
+        getState = function() return AUTO_CONSUME_ENABLED end,
+        setState = function(state) AUTO_CONSUME_ENABLED = state; refreshAllFloatingButtons() end
+    },
+}
+
+safeCall(Tabs.OnOff, "Section", { Title = "Quản Lý Nút Nổi Kéo Thả Tự Do" })
+
+safeCall(Tabs.OnOff, "Button", {
+    Title = "Hiện Tất Cả Nút Nổi",
+    Callback = function()
+        for _, item in pairs(FloatingRegistry) do
+            item.setFloatingVisible(true)
+        end
+    end
+})
+
+safeCall(Tabs.OnOff, "Button", {
+    Title = "Ẩn Tất Cả Nút Nổi",
+    Callback = function()
+        for _, item in pairs(FloatingRegistry) do
+            item.setFloatingVisible(false)
+        end
+    end
+})
+
+safeCall(Tabs.OnOff, "Button", {
+    Title = "Đặt Lại Vị Trí Mặc Định Tất Cả Nút Nổi",
+    Callback = function()
+        for _, item in pairs(FloatingRegistry) do
+            item.resetPos()
+        end
+    end
+})
+
+safeCall(Tabs.OnOff, "Section", { Title = "Bật / Tắt Nút Nổi Từng Chức Năng" })
+
+for _, def in ipairs(floatDefinitions) do
+    registerFloatingFeature(def)
+    safeCall(Tabs.OnOff, "Toggle", {
+        Title = "Nút Nổi: " .. def.label,
+        Default = false,
+        Callback = function(vis)
+            local entry = FloatingRegistry[def.id]
+            if entry then
+                entry.setFloatingVisible(vis)
+            end
+        end
+    })
 end
