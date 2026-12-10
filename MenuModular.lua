@@ -222,13 +222,14 @@ local State = {
 		AttackInterval = 0.15, AimSmooth = 0.35,
 	},
 	Range = {
-		ScanRange = { 10, 500 }, ModRange = { 10, 500 },
-		SafeHeight = { 3, 80 }, KillOffset = { 1, 20 },
-		DroneHeight = { 1, 100 }, DownDepth = { 2, 100 },
-		FlySpeed = { 5, 300 }, WalkSpeed = { 1, 300 },
-		HitboxSize = { 2, 60 }, PlayerHitboxSize = { 2, 60 }, BurrowDepth = { 2, 100 }, HeadBury = { 0.5, 20 },
-		BarrierSize = { 6, 60 }, LegLength = { 2, 100 }, NeckLength = { 2, 100 },
-		CagePad = { 1, 30 }, FallSpeed = { 10, 300 }, WeakBury = { 0.2, 0.9 }, WeakReach = { 5, 60 }, AimFov = { 20, 800 }, AimRange = { 20, 2000 }, AimSmooth = { 0.02, 1 },
+		ScanRange = { 10, 500, 1 }, ModRange = { 10, 500, 1 },
+		SafeHeight = { 3, 80, 1 }, KillOffset = { 1, 20, 0.5 },
+		DroneHeight = { 1, 100, 1 }, DownDepth = { 2, 100, 1 },
+		FlySpeed = { 5, 300, 1 }, WalkSpeed = { 1, 300, 1 },
+		HitboxSize = { 2, 60, 1 }, PlayerHitboxSize = { 2, 60, 1 }, BurrowDepth = { 2, 100, 1 }, HeadBury = { 0.5, 20, 0.5 },
+		BarrierSize = { 6, 60, 1 }, LegLength = { 2, 100, 1 }, NeckLength = { 2, 100, 1 },
+		CagePad = { 1, 30, 0.5 }, FallSpeed = { 10, 300, 1 }, WeakBury = { 0.2, 0.9, 0.05 }, WeakReach = { 5, 60, 1 },
+		AimFov = { 20, 800, 1 }, AimRange = { 20, 2000, 5 }, AttackInterval = { 0.02, 2, 0.01 }, AimSmooth = { 0.02, 1, 0.01 },
 	},
 }
 local GROUPS = {
@@ -1973,7 +1974,7 @@ local C = {
 	sliderTrack = Color3.fromRGB(58, 60, 76), sliderFill = Color3.fromRGB(80, 140, 235),
 }
 
-local function fmt(v) return string.format("%g", math.floor(v * 10 + 0.5) / 10) end
+local function fmt(v) return string.format("%g", math.floor(v * 100 + 0.5) / 100) end
 
 -- Giữ nguyên tất cả các tab gốc + tab "Brings Items" + Hitbox Player & thanh kéo trong tab "Aim Player"
 local PAGES = {
@@ -1981,33 +1982,33 @@ local PAGES = {
 		{ "t", "Kích hoạt Nút nổi", "FloatBtns" },
 		{ "t", "Kill Aura", "KillAura" },
 		{ "t", "Tele Dron", "TeleDron" },
-		{ "n", "Tele Dron - Khoảng cách an toàn", "SafeHeight" },
+		{ "s", "Tele Dron - Khoảng cách an toàn", "SafeHeight" },
 		{ "t", "Tele Kill", "TeleKill" },
-		{ "n", "Tele Kill - Khoảng cách sau lưng", "KillOffset" },
+		{ "s", "Tele Kill - Khoảng cách sau lưng", "KillOffset" },
 		{ "t", "Aimbot", "Aimbot" },
-		{ "n", "Phạm vi quét (Scan Range)", "ScanRange" },
+		{ "s", "Phạm vi quét (Scan Range)", "ScanRange" },
 	} },
 	{ "Model", {
 		{ "t", "Hitbox All Mod", "HitboxAllMod" },
-		{ "n", "Hitbox - Phạm vi", "HitboxSize" },
+		{ "s", "Hitbox - Phạm vi", "HitboxSize" },
 		{ "t", "All Mod Im", "AllModIm" },
 		{ "t", "Model Độn Thổ", "ModelDonTho" },
-		{ "n", "Độ sâu độn thổ", "BurrowDepth" },
+		{ "s", "Độ sâu độn thổ", "BurrowDepth" },
 		{ "t", "Model head down", "ModelHeadDown" },
-		{ "n", "Độ chôn đầu-vai", "HeadBury" },
+		{ "s", "Độ chôn đầu-vai", "HeadBury" },
 		{ "t", "Mod Back", "ModBack" },
 		{ "t", "Mod Yếu", "ModYeu" },
-		{ "n", "Mod Yếu - Độ chôn (0.2-0.9)", "WeakBury" },
-		{ "n", "Mod Yếu - Tầm đánh", "WeakReach" },
+		{ "s", "Mod Yếu - Độ chôn (0.2-0.9)", "WeakBury" },
+		{ "s", "Mod Yếu - Tầm đánh", "WeakReach" },
 		{ "t", "Model No Dame", "ModelNoDame" },
-		{ "n", "No Dame - Khoảng đệm kính", "CagePad" },
+		{ "s", "No Dame - Khoảng đệm kính", "CagePad" },
 		{ "t", "Model Bay Màu", "ModelBayMau" },
-		{ "n", "Bay Màu - Tốc độ rơi", "FallSpeed" },
+		{ "s", "Bay Màu - Tốc độ rơi", "FallSpeed" },
 		{ "t", "Long Legs", "LongLegs" },
-		{ "n", "Long Legs - Độ dài chân", "LegLength" },
+		{ "s", "Long Legs - Độ dài chân", "LegLength" },
 		{ "t", "Long Head", "LongHead" },
-		{ "n", "Long Head - Độ dài cổ", "NeckLength" },
-		{ "n", "Phạm vi mod (Im/Độn Thổ/Head...)", "ModRange" },
+		{ "s", "Long Head - Độ dài cổ", "NeckLength" },
+		{ "s", "Phạm vi mod (Im/Độn Thổ/Head...)", "ModRange" },
 	} },
 	{ "Aim Player", {
 		{ "t", "Hitbox Player", "PHitbox" },
@@ -2016,10 +2017,10 @@ local PAGES = {
 		{ "t", "Aimlock (khoá cứng)", "PAimlock" },
 		{ "t", "Aim Silence", "PSilent" },
 		{ "t", "Aim FOV", "PFov" },
-		{ "n", "Aim FOV - Bán kính (px)", "AimFov" },
+		{ "s", "Aim FOV - Bán kính (px)", "AimFov" },
 		{ "t", "Chỉ ghim player khác đội", "PTeam" },
-		{ "n", "Aim - Tầm xa (studs)", "AimRange" },
-		{ "n", "Aim - Độ mượt (0-1)", "AimSmooth" },
+		{ "s", "Aim - Tầm xa (studs)", "AimRange" },
+		{ "s", "Aim - Độ mượt (0-1)", "AimSmooth" },
 	} },
 	{ "Esp Model", {
 		{ "t", "Esp Line", "EspLine" },
@@ -2027,7 +2028,7 @@ local PAGES = {
 		{ "t", "Esp Name", "EspName" },
 		{ "t", "Esp Distance", "EspDistance" },
 		{ "t", "Esp Hologram", "EspHologram" },
-		{ "n", "Phạm vi quét (Scan Range)", "ScanRange" },
+		{ "s", "Phạm vi quét (Scan Range)", "ScanRange" },
 	} },
 	{ "Player", {
 		{ "t", "Chỉ Esp người khác đội", "EspTeam" },
@@ -2036,20 +2037,20 @@ local PAGES = {
 		{ "t", "Esp Box Player", "EspBoxPlayer" },
 		{ "t", "Esp Name Player", "EspNamePlayer" },
 		{ "t", "Hologram Player", "HologramPlayer" },
-		{ "n", "Phạm vi quét (Scan Range)", "ScanRange" },
+		{ "s", "Phạm vi quét (Scan Range)", "ScanRange" },
 	} },
 	{ "Khác", {
 		{ "t", "Player Barrier", "PlayerBarrier" },
-		{ "n", "Barrier - Kích thước", "BarrierSize" },
+		{ "s", "Barrier - Kích thước", "BarrierSize" },
 		{ "t", "Fly Down", "FlyDown" },
-		{ "n", "Fly Down - Độ sâu", "DownDepth" },
+		{ "s", "Fly Down - Độ sâu", "DownDepth" },
 		{ "t", "Fly Dron", "FlyDron" },
-		{ "n", "Fly Dron - Độ cao", "DroneHeight" },
+		{ "s", "Fly Dron - Độ cao", "DroneHeight" },
 		{ "t", "No Clip", "NoClip" },
 		{ "t", "Fly Air", "FlyAir" },
-		{ "n", "Fly Speed", "FlySpeed" },
+		{ "s", "Fly Speed", "FlySpeed" },
 		{ "t", "Speed", "Speed" },
-		{ "n", "Speed - WalkSpeed", "WalkSpeed" },
+		{ "s", "Speed - WalkSpeed", "WalkSpeed" },
 		{ "t", "Jumping Air", "JumpingAir" },
 		{ "t", "Night Vision", "NightVision" },
 		{ "t", "Fix Lag", "FixLag" },
@@ -2163,8 +2164,8 @@ local function populateBringsItemsPage(root, page)
 end
 
 local function createSliderRow(root, page, label, key)
-	local bounds = State.Range[key] or { 2, 60 }
-	local minVal, maxVal = bounds[1], bounds[2]
+	local bounds = State.Range[key] or { 2, 60, 1 }
+	local minVal, maxVal, step = bounds[1], bounds[2], bounds[3] or 1
 
 	local row = new("Frame", { Size = UDim2.new(1, -8, 0, 44), BackgroundColor3 = C.row, BorderSizePixel = 0 }, page)
 	new("UICorner", { CornerRadius = UDim.new(0, 6) }, row)
@@ -2230,7 +2231,8 @@ local function createSliderRow(root, page, label, key)
 		local width = math.max(track.AbsoluteSize.X, 1)
 		local alpha = clamp((absX - track.AbsolutePosition.X) / width, 0, 1)
 		local raw = minVal + alpha * (maxVal - minVal)
-		local stepped = math.floor(raw + 0.5)
+		local stepped = minVal + math.floor((raw - minVal) / step + 0.5) * step
+		stepped = clamp(math.floor(stepped * 1000 + 0.5) / 1000, minVal, maxVal)
 		State:SetCfg(key, stepped)
 		syncVisual()
 	end
@@ -2405,13 +2407,8 @@ function UI:Build(root, onClose)
 						State:Bind("*", function(f) if f == key then refresh() end end)
 						root:Add(b.MouseButton1Click:Connect(function() State:Set(key, not State:Get(key)) end))
 					else
-						local box = new("TextBox", { Text = fmt(State.Cfg[key]), Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = C.text, BackgroundColor3 = C.tab, ClearTextOnFocus = false, Size = UDim2.fromOffset(56, 22), Position = UDim2.new(1, -62, 0, 4) }, row)
-						new("UICorner", { CornerRadius = UDim.new(0, 5) }, box)
-						root:Add(box.FocusLost:Connect(function()
-							State:SetCfg(key, tonumber(box.Text))
-							box.Text = fmt(State.Cfg[key])
-						end))
-						State:Bind("cfg", function(k) if k == key then box.Text = fmt(State.Cfg[key]) end end)
+						createSliderRow(root, page, label, key)
+						row:Destroy()
 					end
 				end
 			end
@@ -2437,13 +2434,8 @@ function UI:Build(root, onClose)
 						State:Bind("*", function(f) if f == key then refresh() end end)
 						root:Add(b.MouseButton1Click:Connect(function() State:Set(key, not State:Get(key)) end))
 					else
-						local box = new("TextBox", { Text = fmt(State.Cfg[key]), Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = C.text, BackgroundColor3 = C.tab, ClearTextOnFocus = false, Size = UDim2.fromOffset(56, 22), Position = UDim2.new(1, -62, 0, 4) }, row)
-						new("UICorner", { CornerRadius = UDim.new(0, 5) }, box)
-						root:Add(box.FocusLost:Connect(function()
-							State:SetCfg(key, tonumber(box.Text))
-							box.Text = fmt(State.Cfg[key])
-						end))
-						State:Bind("cfg", function(k) if k == key then box.Text = fmt(State.Cfg[key]) end end)
+						createSliderRow(root, page, label, key)
+						row:Destroy()
 					end
 				end
 			end
