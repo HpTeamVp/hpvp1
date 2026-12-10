@@ -1,8 +1,9 @@
 --[[
-	DEBUG PANEL + BRINGS ITEMS + HITBOX PLAYER v15 (LocalScript)
+	DEBUG PANEL + BRINGS ITEMS + HITBOX PLAYER v17 (LocalScript)
 	Giữ nguyên toàn bộ chức năng, tab gốc (Main / Model / Aim Player / Esp Model / Player / Khác / Btn sw)
 	và tab "Kéo Đồ (Brings)", giữ thanh Tab dọc nằm ở bên trái,
 	bổ sung chức năng Hitbox Player tùy chỉnh thanh kéo vào tab Aim Player.
+	Bật CanTouch = true trên phần mở rộng hitbox để cho phép gây sát thương trong phạm vi hitbox mở rộng.
 	Đặt vào StarterPlayer > StarterPlayerScripts (hoặc dán vào executor để test).
 ]]
 
@@ -1891,6 +1892,7 @@ local function phbExpand(part, size, folder)
 		s = {
 			Size = part.Size,
 			CanCollide = part.CanCollide,
+			CanTouch = part.CanTouch,
 			Transparency = part.Transparency,
 			Massless = part.Massless,
 		}
@@ -1898,6 +1900,8 @@ local function phbExpand(part, size, folder)
 	end
 	part.Size = size
 	part.CanCollide = false
+	-- Bật CanTouch = true trên phần mở rộng hitbox để cho phép gây sát thương trong phạm vi hitbox mở rộng
+	part.CanTouch = true
 	part.Transparency = math.max(s.Transparency, 0.85)
 	if not s.box and folder then
 		s.box = new("BoxHandleAdornment", {
@@ -1922,6 +1926,7 @@ local function phbRestorePart(part, s)
 	if part and part.Parent then
 		part.Size = s.Size
 		part.CanCollide = s.CanCollide
+		part.CanTouch = s.CanTouch
 		part.Transparency = s.Transparency
 		part.Massless = s.Massless
 	end
