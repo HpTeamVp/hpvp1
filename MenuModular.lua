@@ -1,8 +1,8 @@
 --[[
 	DEBUG PANEL + BRINGS ITEMS (LocalScript)
-	Đã kiểm tra toàn bộ từ đầu đến cuối, sửa lỗi khai báo biến/hàm,
-	chống rò rỉ bộ nhớ / đồng bộ trạng thái UI & Maid,
-	giữ nguyên toàn bộ tab, chức năng gốc và thanh Tab dọc bên trái.
+	Đã rà soát chuyên sâu toàn bộ các điểm xung đột UI/Menu, trùng tên,
+	xung đột cờ trạng thái (State / ProEngine / Floating Buttons / BindToRenderStep),
+	và dọn dẹp an toàn khi chạy lại hoặc tắt menu.
 	Đặt vào StarterPlayer > StarterPlayerScripts (hoặc dán vào executor để test).
 ]]
 
@@ -17,6 +17,14 @@ local VirtualInputManager = game:GetService("VirtualInputManager")
 local LP = Players.LocalPlayer or Players:GetPropertyChangedSignal("LocalPlayer"):Wait() and Players.LocalPlayer
 local PlayerGui = LP:WaitForChild("PlayerGui")
 
+-- Khóa instance toàn cục để chống chạy chồng 2 bản menu cùng lúc gây xung đột UI/loop
+local INSTANCE_TOKEN = tostring(os.clock()) .. "_" .. tostring(math.random(100000, 999999))
+_G.DbgPanelActiveToken = INSTANCE_TOKEN
+
+local function isInstanceActive()
+	return _G.DbgPanelActiveToken == INSTANCE_TOKEN
+end
+
 -- ===================== TIỆN ÍCH =====================
 local function getUiParent()
 	if type(gethui) == "function" then
@@ -28,12 +36,12 @@ local function getUiParent()
 	return PlayerGui
 end
 
-local function cam()
+local function getCamera()
 	return Workspace.CurrentCamera
 end
 
 local function getViewport()
-	local c = cam()
+	local c = getCamera()
 	if c and c.ViewportSize and c.ViewportSize.X > 10 and c.ViewportSize.Y > 10 then
 		return c.ViewportSize
 	end
@@ -47,12 +55,17 @@ end
 local RayIgnore = {} -- folder rào kính vô hình, loại khỏi raycast mặt đất của panel
 
 -- Dọn bản cũ nếu chạy lại script
-pcall(function()
-	for _, parent in ipairs({ PlayerGui, getUiParent() }) do
+local function cleanupOldInstances()
+	local targets = { PlayerGui }
+	local hui = getUiParent()
+	if hui and hui ~= PlayerGui then
+		table.insert(targets, hui)
+	end
+	for _, parent in ipairs(targets) do
 		if parent then
 			for _, n in ipairs({ "DbgPanel", "DbgEsp", "DbgFloat", "DbgAimFov" }) do
 				local o = parent:FindFirstChild(n)
-				if o then o:Destroy() end
+				if o then pcall(function() o:Destroy() end) end
 			end
 			for _, ch in ipairs(parent:GetChildren()) do
 				if ch:IsA("ScreenGui") and (ch.Name == "DbgPanel" or ch.Name == "DbgEsp" or ch.Name == "DbgFloat" or ch.Name == "DbgAimFov") then
@@ -63,9 +76,14 @@ pcall(function()
 	end
 	for _, n in ipairs({ "DbgEspHL", "DbgNoDame", "DbgBarrier", "SafePlatform" }) do
 		local o = Workspace:FindFirstChild(n)
-		if o then o:Destroy() end
+		if o then pcall(function() o:Destroy() end) end
 	end
-end)
+	for _, stepName in ipairs({ "DbgAimbot", "DbgPAimbot", "DbgPAimlock" }) do
+		pcall(function() RunService:UnbindFromRenderStep(stepName) end)
+	end
+end
+
+cleanupOldInstances()
 
 -- ===================== NHẬN DIỆN ĐỘI (dùng chung cho Esp Player và Aim Player) =====================
 local TEAM_NAMES = {
@@ -290,7 +308,7 @@ function Maid:Add(x)
 	if self._cleaned then
 		local ty = typeof(x)
 		if ty == "RBXScriptConnection" then
-			x:Disconnect()
+			pcall(function() x:Disconnect() end)
 		elseif ty == "Instance" then
 			pcall(function() x:Destroy() end)
 		elseif ty == "function" then
@@ -303,7 +321,7 @@ function Maid:Add(x)
 end
 
 function Maid:IsAlive()
-	return self._cleaned ~= true
+	return self._cleaned == true and false or isInstanceActive()
 end
 
 function Maid:Clean()
@@ -390,6 +408,12 @@ function ProEngine:Set(key, on)
 	self.Flags[key] = on
 	self:Fire(key, on)
 	self:Fire("*", key, on)
+end
+
+function ProEngine:ResetAll()
+	for k in pairs(self.Flags) do
+		self.Flags[k] = false
+	end
 end
 
 local function getRemoteEvents()
@@ -483,7 +507,8 @@ function ProEngine:Init(root)
 			if type(hookmetamethod) == "function" and not godNamecall and type(getnamecallmethod) == "function" then
 				pcall(function()
 					godNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-						if ProEngine:Get("NpcGod")
+						if isInstanceActive()
+							and ProEngine:Get("NpcGod")
 							and getnamecallmethod() == "FireServer"
 							and typeof(self) == "Instance"
 							and self.Name == "ClientTriggerNPCAttack"
@@ -688,7 +713,7 @@ function ProEngine:Init(root)
 				end
 
 				local function lookAt(target)
-					local curCam = cam()
+					local curCam = getCamera()
 					if curCam and target and target.Position then
 						curCam.CFrame = CFrame.lookAt(curCam.CFrame.Position, target.Position)
 					end
@@ -932,17 +957,13 @@ function BringsItems:BringFromFolder(folder, predicate, delayEach)
 	if not hrp then return end
 
 	for _, obj in ipairs(folder:GetChildren()) do
+		if not isInstanceActive() then break end
 		local _, curHrp = me()
 		if not curHrp then break end
 		if obj:IsA("Model") and predicate(obj) then
 			local pivotTarget = curHrp.CFrame
-			if obj.PrimaryPart then
+			if obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart") then
 				pcall(function() obj:PivotTo(pivotTarget) end)
-			else
-				local part = obj:FindFirstChildWhichIsA("BasePart")
-				if part then
-					pcall(function() obj:PivotTo(pivotTarget) end)
-				end
 			end
 			if delayEach then
 				task.wait(delayEach)
@@ -1014,9 +1035,10 @@ local BRING_ACTIONS = {
 
 -- ===================== MODULE: StateManager =====================
 local State = {
-	Flags = { PTeam = true, EspTeam = true, EspEnemyOnly = false },
+	Flags = { PTeam = true, EspTeam = true, EspEnemyOnly = false, FloatBtns = true },
 	Snap = {},
 	_l = {},
+	_setting = {},
 	Cfg = {
 		ScanRange = 150, ModRange = 150,
 		SafeHeight = 15, KillOffset = 4,
@@ -1039,6 +1061,7 @@ local State = {
 	},
 }
 
+-- Nhóm loại trừ lẫn nhau để tránh xung đột chuyển động / ngắm / biến dạng model
 local GROUPS = {
 	{ "TeleDron", "TeleKill", "FlyAir", "FlyDron", "FlyDown" },
 	{ "AllModIm", "ModelDonTho", "ModelHeadDown", "ModBack", "ModelBayMau", "ModYeu" },
@@ -1050,7 +1073,10 @@ function State:Get(f)
 end
 
 function State:_fire(key, ...)
-	for _, fn in ipairs(self._l[key] or {}) do
+	local list = self._l[key]
+	if not list then return end
+	local snapshot = table.clone(list)
+	for _, fn in ipairs(snapshot) do
 		local ok, err = pcall(fn, ...)
 		if not ok then warn("[Panel]", key, err) end
 	end
@@ -1064,24 +1090,32 @@ end
 function State:Set(flag, on)
 	on = on == true
 	if self:Get(flag) == on then return end
+	if self._setting[flag] then return end
+	self._setting[flag] = true
+
 	if on then
 		for _, g in ipairs(GROUPS) do
 			if table.find(g, flag) then
 				for _, o in ipairs(g) do
-					if o ~= flag then self:Set(o, false) end
+					if o ~= flag and self:Get(o) then
+						self:Set(o, false)
+					end
 				end
 			end
 		end
 	end
+
 	self.Flags[flag] = on
 	self:_fire(flag, on)
 	self:_fire("*", flag, on)
+	self._setting[flag] = nil
 end
 
 function State:SetCfg(k, v)
 	if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return false end
 	local r = self.Range[k]
 	if r then v = clamp(v, r[1], r[2]) end
+	if self.Cfg[k] == v then return true end
 	self.Cfg[k] = v
 	self:_fire("cfg", k, v)
 	return true
@@ -1115,7 +1149,9 @@ local function feature(flag, enable)
 				warn("[Panel] Lỗi bật " .. flag .. ": " .. tostring(err))
 				m:Clean()
 				Features[flag] = nil
-				task.defer(State.Set, State, flag, false)
+				task.defer(function()
+					State:Set(flag, false)
+				end)
 			end
 		end
 	end)
@@ -1265,7 +1301,9 @@ function Combat:Hover(on)
 		end
 	else
 		local v = State:Take("ps_hover")
-		if hum and v ~= nil then hum.PlatformStand = v end
+		if hum and hum.Parent and v ~= nil then
+			pcall(function() hum.PlatformStand = v end)
+		end
 	end
 end
 
@@ -1369,13 +1407,6 @@ end
 local function halfCF(model, frac)
 	local pivot = model:GetPivot()
 	local bbCF, bbSize = model:GetBoundingBox()
-	local rp = RaycastParams.new()
-	rp.FilterType = Enum.RaycastFilterType.Exclude
-	local fl = { model, LP.Character }
-	for _, x in ipairs(RayIgnore) do
-		if x and x.Parent then fl[#fl + 1] = x end
-	end
-	rp.FilterDescendantsInstances = fl
 	local bottom = bbCF.Position.Y - bbSize.Y / 2
 	local groundY = bottom
 	return pivot + Vector3.new(0, (groundY - frac * bbSize.Y) - bottom, 0)
@@ -1943,8 +1974,9 @@ function Combat:Init()
 	end)
 
 	feature("Aimbot", function(m)
-		RunService:BindToRenderStep("DbgAimbot", Enum.RenderPriority.Camera.Value + 1, function()
-			local c = cam()
+		local stepName = "DbgAimbot_" .. INSTANCE_TOKEN
+		RunService:BindToRenderStep(stepName, Enum.RenderPriority.Camera.Value + 1, function()
+			local c = getCamera()
 			if not c then return end
 			local t = Combat:Pick(State.Cfg.ScanRange)
 			if not t or not t.model or not t.model.Parent then return end
@@ -1956,7 +1988,7 @@ function Combat:Init()
 			c.CFrame = c.CFrame:Lerp(CFrame.lookAt(pos, aim), State.Cfg.AimSmooth)
 		end)
 		m:Add(function()
-			pcall(function() RunService:UnbindFromRenderStep("DbgAimbot") end)
+			pcall(function() RunService:UnbindFromRenderStep(stepName) end)
 		end)
 	end)
 
@@ -2293,7 +2325,7 @@ local MOB_FL = { line = "EspLine", box = "EspBox", name = "EspName", dist = "Esp
 local PLAYER_FL = { line = "EspLinePlayer", box = "EspBoxPlayer", name = "EspNamePlayer", dist = "EspDistPlayer", hl = "HologramPlayer", color = Color3.fromRGB(255, 95, 95), hlColor = Color3.fromRGB(255, 95, 95) }
 
 function Esp:Update(dt)
-	local c = cam()
+	local c = getCamera()
 	if not c or not self.gui or not self.gui.Parent then return end
 	local S = State
 	local _, hrp = me()
@@ -2547,36 +2579,39 @@ function AimP:Init()
 	end)
 
 	feature("PAimbot", function(m)
-		RunService:BindToRenderStep("DbgPAimbot", Enum.RenderPriority.Camera.Value + 1, function()
-			local c = cam()
+		local stepName = "DbgPAimbot_" .. INSTANCE_TOKEN
+		RunService:BindToRenderStep(stepName, Enum.RenderPriority.Camera.Value + 1, function()
+			local c = getCamera()
 			local _, hrp = me()
 			if not c or not hrp then return end
 			local _, part = AimP:Target(c, hrp, "cur", true)
 			if part then aimAt(c, part.Position, State.Cfg.AimSmooth) end
 		end)
 		m:Add(function()
-			pcall(function() RunService:UnbindFromRenderStep("DbgPAimbot") end)
+			pcall(function() RunService:UnbindFromRenderStep(stepName) end)
 			AimP.cur = nil
 		end)
 	end)
 
 	feature("PAimlock", function(m)
-		RunService:BindToRenderStep("DbgPAimlock", Enum.RenderPriority.Camera.Value + 1, function()
-			local c = cam()
+		local stepName = "DbgPAimlock_" .. INSTANCE_TOKEN
+		RunService:BindToRenderStep(stepName, Enum.RenderPriority.Camera.Value + 1, function()
+			local c = getCamera()
 			local _, hrp = me()
 			if not c or not hrp then return end
 			local _, part = AimP:Target(c, hrp, "lock", false)
 			if part then aimAt(c, part.Position, 1) end
 		end)
 		m:Add(function()
-			pcall(function() RunService:UnbindFromRenderStep("DbgPAimlock") end)
+			pcall(function() RunService:UnbindFromRenderStep(stepName) end)
 			AimP.lock = nil
 		end)
 	end)
 
 	feature("PSilent", function(m)
 		_G.DbgSilentAim = function()
-			local c = cam()
+			if not isInstanceActive() then return nil end
+			local c = getCamera()
 			local _, hrp = me()
 			if not c or not hrp then return nil end
 			local pl, part = AimP:Target(c, hrp, "sil", true)
@@ -2584,7 +2619,7 @@ function AimP:Init()
 			return nil
 		end
 		m:Add(function()
-			_G.DbgSilentAim = nil
+			if _G.DbgSilentAim then _G.DbgSilentAim = nil end
 			AimP.sil = nil
 		end)
 	end)
@@ -2682,7 +2717,7 @@ local function flight(flag, mode)
 
 		m:Add(RunService.Heartbeat:Connect(function(dt)
 			local _, r, h = me()
-			local c = cam()
+			local c = getCamera()
 			if not r or not h or not c or h.Health <= 0 then return end
 			local look = c.CFrame.LookVector
 			bg.CFrame = CFrame.Angles(0, math.atan2(-look.X, -look.Z), 0) * CFrame.Angles(tilt, 0, 0)
@@ -2834,7 +2869,7 @@ function World:Init(root)
 			local n = 0
 			for _, r in ipairs({ Workspace, Lighting }) do
 				for _, o in ipairs(r:GetDescendants()) do
-					if not alive then return end
+					if not alive or not root:IsAlive() then return end
 					trim(o)
 					n += 1
 					if n % 500 == 0 then task.wait() end
@@ -2969,10 +3004,14 @@ local PAGES = {
 }
 
 local ALL_TOGGLES = {}
-for _, def in ipairs(PAGES) do
-	for _, r in ipairs(def[2]) do
-		if r[1] == "t" and r[3] ~= "FloatBtns" then
-			ALL_TOGGLES[#ALL_TOGGLES + 1] = { r[2], r[3] }
+do
+	local seenFlags = {}
+	for _, def in ipairs(PAGES) do
+		for _, r in ipairs(def[2]) do
+			if r[1] == "t" and r[3] ~= "FloatBtns" and not seenFlags[r[3]] then
+				seenFlags[r[3]] = true
+				ALL_TOGGLES[#ALL_TOGGLES + 1] = { r[2], r[3] }
+			end
 		end
 	end
 end
@@ -3021,7 +3060,7 @@ local function populateAutoFarmPage(root, page)
 					infoLabel.Text = ok and ("Đã chạy: " .. labelText) or ("Lỗi chạy: " .. labelText)
 				end
 				task.wait(0.2)
-				if btn.Parent then btn.BackgroundColor3 = C.action end
+				if btn and btn.Parent then btn.BackgroundColor3 = C.action end
 			end))
 		end))
 	end
@@ -3168,7 +3207,7 @@ local function populateTeleportPage(root, page)
 			infoLabel.Text = ok and ("Đã dịch chuyển: " .. labelText) or ("Không tìm thấy mục tiêu: " .. labelText)
 			task.spawn(function()
 				task.wait(0.2)
-				if btn.Parent then btn.BackgroundColor3 = C.row end
+				if btn and btn.Parent then btn.BackgroundColor3 = C.row end
 			end)
 		end))
 	end
@@ -3239,7 +3278,7 @@ local function populateBringsItemsPage(root, page)
 			end)
 			refreshCustomItemCount()
 			task.wait(0.15)
-			if customBtn.Parent then customBtn.BackgroundColor3 = C.action end
+			if customBtn and customBtn.Parent then customBtn.BackgroundColor3 = C.action end
 		end)
 	end))
 
@@ -3260,7 +3299,7 @@ local function populateBringsItemsPage(root, page)
 			task.spawn(function()
 				BringsItems:BringFromFolder(folderGetter(), predicate, delayEach)
 				task.wait(0.15)
-				if btn.Parent then btn.BackgroundColor3 = C.row end
+				if btn and btn.Parent then btn.BackgroundColor3 = C.row end
 			end)
 		end))
 	end
@@ -3450,7 +3489,7 @@ function UI:Build(root, onClose)
 	}, body)
 	new("UIListLayout", { FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, 3) }, tabBar)
 
-	local dragging, dragStart, startPos
+	local dragging, dragStart, startPos = false, nil, nil
 	root:Add(bar.InputBegan:Connect(function(i)
 		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
 			dragging, dragStart, startPos = true, i.Position, main.Position
@@ -3473,13 +3512,19 @@ function UI:Build(root, onClose)
 		main.Size = collapsed and UDim2.fromOffset(panelW, 32) or UDim2.fromOffset(panelW, panelH)
 		btnCollapse.Text = collapsed and "+" or "–"
 	end))
-	root:Add(btnClose.MouseButton1Click:Connect(onClose))
+	root:Add(btnClose.MouseButton1Click:Connect(function()
+		if type(onClose) == "function" then
+			onClose()
+		end
+	end))
 
 	local pages, tabs = {}, {}
 	local function showTab(name)
 		for n, p in pairs(pages) do
 			p.Visible = (n == name)
-			tabs[n].BackgroundColor3 = (n == name) and C.tabOn or C.tab
+			if tabs[n] then
+				tabs[n].BackgroundColor3 = (n == name) and C.tabOn or C.tab
+			end
 		end
 	end
 
@@ -3596,17 +3641,23 @@ local floatOrder = 0
 local DEFAULT_FLOAT = { AllModIm = true, FlyAir = true, FlyDown = true, NoClip = true }
 
 function UI:Floating(root)
+	floatOrder = 0
 	local gui = root:Add(new("ScreenGui", { Name = "DbgFloat", ResetOnSpawn = false, DisplayOrder = 1000, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Enabled = State:Get("FloatBtns") }, getUiParent()))
-	State:Bind("FloatBtns", function(on) gui.Enabled = on end)
+	State:Bind("FloatBtns", function(on)
+		if gui and gui.Parent then
+			gui.Enabled = on
+		end
+	end)
 	local W, H = 76, 46
 
 	local function makeFloatButton(label, flag)
-		feature("FB_" .. flag, function(m)
+		local fbFlag = "FB_" .. flag
+		feature(fbFlag, function(m)
 			local pos = FloatPos[flag]
 			if not pos then
 				local vs = getViewport()
 				local col, row = math.floor(floatOrder / 3), floatOrder % 3
-				pos = UDim2.fromOffset(vs.X - W - 16 - col * (W + 8), 70 + row * (H + 8))
+				pos = UDim2.fromOffset(math.max(0, vs.X - W - 16 - col * (W + 8)), 70 + row * (H + 8))
 				floatOrder += 1
 			end
 			local b = m:Add(new("TextButton", {
@@ -3672,9 +3723,13 @@ end
 local root = Maid.new()
 
 local function shutdown()
+	if _G.DbgPanelActiveToken == INSTANCE_TOKEN then
+		_G.DbgPanelActiveToken = nil
+	end
 	local names = {}
 	for f in pairs(State.Flags) do names[#names + 1] = f end
 	for _, f in ipairs(names) do State:Set(f, false) end
+	ProEngine:ResetAll()
 	for flag, m in pairs(Features) do
 		if m then pcall(function() m:Clean() end) end
 		Features[flag] = nil
