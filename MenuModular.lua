@@ -2,7 +2,7 @@
 	DEBUG PANEL + BRINGS ITEMS (LocalScript)
 	Giữ nguyên toàn bộ chức năng, tab gốc (Main / Model / Aim Player / Esp Model / Player / Khác / Btn sw)
 	và tab "Kéo Đồ (Brings)", giữ thanh Tab dọc nằm ở bên trái,
-	đã xoá chức năng Hitbox Player và Kill Aura.
+	đã tích hợp Kill Aura và Godmode Npc vào phần Main.
 	Đặt vào StarterPlayer > StarterPlayerScripts (hoặc dán vào executor để test).
 ]]
 
@@ -11,6 +11,8 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 local Lighting = game:GetService("Lighting")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterGui = game:GetService("StarterGui")
 
 local LP = Players.LocalPlayer
 local PlayerGui = LP:WaitForChild("PlayerGui")
@@ -29,6 +31,16 @@ end
 local function cam() return Workspace.CurrentCamera end
 local function clamp(v, a, b) return math.max(a, math.min(b, v)) end
 local RayIgnore = {} -- folder rào kính vô hình, loại khỏi raycast mặt đất của panel
+
+local function notify(title, text)
+	pcall(function()
+		StarterGui:SetCore("SendNotification", {
+			Title = title,
+			Text = text,
+			Duration = 2,
+		})
+	end)
+end
 
 -- ===================== NHẬN DIỆN ĐỘI (dùng chung cho Esp Player và Aim Player) =====================
 local TEAM_NAMES = {
@@ -339,7 +351,7 @@ local State = {
 		HitboxSize = 12, BurrowDepth = 12, HeadBury = 4,
 		BarrierSize = 14, LegLength = 20, NeckLength = 15,
 		CagePad = 3, FallSpeed = 80, WeakBury = 0.5, WeakReach = 15, AimFov = 150, AimRange = 300,
-		AttackInterval = 0.15, AimSmooth = 0.35,
+		AttackInterval = 0.15, AimSmooth = 0.35, KillAuraRadius = 100,
 	},
 	Range = {
 		ScanRange = { 10, 500, 1 }, ModRange = { 10, 500, 1 },
@@ -350,6 +362,7 @@ local State = {
 		BarrierSize = { 6, 60, 1 }, LegLength = { 2, 100, 1 }, NeckLength = { 2, 100, 1 },
 		CagePad = { 1, 30, 0.5 }, FallSpeed = { 10, 300, 1 }, WeakBury = { 0.2, 0.9, 0.05 }, WeakReach = { 5, 60, 1 },
 		AimFov = { 20, 800, 1 }, AimRange = { 20, 2000, 5 }, AttackInterval = { 0.02, 2, 0.01 }, AimSmooth = { 0.02, 1, 0.01 },
+		KillAuraRadius = { 10, 500, 5 },
 	},
 }
 local GROUPS = {
@@ -515,7 +528,7 @@ Combat.VoidHook = function(e)
 	if e.hum.Health > 0 then e.hum.Health = 0 end
 end
 Combat.WeakHook = function(e)
-	local r = game:GetService("ReplicatedStorage"):FindFirstChild("PanelKill")
+	local r = ReplicatedStorage:FindFirstChild("PanelKill")
 	if r then r:FireServer(e.model) end
 	if e.hum.Health > 0 then e.hum.Health = 0 end
 end
@@ -830,7 +843,143 @@ function Morph:Step(kind)
 	end
 end
 
+-- ===================== KILL AURA & GODMODE NPC (TÍCH HỢP VÀO STATE / FEATURE) =====================
+local KA_TOOLS = {
+	["Old Axe"] = "1_8982038982",
+	["Good Axe"] = "112_8982038982",
+	["Strong Axe"] = "116_8982038982",
+	["Chainsaw"] = "647_8992824875",
+	["Spear"] = "196_8999010016",
+}
+
+local function kaGetTool()
+	local inv = LP:FindFirstChild("Inventory")
+	if not inv then return nil, nil end
+	for toolName, damageID in pairs(KA_TOOLS) do
+		local tool = inv:FindFirstChild(toolName)
+		if tool then
+			return tool, damageID
+		end
+	end
+	return nil, nil
+end
+
+local function kaEquip(tool, equipRemote)
+	if tool and equipRemote then
+		pcall(function()
+			equipRemote:FireServer("FireAllClients", tool)
+		end)
+	end
+end
+
+local godHookInstalled = false
+local godNamecall = nil
+local godActiveFlag = false
+
+local function ensureGodNamecallHook()
+	if godHookInstalled then return true end
+	if typeof(hookmetamethod) ~= "function" or typeof(getnamecallmethod) ~= "function" then
+		notify("Godmode Npc", "hookmetamethod không khả dụng.")
+		return false
+	end
+	local ok = pcall(function()
+		godNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+			if
+				godActiveFlag
+				and getnamecallmethod() == "FireServer"
+				and typeof(self) == "Instance"
+				and self.Name == "ClientTriggerNPCAttack"
+			then
+				return nil
+			end
+			if godNamecall then
+				return godNamecall(self, ...)
+			end
+			return nil
+		end)
+	end)
+	if not ok then
+		notify("Godmode Npc", "Không thể cài hookmetamethod.")
+		return false
+	end
+	godHookInstalled = true
+	return true
+end
+
+local function hookGodHumanoid(char)
+	if not char or typeof(hookfunction) ~= "function" then return end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if hum then
+		pcall(function()
+			hookfunction(hum.TakeDamage, function() end)
+		end)
+	end
+end
+
 function Combat:InitExtra()
+	-- Kill Aura (Main)
+	feature("KillAura", function(m)
+		local running = true
+		m:Add(function() running = false end)
+
+		task.spawn(function()
+			local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents") or ReplicatedStorage:WaitForChild("RemoteEvents", 5)
+			local toolDamageObject = remoteEvents and (remoteEvents:FindFirstChild("ToolDamageObject") or remoteEvents:WaitForChild("ToolDamageObject", 5))
+			local equipItemHandle = remoteEvents and (remoteEvents:FindFirstChild("EquipItemHandle") or remoteEvents:WaitForChild("EquipItemHandle", 5))
+			local charactersFolder = Workspace:FindFirstChild("Characters") or Workspace:WaitForChild("Characters", 5)
+
+			while running and State:Get("KillAura") do
+				local _, hrp = me()
+				if hrp and charactersFolder and toolDamageObject then
+					local tool, damageID = kaGetTool()
+					if tool and damageID then
+						kaEquip(tool, equipItemHandle)
+						local radius = tonumber(State.Cfg.KillAuraRadius) or 100
+						for _, mob in ipairs(charactersFolder:GetChildren()) do
+							if not running or not State:Get("KillAura") then break end
+							if mob:IsA("Model") then
+								local part = mob:FindFirstChildWhichIsA("BasePart")
+								if part and (part.Position - hrp.Position).Magnitude <= radius then
+									pcall(function()
+										toolDamageObject:InvokeServer(
+											mob,
+											tool,
+											damageID,
+											CFrame.new(part.Position)
+										)
+									end)
+								end
+							end
+						end
+					end
+				end
+				task.wait(0.1)
+			end
+		end)
+	end)
+
+	-- Godmode Npc (Main)
+	feature("GodmodeNpc", function(m)
+		if not ensureGodNamecallHook() then
+			godActiveFlag = false
+			error("hookmetamethod không khả dụng cho Godmode Npc")
+		end
+		godActiveFlag = true
+		if LP.Character then
+			hookGodHumanoid(LP.Character)
+		end
+		m:Add(LP.CharacterAdded:Connect(function(char)
+			if godActiveFlag then
+				task.defer(hookGodHumanoid, char)
+			end
+		end))
+		m:Add(function()
+			godActiveFlag = false
+			notify("Godmode Npc", "Đã tắt — hồi sinh để khôi phục nếu cần.")
+		end)
+		notify("Godmode Npc", "Đã bật chặn tấn công từ NPC.")
+	end)
+
 	for flag, kind in pairs({ LongLegs = "legs", LongHead = "head" }) do
 		feature(flag, function(m)
 			local acc = 1
@@ -2086,7 +2235,7 @@ function World:Init(root)
 		end)
 	end)
 
-	local CHAR_FLAGS = { "Speed", "FlyAir", "FlyDron", "FlyDown", "NoClip", "TeleDron", "TeleKill", "JumpingAir", "PlayerBarrier" }
+	local CHAR_FLAGS = { "Speed", "FlyAir", "FlyDron", "FlyDown", "NoClip", "TeleDron", "TeleKill", "JumpingAir", "PlayerBarrier", "GodmodeNpc" }
 	root:Add(LP.CharacterAdded:Connect(function(char)
 		NoClip.snap = {}
 		State.Snap.fly_ps, State.Snap.ps_hover = nil, nil
@@ -2095,8 +2244,12 @@ function World:Init(root)
 		task.wait(0.3)
 		for _, f in ipairs(CHAR_FLAGS) do
 			if State:Get(f) then
-				State:Set(f, false)
-				State:Set(f, true)
+				if f == "GodmodeNpc" then
+					hookGodHumanoid(char)
+				else
+					State:Set(f, false)
+					State:Set(f, true)
+				end
 			end
 		end
 	end))
@@ -2118,6 +2271,9 @@ local function fmt(v) return string.format("%g", math.floor(v * 100 + 0.5) / 100
 local PAGES = {
 	{ "Main", {
 		{ "t", "Kích hoạt Nút nổi", "FloatBtns" },
+		{ "t", "Kill Aura", "KillAura" },
+		{ "s", "Kill Aura - Bán kính", "KillAuraRadius" },
+		{ "t", "Godmode Npc", "GodmodeNpc" },
 		{ "t", "Tele Dron", "TeleDron" },
 		{ "s", "Tele Dron - Khoảng cách an toàn", "SafeHeight" },
 		{ "t", "Tele Kill", "TeleKill" },
