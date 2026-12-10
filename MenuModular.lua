@@ -1,7 +1,7 @@
 --[[
 	DEBUG PANEL + BRINGS ITEMS + HITBOX PLAYER v15 (LocalScript)
 	Giữ nguyên toàn bộ chức năng, tab gốc (Main / Model / Aim Player / Esp Model / Player / Khác / Btn sw)
-	và tab "Brings Items", giữ thanh Tab dọc nằm ở bên trái,
+	và tab "Kéo Đồ (Brings)", giữ thanh Tab dọc nằm ở bên trái,
 	bổ sung chức năng Hitbox Player tùy chỉnh thanh kéo vào tab Aim Player.
 	Đặt vào StarterPlayer > StarterPlayerScripts (hoặc dán vào executor để test).
 ]]
@@ -290,44 +290,44 @@ function BringsItems:CountItemInMap(itemName)
 end
 
 local BRING_ACTIONS = {
-	{ "Bring All Items", function() return Workspace:FindFirstChild("Items") end, function() return true end, nil },
-	{ "Bring All Logs", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "Log" end, nil },
-	{ "Bring All Coal", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "Coal" end, 0.1 },
-	{ "Bring All Fuel Canister", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "Fuel Canister" end, nil },
-	{ "Bring All Carrot", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "Carrot" end, nil },
-	{ "Bring All Fuel", function() return Workspace:FindFirstChild("Items") end, function(o)
+	{ "Kéo Tất Cả Vật Phẩm", function() return Workspace:FindFirstChild("Items") end, function() return true end, nil },
+	{ "Kéo Tất Cả Gỗ Khúc", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "Log" end, nil },
+	{ "Kéo Tất Cả Than Đá", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "Coal" end, 0.1 },
+	{ "Kéo Tất Cả Can Nhiên Liệu", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "Fuel Canister" end, nil },
+	{ "Kéo Tất Cả Cà Rốt", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "Carrot" end, nil },
+	{ "Kéo Tất Cả Nhiên Liệu", function() return Workspace:FindFirstChild("Items") end, function(o)
 		return o.Name == "Log" or o.Name == "Fuel Canister" or o.Name == "Coal" or o.Name == "Oil Barrel"
 	end, nil },
-	{ "Bring All Scraps", function() return Workspace:FindFirstChild("Items") end, function(o)
+	{ "Kéo Tất Cả Phế Liệu", function() return Workspace:FindFirstChild("Items") end, function(o)
 		return o.Name == "Tyre" or o.Name == "Sheet Metal" or o.Name == "Broken Fan" or o.Name == "Bolt"
 			or o.Name == "Old Radio" or o.Name == "UFO Junk" or o.Name == "UFO Scrap" or o.Name == "Broken Microwave"
 	end, nil },
-	{ "Bring All Ammo", function() return Workspace:FindFirstChild("Items") end, function(o)
+	{ "Kéo Tất Cả Đạn Dược", function() return Workspace:FindFirstChild("Items") end, function(o)
 		return o.Name == "Rifle Ammo" or o.Name == "Revolver Ammo"
 	end, nil },
-	{ "Bring All Guns", function() return Workspace:FindFirstChild("Items") end, function(o)
+	{ "Kéo Tất Cả Súng", function() return Workspace:FindFirstChild("Items") end, function(o)
 		return o.Name == "Rifle" or o.Name == "Revolver"
 	end, nil },
-	{ "Bring All Children", function() return Workspace:FindFirstChild("Characters") end, function(o)
+	{ "Kéo Tất Cả Trẻ Em", function() return Workspace:FindFirstChild("Characters") end, function(o)
 		return string.find(o.Name, "Lost Child", 1, true) ~= nil
 	end, nil },
-	{ "Bring All Foods", function() return Workspace:FindFirstChild("Items") end, function(o)
+	{ "Kéo Tất Cả Thức Ăn", function() return Workspace:FindFirstChild("Items") end, function(o)
 		return o.Name == "Cake" or o.Name == "Carrot" or o.Name == "Morsel" or o.Name == "Meat? Sandwich"
 	end, nil },
-	{ "Bring All Body", function() return Workspace:FindFirstChild("Items") end, function(o)
+	{ "Kéo Tất Cả Giáp Thân", function() return Workspace:FindFirstChild("Items") end, function(o)
 		return o.Name == "Leather Body" or o.Name == "Iron Body"
 	end, nil },
-	{ "Bring All Bandage", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "Bandage" end, 0.1 },
-	{ "Bring All Medkit", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "MedKit" end, nil },
-	{ "Bring All Coins", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "Coin Stack" end, nil },
-	{ "Bring All Old Radio", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "Old Radio" end, nil },
-	{ "Bring All Tyre", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "Tyre" end, nil },
-	{ "Bring All Broken Fan", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "Broken Fan" end, nil },
-	{ "Bring All Broken Microwave", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "Broken Microwave" end, nil },
-	{ "Bring All Bolt", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "Bolt" end, nil },
-	{ "Bring All Sheet Metal", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "Sheet Metal" end, nil },
-	{ "Bring All SeedBox", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "Seed Box" end, nil },
-	{ "Bring All Chair", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "Chair" end, nil },
+	{ "Kéo Tất Cả Băng Gạc", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "Bandage" end, 0.1 },
+	{ "Kéo Tất Cả Hộp Y Tế", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "MedKit" end, nil },
+	{ "Kéo Tất Cả Tiền Xu", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "Coin Stack" end, nil },
+	{ "Kéo Tất Cả Radio Cũ", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "Old Radio" end, nil },
+	{ "Kéo Tất Cả Lốp Xe", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "Tyre" end, nil },
+	{ "Kéo Tất Cả Quạt Hỏng", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "Broken Fan" end, nil },
+	{ "Kéo Tất Cả Lò Vi Sóng Hỏng", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "Broken Microwave" end, nil },
+	{ "Kéo Tất Cả Bu Lông", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "Bolt" end, nil },
+	{ "Kéo Tất Cả Tấm Kim Loại", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "Sheet Metal" end, nil },
+	{ "Kéo Tất Cả Hộp Hạt Giống", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "Seed Box" end, nil },
+	{ "Kéo Tất Cả Ghế", function() return Workspace:FindFirstChild("Items") end, function(o) return o.Name == "Chair" end, nil },
 }
 
 -- ===================== MODULE: StateManager =====================
@@ -2310,7 +2310,7 @@ local C = {
 
 local function fmt(v) return string.format("%g", math.floor(v * 100 + 0.5) / 100) end
 
--- Giữ nguyên tất cả các tab gốc + tab "Brings Items" + Hitbox Player & thanh kéo trong tab "Aim Player"
+-- Giữ nguyên tất cả các tab gốc + tab "Kéo Đồ" + Hitbox Player & thanh kéo trong tab "Aim Player"
 local PAGES = {
 	{ "Main", {
 		{ "t", "Kích hoạt Nút nổi", "FloatBtns" },
@@ -2388,7 +2388,7 @@ local PAGES = {
 		{ "t", "Night Vision", "NightVision" },
 		{ "t", "Fix Lag", "FixLag" },
 	} },
-	{ "Brings Items", {} },
+	{ "Kéo Đồ", {} },
 }
 
 local ALL_TOGGLES = {}
@@ -2409,7 +2409,7 @@ local function populateBringsItemsPage(root, page)
 	local statusRow = new("Frame", { Size = UDim2.new(1, -8, 0, 30), BackgroundColor3 = C.row, BorderSizePixel = 0 }, page)
 	new("UICorner", { CornerRadius = UDim.new(0, 6) }, statusRow)
 	local statusLabel = new("TextLabel", {
-		Text = "Item Is In The Map: No (x0)",
+		Text = "Vật phẩm trên map: Không (x0)",
 		Font = Enum.Font.GothamBold,
 		TextSize = 12,
 		TextColor3 = C.text,
@@ -2422,14 +2422,15 @@ local function populateBringsItemsPage(root, page)
 
 	local function refreshCustomItemCount()
 		local statusText, count = BringsItems:CountItemInMap(BringsItems.CustomItemName)
-		statusLabel.Text = string.format("Item Is In The Map: %s (x%d)", statusText, count)
+		local viStatus = (statusText == "Yes") and "Có" or "Không"
+		statusLabel.Text = string.format("Vật phẩm trên map: %s (x%d)", viStatus, count)
 	end
 
 	local inputRow = new("Frame", { Size = UDim2.new(1, -8, 0, 32), BackgroundColor3 = C.row, BorderSizePixel = 0 }, page)
 	new("UICorner", { CornerRadius = UDim.new(0, 6) }, inputRow)
 	local nameBox = new("TextBox", {
 		Text = "",
-		PlaceholderText = "Put a name only 1 for bring it on you",
+		PlaceholderText = "Nhập đúng 1 tên vật phẩm để kéo về người",
 		PlaceholderColor3 = C.muted,
 		Font = Enum.Font.Gotham,
 		TextSize = 12,
@@ -2452,7 +2453,7 @@ local function populateBringsItemsPage(root, page)
 	end))
 
 	local customBtn = new("TextButton", {
-		Text = "Bring All the item with the name you choosed",
+		Text = "Kéo tất cả vật phẩm theo tên đã chọn",
 		Font = Enum.Font.GothamBold,
 		TextSize = 12,
 		TextColor3 = C.text,
@@ -2671,7 +2672,7 @@ function UI:Build(root, onClose)
 		pages[name] = page
 		root:Add(tb.MouseButton1Click:Connect(function() showTab(name) end))
 
-		if name == "Brings Items" then
+		if name == "Kéo Đồ" then
 			populateBringsItemsPage(root, page)
 		elseif name == "Esp Model" or name == "Player" then
 			local colorRow = new("Frame", { Size = UDim2.new(1, -8, 0, 30), BackgroundColor3 = C.row, BorderSizePixel = 0 }, page)
