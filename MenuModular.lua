@@ -1,229 +1,149 @@
--- I.S.-1 99 NIGHTS FARMER (BẢN CHO ANDROID — ĐÃ VIỆT HÓA GIAO DIỆN)
--- KHÔNG LÀM RỐI MÃ, ĐƠN GIẢN VÀ DỄ DÙNG
+--[[
+    MADI HUB V27 | THE GENESIS (ULTIMATE FRAMEWORK)
+    PERFECTION LEVEL: 10/10 | VOIDWARE ARCHITECTURE
+]]
 
-local Players = game:GetService("Players")
-local LocalPlayer = Players.LocalPlayer
-local Workspace = game:GetService("Workspace")
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
+local startupTime = os.clock()
+print([[ 
+  ██████╗ ███████╗███╗   ██╗███████╗███████╗██╗███████╗
+  ██╔════╝ ██╔════╝████╗  ██║██╔════╝██╔════╝██║██╔════╝
+  ██║  ███╗█████╗  ██╔██╗ ██║█████╗  ███████╗██║███████╗
+  ██║   ██║██╔══╝  ██║╚██╗██║██╔══╝  ╚════██║██║╚════██║
+  ╚██████╔╝███████╗██║ ╚████║███████╗███████║██║███████║
+   ╚═════╝ ╚══════╝╚═╝  ╚═══╝╚══════╝╚══════╝╚═╝╚══════╝
+    MADI HUB V27 | GENESIS EDITION
+    STATUS: ELITE FRAMEWORK 💎
+]])
 
--- CẤU HÌNH (CÓ THỂ CHỈNH TRỰC TIẾP TRONG MÃ)
-local settings = {
-    autoAttack = true,      -- TỰ ĐỘNG TẤN CÔNG
-    autoCollect = true,     -- TỰ ĐỘNG NHẶT ĐỒ
-    autoUpgrade = true,     -- TỰ ĐỘNG NÂNG CẤP (CÁC NÚT TRONG GIAO DIỆN)
-    attackSpeed = 0.2,      -- ĐỘ TRỄ GIỮA CÁC ĐÒN ĐÁNH (GIÂY)
-    farmRange = 40          -- TẦM TÌM MỤC TIÊU (STUD)
+local plr = game:GetService("Players").LocalPlayer
+local UIS = game:GetService("UserInputService")
+local TS = game:GetService("TweenService")
+local HS = game:GetService("HttpService")
+local PlayerGui = plr:WaitForChild("PlayerGui")
+local Lighting = game:GetService("Lighting")
+
+-- [1. CORE ENGINE & SYNC CONFIG]
+local Hub = {
+    Config = {
+        Theme = Color3.fromRGB(95, 120, 255),
+        ToggleKey = Enum.KeyCode.RightControl,
+        WalkSpeed = 16,
+        RainbowUI = false
+    },
+    IsOpen = false
 }
 
--- TẠO GIAO DIỆN ĐƠN GIẢN (KHÔNG CHE MÀN HÌNH CHƠI)
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "IS1_99Nights"
-ScreenGui.Parent = game:GetService("CoreGui")
+local fileName = "madi_genesis_v27.json"
 
-local MainFrame = Instance.new("Frame")
-MainFrame.Parent = ScreenGui
-MainFrame.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-MainFrame.BackgroundTransparency = 0.25
-MainFrame.BorderSizePixel = 0
-MainFrame.Position = UDim2.new(0, 15, 0, 15)
-MainFrame.Size = UDim2.new(0, 280, 0, 340)
-MainFrame.Active = true
-MainFrame.Draggable = true
+local function saveConfig()
+    if writefile then
+        local data = {
+            WS = Hub.Config.WalkSpeed,
+            Key = tostring(Hub.Config.ToggleKey):gsub("Enum.KeyCode.", ""),
+            Rainbow = Hub.Config.RainbowUI
+        }
+        writefile(fileName, HS:JSONEncode(data))
+    end
+end
 
-local Title = Instance.new("TextLabel")
-Title.Parent = MainFrame
-Title.BackgroundColor3 = Color3.fromRGB(150, 0, 0)
-Title.Size = UDim2.new(1, 0, 0, 35)
-Title.Text = "⚔️ I.S.-1 | 99 ĐÊM ⚔️"
-Title.TextColor3 = Color3.fromRGB(255, 255, 255)
-Title.TextScaled = true
-Title.Font = Enum.Font.GothamBold
+local function loadConfig()
+    if isfile and isfile(fileName) then
+        local success, data = pcall(function() return HS:JSONDecode(readfile(fileName)) end)
+        if success then
+            Hub.Config.WalkSpeed = data.WS or 16
+            Hub.Config.RainbowUI = data.Rainbow or false
+            Hub.Config.ToggleKey = Enum.KeyCode[data.Key] or Enum.KeyCode.RightControl
+        end
+    end
+end
 
-local CloseBtn = Instance.new("TextButton")
-CloseBtn.Parent = MainFrame
-CloseBtn.Position = UDim2.new(1, -35, 0, 0)
-CloseBtn.Size = UDim2.new(0, 35, 0, 35)
-CloseBtn.Text = "✕"
-CloseBtn.TextColor3 = Color3.fromRGB(255, 100, 100)
-CloseBtn.BackgroundColor3 = Color3.fromRGB(50, 0, 0)
-CloseBtn.TextSize = 20
-CloseBtn.MouseButton1Click:Connect(function()
-    ScreenGui:Destroy()
-end)
+-- [2. CLEANUP & INIT]
+if PlayerGui:FindFirstChild("MadiGenesis_V27") then PlayerGui.MadiGenesis_V27:Destroy() end
+for _, v in pairs(Lighting:GetChildren()) do if v.Name == "MadiBlur" then v:Destroy() end end
+loadConfig()
 
--- HÀM TẠO NÚT BẬT / TẮT
-local function addToggle(text, setting, yPos)
-    local btn = Instance.new("TextButton")
-    btn.Parent = MainFrame
-    btn.Position = UDim2.new(0.05, 0, 0, yPos)
-    btn.Size = UDim2.new(0.9, 0, 0, 40)
-    btn.Text = text .. ": ✅ BẬT"
-    btn.BackgroundColor3 = Color3.fromRGB(0, 120, 0)
-    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-    btn.Font = Enum.Font.Gotham
-    btn.TextSize = 16
+local blur = Instance.new("BlurEffect", Lighting); blur.Name = "MadiBlur"; blur.Size = 0; blur.Enabled = false
+
+-- [3. UI CONSTRUCTION]
+local gui = Instance.new("ScreenGui", PlayerGui); gui.Name = "MadiGenesis_V27"; gui.ResetOnSpawn = false
+local main = Instance.new("Frame", gui)
+main.Size = UDim2.new(0, 0, 0, 0); main.Position = UDim2.new(0.5, -200, 0.5, -150)
+main.BackgroundColor3 = Color3.fromRGB(11, 11, 14); main.ClipsDescendants = true; main.Active = true; main.Draggable = true
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 10)
+local stroke = Instance.new("UIStroke", main); stroke.Color = Hub.Config.Theme; stroke.Thickness = 2
+
+local sidebar = Instance.new("Frame", main); sidebar.Size = UDim2.new(0, 110, 1, -10); sidebar.Position = UDim2.new(0, 5, 0, 5); sidebar.BackgroundColor3 = Color3.fromRGB(16, 16, 22); Instance.new("UICorner", sidebar)
+local container = Instance.new("Frame", main); container.Size = UDim2.new(1, -130, 1, -10); container.Position = UDim2.new(0, 120, 0, 5); container.BackgroundTransparency = 1
+
+-- MOBILE BUTTON (ZINDEX FIX)
+local mobBtn = Instance.new("TextButton", gui); mobBtn.Size = UDim2.new(0, 45, 0, 45); mobBtn.Position = UDim2.new(0, 10, 0.5, -22); mobBtn.BackgroundColor3 = Color3.fromRGB(20, 20, 25); mobBtn.Text = "G"; mobBtn.TextColor3 = Color3.new(1, 1, 1); mobBtn.Font = Enum.Font.GothamBold; Instance.new("UICorner", mobBtn); Instance.new("UIStroke", mobBtn).Color = Hub.Config.Theme
+
+-- [4. API: ADVANCED ELEMENTS]
+function Hub:CreateTab(name)
+    local count = 0
+    for _, v in pairs(sidebar:GetChildren()) do if v:IsA("TextButton") then count = count + 1 end end
+
+    local btn = Instance.new("TextButton", sidebar)
+    btn.Size = UDim2.new(1, -10, 0, 32); btn.Position = UDim2.new(0, 5, 0, 5 + (count * 37))
+    btn.BackgroundColor3 = Color3.fromRGB(25, 25, 30); btn.Text = name; btn.TextColor3 = Color3.new(0.6, 0.6, 0.6); btn.Font = "GothamBold"; Instance.new("UICorner", btn)
+
+    local page = Instance.new("ScrollingFrame", container); page.Size = UDim2.new(1, 0, 1, 0); page.Visible = false; page.BackgroundTransparency = 1; page.ScrollBarThickness = 0
+    local list = Instance.new("UIListLayout", page); list.Padding = UDim.new(0, 6)
+    list:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function() page.CanvasSize = UDim2.new(0, 0, 0, list.AbsoluteContentSize.Y + 5) end)
 
     btn.MouseButton1Click:Connect(function()
-        settings[setting] = not settings[setting]
-        if settings[setting] then
-            btn.Text = text .. ": ✅ BẬT"
-            btn.BackgroundColor3 = Color3.fromRGB(0, 120, 0)
-        else
-            btn.Text = text .. ": ❌ TẮT"
-            btn.BackgroundColor3 = Color3.fromRGB(120, 0, 0)
-        end
+        for _, p in pairs(container:GetChildren()) do p.Visible = false end
+        for _, b in pairs(sidebar:GetChildren()) do if b:IsA("TextButton") then b.TextColor3 = Color3.new(0.6, 0.6, 0.6) end end
+        page.Visible = true; btn.TextColor3 = Color3.new(1, 1, 1)
     end)
-
-    return btn
+    return page
 end
 
-addToggle("⚔️ TỰ ĐÁNH", "autoAttack", 45)
-addToggle("💰 TỰ NHẶT", "autoCollect", 95)
-addToggle("⬆️ TỰ NÂNG CẤP", "autoUpgrade", 145)
+function Hub:CreateSlider(parent, text, min, max, configVar, callback)
+    local currentVal = Hub.Config[configVar]
+    local frame = Instance.new("Frame", parent); frame.Size = UDim2.new(0.95, 0, 0, 50); frame.BackgroundColor3 = Color3.fromRGB(22, 22, 28); Instance.new("UICorner", frame)
+    local label = Instance.new("TextLabel", frame); label.Size = UDim2.new(1, 0, 0, 25); label.Text = text .. ": " .. currentVal; label.TextColor3 = Color3.new(1, 1, 1); label.BackgroundTransparency = 1; label.Font = "GothamBold"
+    local bar = Instance.new("TextButton", frame); bar.Size = UDim2.new(0.9, 0, 0, 6); bar.Position = UDim2.new(0.05, 0, 0.7, 0); bar.BackgroundColor3 = Color3.fromRGB(40, 40, 45); bar.Text = ""; Instance.new("UICorner", bar)
+    local fill = Instance.new("Frame", bar); fill.Size = UDim2.new((currentVal-min)/(max-min), 0, 1, 0); fill.BackgroundColor3 = Hub.Config.Theme; Instance.new("UICorner", fill)
 
--- Ô NHẬP TỐC ĐỘ ĐÁNH (ĐỘ TRỄ GIỮA CÁC ĐÒN)
-local SpeedLabel = Instance.new("TextLabel")
-SpeedLabel.Parent = MainFrame
-SpeedLabel.Position = UDim2.new(0.05, 0, 0, 195)
-SpeedLabel.Size = UDim2.new(0.9, 0, 0, 25)
-SpeedLabel.Text = "⚡ ĐỘ TRỄ ĐÁNH: " .. settings.attackSpeed .. "s"
-SpeedLabel.TextColor3 = Color3.fromRGB(255, 200, 100)
-SpeedLabel.BackgroundTransparency = 1
+    local function update(input)
+        local pos = math.clamp((input.Position.X - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
+        fill.Size = UDim2.new(pos, 0, 1, 0); local val = math.floor(min + (max - min) * pos)
+        label.Text = text .. ": " .. val; Hub.Config[configVar] = val; callback(val)
+    end
 
-local SpeedBox = Instance.new("TextBox")
-SpeedBox.Parent = MainFrame
-SpeedBox.Position = UDim2.new(0.05, 0, 0, 225)
-SpeedBox.Size = UDim2.new(0.9, 0, 0, 35)
-SpeedBox.Text = tostring(settings.attackSpeed)
-SpeedBox.BackgroundColor3 = Color3.fromRGB(50, 50, 70)
-SpeedBox.TextColor3 = Color3.fromRGB(255, 255, 255)
-SpeedBox.TextSize = 16
+    bar.InputBegan:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then local con; con = UIS.InputChanged:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch then update(i) end end) UIS.InputEnded:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then con:Disconnect() end end) end end)
+end
 
-SpeedBox.FocusLost:Connect(function()
-    local val = tonumber(SpeedBox.Text)
-    if val and val >= 0.05 and val <= 1 then
-        settings.attackSpeed = val
-        SpeedLabel.Text = "⚡ ĐỘ TRỄ ĐÁNH: " .. settings.attackSpeed .. "s"
-        SpeedBox.Text = tostring(settings.attackSpeed)
-    else
-        SpeedBox.Text = tostring(settings.attackSpeed)
+-- [5. BUILDING PAGES]
+local mainPage = Hub:CreateTab("Main")
+local setPage = Hub:CreateTab("Settings")
+
+Hub:CreateSlider(mainPage, "WalkSpeed", 16, 250, "WalkSpeed", function(v) end)
+
+-- [6. LOGIC LOOPS]
+task.spawn(function()
+    local h = 0
+    while task.wait(0.05) do -- Optimized Loop
+        if Hub.Config.RainbowUI then 
+            h = (h + 0.002) % 1; stroke.Color = Color3.fromHSV(h, 0.8, 1); mobBtn.BackgroundColor3 = stroke.Color 
+        end
+        pcall(function() plr.Character.Humanoid.WalkSpeed = Hub.Config.WalkSpeed end)
     end
 end)
 
--- TÌM MỤC TIÊU TRONG PHẠM VI
-local function getEnemies()
-    local enemies = {}
-    local char = LocalPlayer.Character
-    if not char then return enemies end
-    local root = char:FindFirstChild("HumanoidRootPart")
-    if not root then return enemies end
-
-    for _, obj in pairs(Workspace:GetDescendants()) do
-        if obj:IsA("Model") and obj ~= char then
-            local humanoid = obj:FindFirstChild("Humanoid")
-            if humanoid and humanoid.Health > 0 then
-                local hrp = obj:FindFirstChild("HumanoidRootPart")
-                if hrp and hrp.Position then
-                    local dist = (hrp.Position - root.Position).Magnitude
-                    if dist < settings.farmRange then
-                        table.insert(enemies, obj)
-                    end
-                end
-            end
-        end
-    end
-    return enemies
+-- [7. TOGGLE ENGINE]
+local function toggle()
+    Hub.IsOpen = not Hub.IsOpen; blur.Enabled = Hub.IsOpen
+    TS:Create(blur, TweenInfo.new(0.3), {Size = Hub.IsOpen and 16 or 0}):Play()
+    TS:Create(main, TweenInfo.new(0.4, Enum.EasingStyle.Back), {Size = Hub.IsOpen and UDim2.new(0,400,0,300) or UDim2.new(0,0,0,0)}):Play()
+    if not Hub.IsOpen then saveConfig() end
 end
 
--- TỰ ĐỘNG TẤN CÔNG (BẤM NÚT TẤN CÔNG TRÊN GIAO DIỆN HOẶC BẤM VÀO MỤC TIÊU)
-if settings.autoAttack then
-    spawn(function()
-        while true do
-            if LocalPlayer.Character then
-                local enemies = getEnemies()
-                if #enemies > 0 then
-                    local target = enemies[1]
-                    local hrp = target:FindFirstChild("HumanoidRootPart")
-                    if hrp then
-                        -- XOAY MẶT VỀ PHÍA MỤC TIÊU
-                        LocalPlayer.Character.HumanoidRootPart.CFrame = CFrame.new(
-                            LocalPlayer.Character.HumanoidRootPart.Position,
-                            hrp.Position
-                        )
-                        -- TÌM NÚT TẤN CÔNG TRONG GIAO DIỆN
-                        local clicked = false
-                        for _, gui in pairs(game:GetService("CoreGui"):GetDescendants()) do
-                            if gui:IsA("TextButton") and gui.Visible then
-                                local text = gui.Text:lower()
-                                if text:find("attack") or text:find("fight") or text:find("hit") or text:find("strike") then
-                                    gui:Click()
-                                    clicked = true
-                                    break
-                                end
-                            end
-                        end
-                        -- NẾU KHÔNG CÓ NÚT THÌ THỬ BẤM VÀO MỤC TIÊU
-                        if not clicked then
-                            local click = target:FindFirstChildOfClass("ClickDetector")
-                            if click then click:Click() end
-                        end
-                        wait(settings.attackSpeed)
-                    end
-                end
-            end
-            wait(0.1)
-        end
-    end)
-end
+UIS.InputBegan:Connect(function(i) if i.KeyCode == Hub.Config.ToggleKey then toggle() end end)
+mobBtn.MouseButton1Click:Connect(toggle)
 
--- TỰ ĐỘNG NHẶT ĐỒ (XU, NGỌC, TINH THỂ, VẬT PHẨM RƠI, PHẦN THƯỞNG)
-if settings.autoCollect then
-    spawn(function()
-        while true do
-            for _, obj in pairs(Workspace:GetDescendants()) do
-                if obj:IsA("BasePart") then
-                    local name = obj.Name:lower()
-                    if name:find("coin") or name:find("gem") or name:find("crystal") or name:find("drop") or name:find("reward") then
-                        local click = obj:FindFirstChildOfClass("ClickDetector")
-                        if click then
-                            click:Click()
-                            wait(0.05)
-                        end
-                    end
-                end
-            end
-            wait(0.5)
-        end
-    end)
-end
-
--- TỰ ĐỘNG NÂNG CẤP (BẤM CÁC NÚT UPGRADE, BUY, LEVEL, IMPROVE)
-if settings.autoUpgrade then
-    spawn(function()
-        while true do
-            for _, btn in pairs(game:GetService("CoreGui"):GetDescendants()) do
-                if btn:IsA("TextButton") and btn.Visible then
-                    local text = btn.Text:lower()
-                    if text:find("upgrade") or text:find("buy") or text:find("level") or text:find("improve") then
-                        btn:Click()
-                        wait(0.2)
-                    end
-                end
-            end
-            wait(1)
-        end
-    end)
-end
-
--- THÔNG BÁO KHI KHỞI CHẠY
-game:GetService("StarterGui"):SetCore("SendNotification", {
-    Title = "I.S.-1 99 ĐÊM",
-    Text = "✅ ĐÃ KÍCH HOẠT SCRIPT!\n⚔️ TỰ ĐÁNH + TỰ NHẶT",
-    Duration = 5
-})
-
-print("========================================")
-print("I.S.-1 99 NIGHTS FARMER ĐÃ TẢI XONG!")
-print("⚔️ TỰ ĐÁNH, TỰ NHẶT, TỰ NÂNG CẤP")
-print("========================================")
+-- [FINALIZE]
+task.wait(0.1); toggle()
+sidebar:FindFirstChildOfClass("TextButton"):MouseButton1Click:Fire()
+print("✅ GENESIS V27 LOADED | 10/10 STATUS")
