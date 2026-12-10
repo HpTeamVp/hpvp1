@@ -3,7 +3,7 @@
 	Giữ nguyên toàn bộ chức năng, tab gốc (Main / Model / Aim Player / Esp Model / Player / Khác / Btn sw)
 	và tab "Kéo Đồ (Brings)", giữ thanh Tab dọc nằm ở bên trái,
 	đã tích hợp Kill Aura và Godmode Npc vào phần Main (bán kính Kill Aura tối đa 150),
-	thêm Tab "Auto Farm" trên Main với dropdown "Chọn Vật Phẩm" dịch thấp xuống cho dễ đóng.
+	thêm Tab "Auto Farm" với kéo lên/xuống menu tự do và dropdown "Chọn Vật Phẩm" không bị che khuất.
 	Đặt vào StarterPlayer > StarterPlayerScripts (hoặc dán vào executor để test).
 ]]
 
@@ -2780,18 +2780,19 @@ do
 end
 
 local function createDropdownPicker(root, page, gui, items, selMap, closeOthers)
-	local DROPDOWN_Y_OFFSET = 14 -- dịch thấp xuống tí đối với nút chọn vật phẩm để dễ đóng dropdown
+	-- Đặt popup xổ xuống rõ ràng, tự tránh đè vào nút chọn / các nút khác khi không đủ chỗ phía dưới
+	local DROPDOWN_Y_OFFSET = 22
 
 	local popup = new("Frame", {
-		Size = UDim2.fromOffset(156, 0),
+		Size = UDim2.fromOffset(162, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundColor3 = C.dropBg,
 		BorderSizePixel = 0,
 		Visible = false,
-		ZIndex = 200,
+		ZIndex = 240,
 	}, gui)
 	new("UICorner", { CornerRadius = UDim.new(0, 6) }, popup)
-	new("UIStroke", { Color = Color3.fromRGB(70, 72, 86), Thickness = 1 }, popup)
+	new("UIStroke", { Color = Color3.fromRGB(85, 115, 225), Thickness = 1.2 }, popup)
 	new("UIPadding", {
 		PaddingTop = UDim.new(0, 4),
 		PaddingBottom = UDim.new(0, 4),
@@ -2799,14 +2800,46 @@ local function createDropdownPicker(root, page, gui, items, selMap, closeOthers)
 		PaddingRight = UDim.new(0, 4),
 	}, popup)
 
+	local headerBar = new("Frame", {
+		Size = UDim2.new(1, 0, 0, 20),
+		BackgroundColor3 = C.bar,
+		BorderSizePixel = 0,
+		ZIndex = 241,
+	}, popup)
+	new("UICorner", { CornerRadius = UDim.new(0, 4) }, headerBar)
+	new("TextLabel", {
+		Text = "Danh sách vật phẩm",
+		Font = Enum.Font.GothamBold,
+		TextSize = 10,
+		TextColor3 = C.text,
+		BackgroundTransparency = 1,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Position = UDim2.fromOffset(6, 0),
+		Size = UDim2.new(1, -26, 1, 0),
+		ZIndex = 242,
+	}, headerBar)
+	local closeMini = new("TextButton", {
+		Text = "×",
+		Font = Enum.Font.GothamBold,
+		TextSize = 13,
+		TextColor3 = C.text,
+		BackgroundColor3 = C.off,
+		Size = UDim2.fromOffset(18, 16),
+		Position = UDim2.new(1, -20, 0, 2),
+		BorderSizePixel = 0,
+		ZIndex = 242,
+	}, headerBar)
+	new("UICorner", { CornerRadius = UDim.new(0, 4) }, closeMini)
+
 	local listScroll = new("ScrollingFrame", {
-		Size = UDim2.new(1, 0, 0, math.min(#items * 26 + (#items - 1) * 2, 166)),
+		Position = UDim2.fromOffset(0, 23),
+		Size = UDim2.new(1, 0, 0, math.min(#items * 24 + (#items - 1) * 2, 152)),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ScrollBarThickness = 3,
 		CanvasSize = UDim2.new(),
 		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		ZIndex = 201,
+		ZIndex = 241,
 	}, popup)
 	new("UIListLayout", { Padding = UDim.new(0, 2) }, listScroll)
 
@@ -2855,20 +2888,52 @@ local function createDropdownPicker(root, page, gui, items, selMap, closeOthers)
 		end
 	end
 
+	local function positionPopup()
+		if not dropBtn.Parent then return end
+		local ap = dropBtn.AbsolutePosition
+		local as = dropBtn.AbsoluteSize
+		local vs = gui.AbsoluteSize
+		local pw = popup.AbsoluteSize.X > 0 and popup.AbsoluteSize.X or 162
+		local ph = math.min(#items * 24 + (#items - 1) * 2, 152) + 32
+
+		-- Dịch xuống thấp hơn nút chọn, nếu chạm đáy màn hình thì đặt ngay trên nút chọn
+		local belowY = ap.Y + as.Y + DROPDOWN_Y_OFFSET
+		local aboveY = ap.Y - ph - 8
+		local y
+		if belowY + ph <= vs.Y - 4 then
+			y = belowY
+		elseif aboveY >= 4 then
+			y = aboveY
+		else
+			y = clamp(belowY, 4, math.max(4, vs.Y - ph - 4))
+		end
+
+		-- Tránh che khuất nút dropBtn theo chiều ngang nếu có thể
+		local x = clamp(ap.X + as.X - pw, 4, math.max(4, vs.X - pw - 4))
+		local btnRectMinX, btnRectMaxX = ap.X, ap.X + as.X
+		local btnRectMinY, btnRectMaxY = ap.Y, ap.Y + as.Y
+		local overlapsBtn = (x < btnRectMaxX and x + pw > btnRectMinX) and (y < btnRectMaxY and y + ph > btnRectMinY)
+		if overlapsBtn then
+			local rightX = ap.X + as.X + 8
+			local leftX = ap.X - pw - 8
+			if rightX + pw <= vs.X - 4 then
+				x = rightX
+			elseif leftX >= 4 then
+				x = leftX
+			end
+		end
+
+		popup.Position = UDim2.fromOffset(x, y)
+	end
+
 	local function setOpen(open)
 		if open and closeOthers then
 			closeOthers()
 		end
 		popup.Visible = open
-		if open and dropBtn.Parent then
-			local ap = dropBtn.AbsolutePosition
-			local as = dropBtn.AbsoluteSize
-			local vs = gui.AbsoluteSize
-			local pw = popup.AbsoluteSize.X > 0 and popup.AbsoluteSize.X or 156
-			local ph = popup.AbsoluteSize.Y > 0 and popup.AbsoluteSize.Y or 140
-			local x = clamp(ap.X + as.X - pw, 4, math.max(4, vs.X - pw - 4))
-			local y = clamp(ap.Y + as.Y + DROPDOWN_Y_OFFSET, 4, math.max(4, vs.Y - ph - 4))
-			popup.Position = UDim2.fromOffset(x, y)
+		if open then
+			positionPopup()
+			task.defer(positionPopup)
 		end
 	end
 
@@ -2880,7 +2945,7 @@ local function createDropdownPicker(root, page, gui, items, selMap, closeOthers)
 			TextXAlignment = Enum.TextXAlignment.Left,
 			Size = UDim2.new(1, 0, 0, 24),
 			BorderSizePixel = 0,
-			ZIndex = 202,
+			ZIndex = 242,
 		}, listScroll)
 		new("UICorner", { CornerRadius = UDim.new(0, 4) }, optBtn)
 		new("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 6) }, optBtn)
@@ -2903,19 +2968,66 @@ local function createDropdownPicker(root, page, gui, items, selMap, closeOthers)
 	root:Add(dropBtn.MouseButton1Click:Connect(function()
 		setOpen(not popup.Visible)
 	end))
+	root:Add(closeMini.MouseButton1Click:Connect(function()
+		setOpen(false)
+	end))
 
 	return function()
 		setOpen(false)
 	end
 end
 
-local function populateAutoFarmPage(root, page, rows, gui)
+local function populateAutoFarmPage(root, page, rows, gui, mainFrame)
 	local closers = {}
 	local function closeAllDropdowns()
 		for _, fn in ipairs(closers) do
 			pcall(fn)
 		end
 	end
+
+	-- Thanh kéo lên / xuống menu tự do cho tab Auto Farm
+	local dragBar = new("Frame", {
+		Size = UDim2.new(1, -8, 0, 28),
+		BackgroundColor3 = C.bar,
+		BorderSizePixel = 0,
+		Active = true,
+	}, page)
+	new("UICorner", { CornerRadius = UDim.new(0, 6) }, dragBar)
+	new("UIStroke", { Color = Color3.fromRGB(80, 110, 220), Thickness = 1 }, dragBar)
+	new("TextLabel", {
+		Text = "↕ Kéo lên / xuống menu tự do (Auto Farm)",
+		Font = Enum.Font.GothamBold,
+		TextSize = 11,
+		TextColor3 = C.text,
+		BackgroundTransparency = 1,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Position = UDim2.fromOffset(8, 0),
+		Size = UDim2.new(1, -16, 1, 0),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	}, dragBar)
+
+	local draggingVert, dragStartY, startYOffset = false, 0, 0
+	root:Add(dragBar.InputBegan:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			closeAllDropdowns()
+			draggingVert = true
+			dragStartY = inp.Position.Y
+			startYOffset = mainFrame.Position.Y.Offset
+			inp.Changed:Connect(function()
+				if inp.UserInputState == Enum.UserInputState.End then
+					draggingVert = false
+				end
+			end)
+		end
+	end))
+	root:Add(UIS.InputChanged:Connect(function(inp)
+		if draggingVert and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+			local dy = inp.Position.Y - dragStartY
+			local maxY = math.max(8, gui.AbsoluteSize.Y - mainFrame.AbsoluteSize.Y - 8)
+			local nextY = clamp(startYOffset + dy, 8, maxY)
+			mainFrame.Position = UDim2.new(mainFrame.Position.X.Scale, mainFrame.Position.X.Offset, 0, nextY)
+		end
+	end))
 
 	for _, r in ipairs(rows) do
 		local kind, label, key = r[1], r[2], r[3]
@@ -2931,6 +3043,7 @@ local function populateAutoFarmPage(root, page, rows, gui)
 			}, page)
 			new("UICorner", { CornerRadius = UDim.new(0, 6) }, btn)
 			root:Add(btn.MouseButton1Click:Connect(function()
+				closeAllDropdowns()
 				btn.BackgroundColor3 = C.actionActive
 				task.spawn(function()
 					if key == "RunTreesOnce" then
@@ -2966,7 +3079,10 @@ local function populateAutoFarmPage(root, page, rows, gui)
 			end
 			refresh()
 			State:Bind("*", function(f) if f == key then refresh() end end)
-			root:Add(b.MouseButton1Click:Connect(function() State:Set(key, not State:Get(key)) end))
+			root:Add(b.MouseButton1Click:Connect(function()
+				closeAllDropdowns()
+				State:Set(key, not State:Get(key))
+			end))
 
 			if key == "AF_FuelCampfire" then
 				closers[#closers + 1] = createDropdownPicker(root, page, gui, CAMPFIRE_FUEL_ITEMS, AutoFarm.FuelSelection, closeAllDropdowns)
@@ -2978,6 +3094,7 @@ local function populateAutoFarmPage(root, page, rows, gui)
 		end
 	end
 
+	root:Add(page:GetPropertyChangedSignal("CanvasPosition"):Connect(closeAllDropdowns))
 	root:Add(page:GetPropertyChangedSignal("Visible"):Connect(function()
 		if not page.Visible then
 			closeAllDropdowns()
@@ -3252,7 +3369,7 @@ function UI:Build(root, onClose)
 		root:Add(tb.MouseButton1Click:Connect(function() showTab(name) end))
 
 		if name == "Auto Farm" then
-			populateAutoFarmPage(root, page, rows, gui)
+			populateAutoFarmPage(root, page, rows, gui, main)
 		elseif name == "Kéo Đồ" then
 			populateBringsItemsPage(root, page)
 		elseif name == "Esp Model" or name == "Player" then
