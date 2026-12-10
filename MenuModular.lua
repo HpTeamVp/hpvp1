@@ -295,7 +295,7 @@ local function godNotify(title, text)
 end
 
 local function hookHum(char)
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local hum = char:FindFirstChildOfClass("Humanoid")
     if hum and hookfunction then
         pcall(function()
             hookfunction(hum.TakeDamage, function() end)
@@ -343,14 +343,18 @@ local function disconnectCharListeners()
     table.clear(godHumConns)
 end
 
-local function setNpcGodMode(state)
-    if state then
+local function setNpcGodMode(state, showNotify)
+    local targetState = (state == true)
+    local shouldNotify = (showNotify ~= false)
+
+    if targetState then
         if not ensureHooks() then
             godActive = false
             refreshAllFloatingButtons()
             return false
         end
 
+        local wasAlreadyOn = godActive
         godActive = true
         disconnectCharListeners()
 
@@ -359,13 +363,14 @@ local function setNpcGodMode(state)
         end
         table.insert(godHumConns, LocalPlayer.CharacterAdded:Connect(hookHum))
 
-        godNotify("God Mode", "NPC attacks blocked.")
+        if shouldNotify and not wasAlreadyOn then
+            godNotify("God Mode", "NPC attacks blocked.")
+        end
         refreshAllFloatingButtons()
         return true
     else
         godActive = false
         disconnectCharListeners()
-        godNotify("God Mode", "Off — respawn to restore.")
         refreshAllFloatingButtons()
         return false
     end
@@ -384,7 +389,7 @@ safeCall(Tabs.Main, "Toggle", {
     Title = "Bật Godmode NPC",
     Default = false,
     Callback = function(state)
-        setNpcGodMode(state)
+        setNpcGodMode(state, true)
     end
 })
 
@@ -2485,7 +2490,7 @@ safeCall(Tabs.Credits, "Paragraph", {
 -- ĐĂNG KÝ NÚT NỔI & TAB ON/OFF CHO MỌI CHỨC NĂNG
 -- =========================================================
 local floatDefinitions = {
-    { id = "NpcGodMode", label = "Godmode NPC", defaultPos = UDim2.fromOffset(350, 20), getState = isNpcGodModeActive, setState = setNpcGodMode },
+    { id = "NpcGodMode", label = "Godmode NPC", defaultPos = UDim2.fromOffset(350, 20), getState = isNpcGodModeActive, setState = function(st) setNpcGodMode(st, true) end },
     { id = "AllModIm", label = "All Mod IM", defaultPos = UDim2.fromOffset(350, 70), getState = function() return modImEnabled end, setState = setModImState },
     { id = "FlyAir", label = "Fly Air", defaultPos = UDim2.fromOffset(350, 120), getState = function() return flyAirEnabled end, setState = setFlyAirState },
     { id = "FlyDown", label = "Fly Down", defaultPos = UDim2.fromOffset(350, 170), getState = function() return flyDownEnabled end, setState = setFlyDownState },
@@ -2603,10 +2608,15 @@ for _, def in ipairs(floatDefinitions) do
 end
 
 -- =========================================================
--- TỰ ĐỘNG TẮT TẤT CẢ CHỨC NĂNG KHI ẤN THOÁT MENU
+-- TỰ ĐỘNG TẮT TẤT CẢ CHỨC NĂNG KHI ẤN THOÁT MENU (KHÔNG BÁO KHI THU NHỎ -)
 -- =========================================================
+local isShuttingDownMenu = false
+
 local function turnOffAllFeaturesOnExit()
-    setNpcGodMode(false)
+    if isShuttingDownMenu then return end
+    isShuttingDownMenu = true
+
+    setNpcGodMode(false, false)
     setModImState(false)
     setFlyAirState(false)
     setFlyDownState(false)
@@ -2660,16 +2670,6 @@ local function hookMenuExitSignal()
     pcall(function()
         if Window.Destroyed then
             Window.Destroyed:Connect(turnOffAllFeaturesOnExit)
-        end
-    end)
-
-    pcall(function()
-        if Window.Close and type(Window.Close) == "function" then
-            local origClose = Window.Close
-            Window.Close = function(self, ...)
-                turnOffAllFeaturesOnExit()
-                return origClose(self, ...)
-            end
         end
     end)
 
