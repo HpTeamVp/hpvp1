@@ -1,7 +1,8 @@
 --[[
-	DEBUG PANEL + BRINGS ITEMS (LocalScript)
-	Giữ nguyên toàn bộ chức năng, tab gốc (Main / Model / Aim Player / Esp Model / Player / Khác / Btn sw),
-	giữ thanh Tab dọc nằm ở bên trái và bổ sung thêm tab "Brings Items" (đầy đủ 25 chức năng kéo vật phẩm).
+	DEBUG PANEL + BRINGS ITEMS + HITBOX PLAYER (LocalScript)
+	Giữ nguyên toàn bộ chức năng, tab gốc (Main / Model / Aim Player / Esp Model / Player / Khác / Btn sw)
+	và tab "Brings Items", giữ thanh Tab dọc nằm ở bên trái,
+	bổ sung chức năng Hitbox Player tùy chỉnh thanh kéo vào tab Aim Player.
 	Đặt vào StarterPlayer > StarterPlayerScripts (hoặc dán vào executor để test).
 ]]
 
@@ -19,7 +20,7 @@ for _, n in ipairs({ "DbgPanel", "DbgEsp", "DbgFloat", "DbgAimFov" }) do
 	local o = PlayerGui:FindFirstChild(n)
 	if o then o:Destroy() end
 end
-for _, n in ipairs({ "DbgEspHL", "DbgNoDame", "DbgBarrier" }) do
+for _, n in ipairs({ "DbgEspHL", "DbgNoDame", "DbgBarrier", "DbgPlayerHB" }) do
 	local o = Workspace:FindFirstChild(n)
 	if o then o:Destroy() end
 end
@@ -215,7 +216,7 @@ local State = {
 		SafeHeight = 15, KillOffset = 4,
 		DroneHeight = 6, DownDepth = 8,
 		FlySpeed = 50, WalkSpeed = 32,
-		HitboxSize = 12, BurrowDepth = 12, HeadBury = 4,
+		HitboxSize = 12, PlayerHitboxSize = 12, BurrowDepth = 12, HeadBury = 4,
 		BarrierSize = 14, LegLength = 20, NeckLength = 15,
 		CagePad = 3, FallSpeed = 80, WeakBury = 0.5, WeakReach = 15, AimFov = 150, AimRange = 300,
 		AttackInterval = 0.15, AimSmooth = 0.35,
@@ -225,7 +226,7 @@ local State = {
 		SafeHeight = { 3, 80 }, KillOffset = { 1, 20 },
 		DroneHeight = { 1, 100 }, DownDepth = { 2, 100 },
 		FlySpeed = { 5, 300 }, WalkSpeed = { 1, 300 },
-		HitboxSize = { 2, 60 }, BurrowDepth = { 2, 100 }, HeadBury = { 0.5, 20 },
+		HitboxSize = { 2, 60 }, PlayerHitboxSize = { 2, 60 }, BurrowDepth = { 2, 100 }, HeadBury = { 0.5, 20 },
 		BarrierSize = { 6, 60 }, LegLength = { 2, 100 }, NeckLength = { 2, 100 },
 		CagePad = { 1, 30 }, FallSpeed = { 10, 300 }, WeakBury = { 0.2, 0.9 }, WeakReach = { 5, 60 }, AimFov = { 20, 800 }, AimRange = { 20, 2000 }, AimSmooth = { 0.02, 1 },
 	},
@@ -1484,9 +1485,118 @@ local function aimAt(c, pos, alpha)
 	c.CFrame = alpha >= 1 and goal or c.CFrame:Lerp(goal, alpha)
 end
 
+-- Hitbox Player: mở rộng HumanoidRootPart của người chơi hợp lệ theo thanh kéo PlayerHitboxSize
+local PlayerHB = { snap = {}, folder = nil }
+
+local function phbExpand(part, size, folder)
+	local s = PlayerHB.snap[part]
+	if not s then
+		s = {
+			Size = part.Size,
+			CanCollide = part.CanCollide,
+			Transparency = part.Transparency,
+			Massless = part.Massless,
+		}
+		PlayerHB.snap[part] = s
+	end
+	part.Size = size
+	part.CanCollide = false
+	part.Transparency = math.max(s.Transparency, 0.85)
+	if not s.box and folder then
+		s.box = new("BoxHandleAdornment", {
+			Adornee = part,
+			Size = size,
+			AlwaysOnTop = true,
+			ZIndex = 2,
+			Transparency = 0.72,
+			Color3 = Color3.fromRGB(80, 170, 255),
+		}, folder)
+	end
+	if s.box then
+		s.box.Size = size
+	end
+end
+
+local function phbRestorePart(part, s)
+	if s.box then
+		s.box:Destroy()
+		s.box = nil
+	end
+	if part and part.Parent then
+		part.Size = s.Size
+		part.CanCollide = s.CanCollide
+		part.Transparency = s.Transparency
+		part.Massless = s.Massless
+	end
+end
+
+function PlayerHB:RestoreAll()
+	for part, s in pairs(self.snap) do
+		phbRestorePart(part, s)
+	end
+	table.clear(self.snap)
+	if self.folder and self.folder.Parent then
+		self.folder:Destroy()
+	end
+	self.folder = nil
+end
+
+function PlayerHB:Step()
+	if not self.folder or not self.folder.Parent then
+		self.folder = new("Folder", { Name = "DbgPlayerHB" }, Workspace)
+	end
+	local _, hrp = me()
+	local size = Vector3.one * State.Cfg.PlayerHitboxSize
+	local activeRoots = {}
+
+	for _, pl in ipairs(Players:GetPlayers()) do
+		if pl ~= LP and not (State:Get("PTeam") and sameTeam(pl)) then
+			local ch = pl.Character
+			local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+			local root = ch and ch:FindFirstChild("HumanoidRootPart")
+			if hum and hum.Health > 0 and root and root:IsA("BasePart") then
+				local inRange = true
+				if hrp then
+					inRange = (root.Position - hrp.Position).Magnitude <= State.Cfg.AimRange
+				end
+				if inRange then
+					activeRoots[root] = true
+					phbExpand(root, size, self.folder)
+				end
+			end
+		end
+	end
+
+	for part, s in pairs(self.snap) do
+		if not part.Parent or not activeRoots[part] then
+			phbRestorePart(part, s)
+			self.snap[part] = nil
+		end
+	end
+end
+
 function AimP:Init()
 	feature("TeamDebug", function(m)
 		dumpTeams()
+	end)
+
+	feature("PHitbox", function(m)
+		local acc = 1
+		m:Add(RunService.Heartbeat:Connect(function(dt)
+			acc += dt
+			if acc >= 0.2 then
+				acc = 0
+				PlayerHB:Step()
+			end
+		end))
+		State:Bind("cfg", function(k)
+			if k == "PlayerHitboxSize" and State:Get("PHitbox") then
+				PlayerHB:Step()
+			end
+		end)
+		m:Add(function()
+			PlayerHB:RestoreAll()
+		end)
 	end)
 
 	feature("PAimbot", function(m)
@@ -1804,11 +1914,12 @@ local C = {
 	tabOn = Color3.fromRGB(80, 110, 220), text = Color3.fromRGB(235, 235, 240),
 	action = Color3.fromRGB(52, 74, 125), actionActive = Color3.fromRGB(46, 160, 80),
 	inputBg = Color3.fromRGB(46, 48, 60), muted = Color3.fromRGB(165, 170, 185),
+	sliderTrack = Color3.fromRGB(58, 60, 76), sliderFill = Color3.fromRGB(80, 140, 235),
 }
 
 local function fmt(v) return string.format("%g", math.floor(v * 10 + 0.5) / 10) end
 
--- Giữ nguyên tất cả các tab gốc + bổ sung tab "Brings Items"
+-- Giữ nguyên tất cả các tab gốc + tab "Brings Items" + Hitbox Player & thanh kéo trong tab "Aim Player"
 local PAGES = {
 	{ "Main", {
 		{ "t", "Kích hoạt Nút nổi", "FloatBtns" },
@@ -1843,6 +1954,8 @@ local PAGES = {
 		{ "n", "Phạm vi mod (Im/Độn Thổ/Head...)", "ModRange" },
 	} },
 	{ "Aim Player", {
+		{ "t", "Hitbox Player", "PHitbox" },
+		{ "s", "Hitbox Player - Kích thước", "PlayerHitboxSize" },
 		{ "t", "Aimbot (ngắm mượt)", "PAimbot" },
 		{ "t", "Aimlock (khoá cứng)", "PAimlock" },
 		{ "t", "Aim Silence", "PSilent" },
@@ -1903,7 +2016,6 @@ do
 end
 
 local function populateBringsItemsPage(root, page)
-	-- Nhãn hiển thị trạng thái & số lượng vật phẩm theo tên nhập tay
 	local statusRow = new("Frame", { Size = UDim2.new(1, -8, 0, 30), BackgroundColor3 = C.row, BorderSizePixel = 0 }, page)
 	new("UICorner", { CornerRadius = UDim.new(0, 6) }, statusRow)
 	local statusLabel = new("TextLabel", {
@@ -1923,7 +2035,6 @@ local function populateBringsItemsPage(root, page)
 		statusLabel.Text = string.format("Item Is In The Map: %s (x%d)", statusText, count)
 	end
 
-	-- Ô nhập tên 1 vật phẩm cần tìm / kéo
 	local inputRow = new("Frame", { Size = UDim2.new(1, -8, 0, 32), BackgroundColor3 = C.row, BorderSizePixel = 0 }, page)
 	new("UICorner", { CornerRadius = UDim.new(0, 6) }, inputRow)
 	local nameBox = new("TextBox", {
@@ -1950,7 +2061,6 @@ local function populateBringsItemsPage(root, page)
 		refreshCustomItemCount()
 	end))
 
-	-- Nút kéo tất cả vật phẩm trùng tên đã nhập
 	local customBtn = new("TextButton", {
 		Text = "Bring All the item with the name you choosed",
 		Font = Enum.Font.GothamBold,
@@ -1973,7 +2083,6 @@ local function populateBringsItemsPage(root, page)
 		end)
 	end))
 
-	-- Toàn bộ 23 nút Bring có sẵn
 	for _, act in ipairs(BRING_ACTIONS) do
 		local labelText, folderGetter, predicate, delayEach = act[1], act[2], act[3], act[4]
 		local btn = new("TextButton", {
@@ -1995,6 +2104,108 @@ local function populateBringsItemsPage(root, page)
 			end)
 		end))
 	end
+end
+
+local function createSliderRow(root, page, label, key)
+	local bounds = State.Range[key] or { 2, 60 }
+	local minVal, maxVal = bounds[1], bounds[2]
+
+	local row = new("Frame", { Size = UDim2.new(1, -8, 0, 44), BackgroundColor3 = C.row, BorderSizePixel = 0 }, page)
+	new("UICorner", { CornerRadius = UDim.new(0, 6) }, row)
+
+	local title = new("TextLabel", {
+		Text = label,
+		Font = Enum.Font.Gotham,
+		TextSize = 12,
+		TextColor3 = C.text,
+		BackgroundTransparency = 1,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Position = UDim2.fromOffset(8, 2),
+		Size = UDim2.new(1, -66, 0, 18),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	}, row)
+
+	local valLabel = new("TextLabel", {
+		Text = fmt(State.Cfg[key]),
+		Font = Enum.Font.GothamBold,
+		TextSize = 12,
+		TextColor3 = C.text,
+		BackgroundColor3 = C.tab,
+		Position = UDim2.new(1, -56, 0, 3),
+		Size = UDim2.fromOffset(48, 17),
+	}, row)
+	new("UICorner", { CornerRadius = UDim.new(0, 4) }, valLabel)
+
+	local track = new("TextButton", {
+		Text = "",
+		AutoButtonColor = false,
+		BackgroundColor3 = C.sliderTrack,
+		BorderSizePixel = 0,
+		Position = UDim2.new(0, 8, 0, 25),
+		Size = UDim2.new(1, -16, 0, 12),
+	}, row)
+	new("UICorner", { CornerRadius = UDim.new(1, 0) }, track)
+
+	local fill = new("Frame", {
+		BackgroundColor3 = C.sliderFill,
+		BorderSizePixel = 0,
+		Size = UDim2.new(0, 0, 1, 0),
+	}, track)
+	new("UICorner", { CornerRadius = UDim.new(1, 0) }, fill)
+
+	local knob = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundColor3 = C.text,
+		BorderSizePixel = 0,
+		Position = UDim2.new(0, 0, 0.5, 0),
+		Size = UDim2.fromOffset(16, 16),
+	}, track)
+	new("UICorner", { CornerRadius = UDim.new(1, 0) }, knob)
+
+	local function syncVisual()
+		local cur = State.Cfg[key]
+		local alpha = clamp((cur - minVal) / math.max(maxVal - minVal, 1e-6), 0, 1)
+		fill.Size = UDim2.new(alpha, 0, 1, 0)
+		knob.Position = UDim2.new(alpha, 0, 0.5, 0)
+		valLabel.Text = fmt(cur)
+	end
+
+	local function setFromX(absX)
+		local width = math.max(track.AbsoluteSize.X, 1)
+		local alpha = clamp((absX - track.AbsolutePosition.X) / width, 0, 1)
+		local raw = minVal + alpha * (maxVal - minVal)
+		local stepped = math.floor(raw + 0.5)
+		State:SetCfg(key, stepped)
+		syncVisual()
+	end
+
+	local sliding = false
+	root:Add(track.InputBegan:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+			sliding = true
+			setFromX(inp.Position.X)
+			inp.Changed:Connect(function()
+				if inp.UserInputState == Enum.UserInputState.End then
+					sliding = false
+				end
+			end)
+		end
+	end))
+
+	root:Add(UIS.InputChanged:Connect(function(inp)
+		if sliding and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+			setFromX(inp.Position.X)
+		end
+	end))
+
+	State:Bind("cfg", function(k)
+		if k == key then
+			syncVisual()
+		end
+	end)
+
+	syncVisual()
+	return title
 end
 
 function UI:Build(root, onClose)
@@ -2074,29 +2285,33 @@ function UI:Build(root, onClose)
 		else
 			for _, r in ipairs(rows) do
 				local kind, label, key = r[1], r[2], r[3]
-				local row = new("Frame", { Size = UDim2.new(1, -8, 0, 30), BackgroundColor3 = C.row, BorderSizePixel = 0 }, page)
-				new("UICorner", { CornerRadius = UDim.new(0, 6) }, row)
-				new("TextLabel", { Text = label, Font = Enum.Font.Gotham, TextSize = 12, TextColor3 = C.text, BackgroundTransparency = 1, TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.fromOffset(8, 0), Size = UDim2.new(1, -76, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd }, row)
-
-				if kind == "t" then
-					local b = new("TextButton", { Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = C.text, Size = UDim2.fromOffset(56, 22), Position = UDim2.new(1, -62, 0, 4) }, row)
-					new("UICorner", { CornerRadius = UDim.new(0, 5) }, b)
-					local function refresh()
-						local on = State:Get(key)
-						b.Text = on and "ON" or "OFF"
-						b.BackgroundColor3 = on and C.on or C.off
-					end
-					refresh()
-					State:Bind("*", function(f) if f == key then refresh() end end)
-					root:Add(b.MouseButton1Click:Connect(function() State:Set(key, not State:Get(key)) end))
+				if kind == "s" then
+					createSliderRow(root, page, label, key)
 				else
-					local box = new("TextBox", { Text = fmt(State.Cfg[key]), Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = C.text, BackgroundColor3 = C.tab, ClearTextOnFocus = false, Size = UDim2.fromOffset(56, 22), Position = UDim2.new(1, -62, 0, 4) }, row)
-					new("UICorner", { CornerRadius = UDim.new(0, 5) }, box)
-					root:Add(box.FocusLost:Connect(function()
-						State:SetCfg(key, tonumber(box.Text))
-						box.Text = fmt(State.Cfg[key])
-					end))
-					State:Bind("cfg", function(k) if k == key then box.Text = fmt(State.Cfg[key]) end end)
+					local row = new("Frame", { Size = UDim2.new(1, -8, 0, 30), BackgroundColor3 = C.row, BorderSizePixel = 0 }, page)
+					new("UICorner", { CornerRadius = UDim.new(0, 6) }, row)
+					new("TextLabel", { Text = label, Font = Enum.Font.Gotham, TextSize = 12, TextColor3 = C.text, BackgroundTransparency = 1, TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.fromOffset(8, 0), Size = UDim2.new(1, -76, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd }, row)
+
+					if kind == "t" then
+						local b = new("TextButton", { Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = C.text, Size = UDim2.fromOffset(56, 22), Position = UDim2.new(1, -62, 0, 4) }, row)
+						new("UICorner", { CornerRadius = UDim.new(0, 5) }, b)
+						local function refresh()
+							local on = State:Get(key)
+							b.Text = on and "ON" or "OFF"
+							b.BackgroundColor3 = on and C.on or C.off
+						end
+						refresh()
+						State:Bind("*", function(f) if f == key then refresh() end end)
+						root:Add(b.MouseButton1Click:Connect(function() State:Set(key, not State:Get(key)) end))
+					else
+						local box = new("TextBox", { Text = fmt(State.Cfg[key]), Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = C.text, BackgroundColor3 = C.tab, ClearTextOnFocus = false, Size = UDim2.fromOffset(56, 22), Position = UDim2.new(1, -62, 0, 4) }, row)
+						new("UICorner", { CornerRadius = UDim.new(0, 5) }, box)
+						root:Add(box.FocusLost:Connect(function()
+							State:SetCfg(key, tonumber(box.Text))
+							box.Text = fmt(State.Cfg[key])
+						end))
+						State:Bind("cfg", function(k) if k == key then box.Text = fmt(State.Cfg[key]) end end)
+					end
 				end
 			end
 		end
@@ -2202,6 +2417,7 @@ local function shutdown()
 	local names = {}
 	for f in pairs(State.Flags) do names[#names + 1] = f end
 	for _, f in ipairs(names) do State:Set(f, false) end
+	PlayerHB:RestoreAll()
 	Esp:Cleanup()
 	root:Clean()
 end
@@ -2215,4 +2431,4 @@ World:Init(root)
 UI:Build(root, shutdown)
 UI:Floating(root)
 
-print("[DebugPanel + Brings Items] Sẵn sàng. Phím E/Q hoặc nút ▲▼ để lên/xuống khi bay.")
+print("[DebugPanel + Brings Items + Hitbox Player] Sẵn sàng. Phím E/Q hoặc nút ▲▼ để lên/xuống khi bay.")
