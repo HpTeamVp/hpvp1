@@ -1,1076 +1,438 @@
-repeat task.wait() until game:IsLoaded()
+-- ====================================================================
+--     VAPE REBORN GOD HUB v15.0 — GIAO DIỆN TIẾNG VIỆT
+-- ====================================================================
+local ScreenGui = Instance.new("ScreenGui")
+local MainFrame = Instance.new("Frame")
+local Sidebar = Instance.new("Frame")
+local Logo = Instance.new("TextLabel")
+local ContentFrame = Instance.new("Frame")
+local CloseBtn = Instance.new("TextButton")
+local MainStroke = Instance.new("UIStroke")
 
-local WindUI = loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
+ScreenGui.Parent = game:GetService("CoreGui")
+ScreenGui.ResetOnSpawn = false
 
-local Players = game:GetService("Players")
-local LocalPlayer = Players.LocalPlayer
-local Camera = workspace.CurrentCamera
-local RunService = game:GetService("RunService")
-local Workspace = game:GetService("Workspace")
-local UserInputService = game:GetService("UserInputService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
-local VirtualInput = game:GetService("VirtualInputManager")
-local CoreGui = game:GetService("CoreGui")
+-- GIAO DIỆN: Phong cách cyber tím neon
+MainFrame.Name = "VapeGodHubV15"
+MainFrame.Parent = ScreenGui
+MainFrame.BackgroundColor3 = Color3.fromRGB(10, 8, 16)
+MainFrame.Position = UDim2.new(0.2, 0, 0.15, 0)
+MainFrame.Size = UDim2.new(0, 560, 0, 420)
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.BorderSizePixel = 0
+Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 10)
 
-local function CreateEsp(Char, Color, Text, Parent, numberOffset)
-    if not Char or not Parent then return end
-    KeepEsp(Char, Parent)
+MainStroke.Parent = MainFrame
+MainStroke.Thickness = 2.5
+MainStroke.Color = Color3.fromRGB(180, 0, 255)
+MainStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 
-    local highlight = Instance.new("Highlight")
-    highlight.Name = "ESP_Highlight"
-    highlight.Adornee = Char
-    highlight.FillColor = Color
-    highlight.FillTransparency = 1
-    highlight.OutlineColor = Color
-    highlight.OutlineTransparency = 0
-    highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-    highlight.Enabled = true
-    highlight.Parent = Char
+-- THANH BÊN
+Sidebar.Name = "Sidebar"
+Sidebar.Parent = MainFrame
+Sidebar.BackgroundColor3 = Color3.fromRGB(18, 14, 26)
+Sidebar.Size = UDim2.new(0, 140, 1, 0)
+Sidebar.BorderSizePixel = 0
+Instance.new("UICorner", Sidebar).CornerRadius = UDim.new(0, 10)
 
-    local billboard = Instance.new("BillboardGui")
-    billboard.Name = "ESP"
-    billboard.Size = UDim2.new(0, 50, 0, 25)
-    billboard.AlwaysOnTop = true
-    billboard.StudsOffset = Vector3.new(0, numberOffset or 3, 0)
-    billboard.Adornee = Parent
-    billboard.Enabled = true
-    billboard.Parent = Parent
+Logo.Parent = Sidebar
+Logo.BackgroundTransparency = 1
+Logo.Position = UDim2.new(0, 12, 0, 15)
+Logo.Size = UDim2.new(1, -24, 0, 30)
+Logo.Text = "🔮 VAPE GOD V15"
+Logo.TextColor3 = Color3.fromRGB(255, 0, 180)
+Logo.TextSize = 13
+Logo.Font = Enum.Font.SourceSansBold
+Logo.TextXAlignment = Enum.TextXAlignment.Left
 
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(1, 0, 1, 0)
-    label.BackgroundTransparency = 1
-    label.Text = Text
-    label.TextColor3 = Color
-    label.TextScaled = true
-    label.Parent = billboard
+-- NÚT ĐÓNG
+CloseBtn.Parent = MainFrame
+CloseBtn.BackgroundTransparency = 1
+CloseBtn.Position = UDim2.new(1, -35, 0, 10)
+CloseBtn.Size = UDim2.new(0, 25, 0, 25)
+CloseBtn.Text = "✕"
+CloseBtn.TextColor3 = Color3.fromRGB(255, 50, 100)
+CloseBtn.TextSize = 18
+CloseBtn.Font = Enum.Font.SourceSansBold
+CloseBtn.MouseButton1Click:Connect(function() ScreenGui:Destroy() end)
 
-    task.spawn(function()
-        local Players = game:GetService("Players")
-        local RunService = game:GetService("RunService")
-        local Workspace = game:GetService("Workspace")
+-- KHUNG CHỨA TAB
+ContentFrame.Name = "ContentFrame"
+ContentFrame.Parent = MainFrame
+ContentFrame.BackgroundTransparency = 1
+ContentFrame.Position = UDim2.new(0, 150, 0, 45)
+ContentFrame.Size = UDim2.new(0, 390, 0, 355)
 
-        local LocalPlayer = Players.LocalPlayer
-        local Camera = Workspace.CurrentCamera
+local tabs = {}
+local tabButtons = {}
 
-        while highlight and billboard and Parent and Parent.Parent do
-            local cameraPosition = Camera and Camera.CFrame.Position
-            if cameraPosition and Parent and Parent:IsA("BasePart") then
-                local distance = (cameraPosition - Parent.Position).Magnitude
-                if ActiveDistanceEsp then
-                    label.Text = Text .. " (" .. math.floor(distance + 0.5) .. " stud)"
-                else
-                    label.Text = Text
-                end
-            end
-            RunService.Heartbeat:Wait()
-        end
-    end)
+local function CreateTab(name, order)
+	local scroll = Instance.new("ScrollingFrame")
+	scroll.Size = UDim2.new(1, 0, 1, 0)
+	scroll.BackgroundTransparency = 1
+	scroll.Visible = (order == 1)
+	scroll.CanvasSize = UDim2.new(0, 0, 0, 750)
+	scroll.ScrollBarThickness = 3
+	scroll.ScrollBarImageColor3 = Color3.fromRGB(180, 0, 255)
+	scroll.Parent = ContentFrame
+
+	local layout = Instance.new("UIListLayout")
+	layout.Parent = scroll
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Padding = UDim.new(0, 8)
+
+	tabs[name] = scroll
+
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(0, 125, 0, 36)
+	btn.Position = UDim2.new(0, 7, 0, 60 + (order - 1) * 42)
+	btn.BackgroundColor3 = (order == 1) and Color3.fromRGB(45, 15, 70) or Color3.fromRGB(24, 16, 34)
+	btn.Text = "  " .. name
+	btn.TextColor3 = (order == 1) and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(150, 150, 160)
+	btn.Font = Enum.Font.SourceSansBold
+	btn.TextSize = 10
+	btn.BorderSizePixel = 0
+	btn.TextXAlignment = Enum.TextXAlignment.Left
+	btn.Parent = Sidebar
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+
+	btn.MouseButton1Click:Connect(function()
+		for _, t in pairs(tabs) do t.Visible = false end
+		for _, b in pairs(tabButtons) do
+			b.BackgroundColor3 = Color3.fromRGB(24, 16, 34)
+			b.TextColor3 = Color3.fromRGB(160, 150, 160)
+		end
+		scroll.Visible = true
+		btn.BackgroundColor3 = Color3.fromRGB(45, 15, 70)
+		btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	end)
+
+	table.insert(tabButtons, btn)
+	return scroll
 end
 
-local function KeepEsp(Char, Parent)
-    if Char then
-        local highlight = Char:FindFirstChildOfClass("Highlight")
-        if highlight then
-            highlight:Destroy()
-        end
-    end
-    if Parent then
-        local billboard = Parent:FindFirstChildOfClass("BillboardGui")
-        if billboard then
-            billboard:Destroy()
-        end
-    end
+local function AddPremiumToggle(tab, text, isMain, hexColor, callback)
+	local frame = Instance.new("Frame")
+	frame.Size = UDim2.new(0, 375, 0, 42)
+	frame.BackgroundColor3 = isMain and Color3.fromRGB(55, 12, 75) or Color3.fromRGB(24, 18, 34)
+	frame.BorderSizePixel = 0
+	frame.Parent = tab
+	Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 6)
+
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.Position = UDim2.new(0, 12, 0, 0)
+	label.Size = UDim2.new(0, 250, 1, 0)
+	label.Text = text
+	label.TextColor3 = isMain and Color3.fromRGB(255, 215, 0) or Color3.fromRGB(225, 225, 225)
+	label.TextSize = 12
+	label.Font = isMain and Enum.Font.SourceSansBold or Enum.Font.SourceSans
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.Parent = frame
+
+	local tgl = Instance.new("TextButton")
+	tgl.Position = UDim2.new(1, -65, 0, 9)
+	tgl.Size = UDim2.new(0, 52, 0, 24)
+	tgl.BackgroundColor3 = Color3.fromRGB(45, 32, 60)
+	tgl.Text = "TẮT"
+	tgl.TextColor3 = Color3.fromRGB(170, 160, 180)
+	tgl.Font = Enum.Font.SourceSansBold
+	tgl.TextSize = 11
+	tgl.Parent = frame
+	Instance.new("UICorner", tgl).CornerRadius = UDim.new(0, 4)
+
+	local active = false
+	tgl.MouseButton1Click:Connect(function()
+		active = not active
+		tgl.Text = active and "BẬT" or "TẮT"
+		tgl.TextColor3 = active and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(170, 160, 180)
+		tgl.BackgroundColor3 = active and hexColor or Color3.fromRGB(45, 32, 60)
+		callback(active)
+	end)
 end
 
-local function bringItemsByName(name)
-    local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-    if not root then return end
+-- Nút nhân bản nhanh vật phẩm
+local function AddDupeShopItem(tab, itemName, displayName)
+	local frame = Instance.new("Frame")
+	frame.Size = UDim2.new(0, 375, 0, 42)
+	frame.BackgroundColor3 = Color3.fromRGB(32, 16, 50)
+	frame.BorderSizePixel = 0
+	frame.Parent = tab
+	Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 6)
 
-    for _, item in ipairs(workspace.Items:GetChildren()) do
-        if item.Name:lower():find(name:lower()) then
-            local part = item:FindFirstChildWhichIsA("BasePart") or (item:IsA("BasePart") and item)
-            if part then
-                part.CFrame = root.CFrame + Vector3.new(0, 3, 0) + root.CFrame.LookVector * 5
-            end
-        end
-    end
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.Position = UDim2.new(0, 12, 0, 0)
+	label.Size = UDim2.new(0, 240, 1, 0)
+	label.Text = "🌀 Nhân bản: " .. displayName
+	label.TextColor3 = Color3.fromRGB(255, 255, 255)
+	label.TextSize = 12
+	label.Font = Enum.Font.SourceSansBold
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.Parent = frame
+
+	local btn = Instance.new("TextButton")
+	btn.Position = UDim2.new(1, -78, 0, 9)
+	btn.Size = UDim2.new(0, 68, 0, 24)
+	btn.BackgroundColor3 = Color3.fromRGB(0, 180, 255)
+	btn.Text = "NHÂN BẢN"
+	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btn.Font = Enum.Font.SourceSansBold
+	btn.TextSize = 10
+	btn.Parent = frame
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
+
+	btn.MouseButton1Click:Connect(function()
+		pcall(function()
+			local lp = game.Players.LocalPlayer
+			-- Cách 1: Nếu có sẵn trong túi đồ hoặc nhân vật thì nhân bản
+			local hasItem = lp.Backpack:FindFirstChild(itemName) or lp.Character:FindFirstChild(itemName)
+			if hasItem then
+				hasItem:Clone().Parent = lp.Backpack
+			else
+				-- Cách 2: Kích hoạt TouchTransmitter khớp tên trên bản đồ
+				for _, object in pairs(workspace:GetDescendants()) do
+					if object:IsA("TouchTransmitter") and object.Parent and object.Parent.Name:lower():match(itemName:lower()) then
+						firetouchinterest(lp.Character.HumanoidRootPart, object.Parent, 0)
+						firetouchinterest(lp.Character.HumanoidRootPart, object.Parent, 1)
+					end
+				end
+			end
+		end)
+	end)
 end
 
-local Confirmed = false
-WindUI:Popup({
-    Title = "BellHub Loaded | 99 Nights in the Forest",
-    Icon = "star",
-    IconThemed = true,
-    Content = "BellHub Is FUCKING op | Join our com (tDV9R7CcST)",
-    Buttons = {
-        { Title = "Cancel", Variant = "Secondary", Callback = function() end },
-        { Title = "Continue", Icon = "arrow-right", Callback = function() Confirmed = true end, Variant = "Primary" }
-    }
-})
-repeat task.wait() until Confirmed
+-- KHỞI TẠO 4 TAB
+local tab1 = CreateTab("🔥 COMBO & TIỆN ÍCH", 1)
+local tab2 = CreateTab("⚙️ DI CHUYỂN", 2)
+local tab3 = CreateTab("👁️ HÌNH ẢNH MÔI TRƯỜNG", 3)
+local tab4 = CreateTab("🌀 NHÂN BẢN ĐỒ", 4)
 
-local Window = WindUI:CreateWindow({
-    Folder = "bellhub config | nigga | V1",
-    Title = "BellHub | V1 | 99 Nights In The Forest | Beta",
-    IconThemed = true,
-    Icon = "star",
-    Author = "hi join the com",
-    Size = UDim2.fromOffset(720, 500),
-    Transparent = true,
-    Theme = "Dark",
-})
+-- TRẠNG THÁI TOÀN CỤC
+_G.PremSpeed = false; _G.PremHeal = false; _G.PremAura = false; _G.PremStamina = false
+_G.PremInfJump = false; _G.PremNoClip = false; _G.PremFly = false; _G.PremClickTP = false
+_G.PremESP = false; _G.PremBright = false; _G.PremNoFog = false; _G.PremChest = false
+_G.PremAntiTrap = false; _G.PremHighJump = false; _G.PremAntiRagdoll = false
 
-Window:EditOpenButton({
-    Title = "BellHub | 99 Nights In The Forest",
-    Icon = "monitor",
-    CornerRadius = UDim.new(0, 6),
-    StrokeThickness = 2,
-    Color = ColorSequence.new(Color3.fromRGB(30, 30, 30), Color3.fromRGB(255, 255, 255)),
-    Draggable = true,
-})
-
-local Tabs = {
-    Main = Window:Tab({ Title = "Main", Icon = "star" }),
-    Teleport = Window:Tab({ Title = "Teleport", Icon = "rocket" }),
-    Player = Window:Tab({ Title = "Player", Icon = "user" }),
-    Esp = Window:Tab({ Title = "Esp", Icon = "eye" }),
-    Bring = Window:Tab({ Title = "Bring Items", Icon = "package" }),
-    Hitbox = Window:Tab({ Title = "Hitbox", Icon = "target" }),
-    Misc = Window:Tab({ Title = "Misc", Icon = "file-cog" }),
-}
-
-local infHungerActive = false
-local infHungerThread
-
-Tabs.Main:Toggle({
-    Title = "Inf Hunger (GOOD)",
-    Default = false,
-    Callback = function(state)
-        infHungerActive = state
-        if state then
-            infHungerThread = task.spawn(function()
-                local ReplicatedStorage = game:GetService("ReplicatedStorage")
-                local RequestConsumeItem = ReplicatedStorage:WaitForChild("RemoteEvents"):WaitForChild("RequestConsumeItem")
-                while infHungerActive do
-                    local args = {
-                        Instance.new("Model", nil)
-                    }
-                    RequestConsumeItem:InvokeServer(unpack(args))
-                    task.wait(1)
-                end
-            end)
-        else
-            if infHungerThread then
-                task.cancel(infHungerThread)
-                infHungerThread = nil
-            end
-        end
-    end
-})
-
-Tabs.Main:Button({Title="Auto Cook Meat", Callback=function()
-    local campfirePos = Vector3.new(1.87, 4.33, -3.67)
-    for _, item in pairs(workspace.Items:GetChildren()) do
-        if item:IsA("Model") or item:IsA("BasePart") then
-            local name = item.Name:lower()
-            if name:find("meat") then
-                local part = item:FindFirstChildWhichIsA("BasePart") or item
-                if part then
-                    part.CFrame = CFrame.new(campfirePos + Vector3.new(math.random(-2,2), 0.5, math.random(-2,2)))
-                end
-            end
-        end
-    end
-end})
-
-local autoTreeFarmActive = false
-local autoTreeFarmThread
-
-Tabs.Main:Toggle({
-    Title = "Auto Tree Farm (ONLY Old Axe)",
-    Default = false,
-    Callback = function(state)
-        autoTreeFarmActive = state
-        if state then
-            autoTreeFarmThread = task.spawn(function()
-                local ReplicatedStorage = game:GetService("ReplicatedStorage")
-                local ToolDamageObject = ReplicatedStorage:WaitForChild("RemoteEvents"):WaitForChild("ToolDamageObject")
-                local Players = game:GetService("Players")
-                local LocalPlayer = Players.LocalPlayer
-                local Backpack = LocalPlayer:WaitForChild("Backpack")
-
-                local function getAllTrees()
-                    local map = workspace:FindFirstChild("Map")
-                    if not map then return {} end
-                    local landmarks = map:FindFirstChild("Landmarks") or map:FindFirstChild("Foliage")
-                    if not landmarks then return {} end
-                    local trees = {}
-                    for _, tree in ipairs(landmarks:GetChildren()) do
-                        if tree.Name == "Small Tree" and tree:IsA("Model") and tree.Parent then
-                            local trunk = tree:FindFirstChild("Trunk") or tree.PrimaryPart
-                            if trunk then
-                                table.insert(trees, {tree = tree, trunk = trunk})
-                            end
-                        end
-                    end
-                    return trees
-                end
-
-                local function getAxe()
-                    local inv = LocalPlayer:FindFirstChild("Inventory")
-                    if not inv then return nil end
-                    return inv:FindFirstChild("Old Axe") or inv:FindFirstChildWhichIsA("Tool")
-                end
-
-                while autoTreeFarmActive do
-                    local trees = getAllTrees()
-                    for _, t in ipairs(trees) do
-                        if not autoTreeFarmActive then break end
-                        if t.tree and t.tree.Parent then
-                            local char = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
-                            local hrp = char:FindFirstChild("HumanoidRootPart")
-                            if hrp and t.trunk then
-                                local treeCFrame = t.trunk.CFrame
-                                local rightVector = treeCFrame.RightVector
-                                local targetPosition = treeCFrame.Position + rightVector * 3
-                                hrp.CFrame = CFrame.new(targetPosition)
-                                task.wait(0.25)
-                                local axe = getAxe()
-                                if axe then
-                                    if axe.Parent == Backpack then
-                                        axe.Parent = char
-                                        task.wait(0.15)
-                                    end
-                                    while t.tree.Parent and autoTreeFarmActive do
-                                        pcall(function() axe:Activate() end)
-                                        local args = {
-                                            t.tree,
-                                            axe,
-                                            "1_8264699301",
-                                            t.trunk.CFrame
-                                        }
-                                        pcall(function() ToolDamageObject:InvokeServer(unpack(args)) end)
-                                        task.wait(1)
-                                    end
-                                end
-                            end
-                        end
-                        task.wait(0.5)
-                    end
-                    task.wait(1)
-                end
-            end)
-        else
-            if autoTreeFarmThread then
-                task.cancel(autoTreeFarmThread)
-                autoTreeFarmThread = nil
-            end
-        end
-    end
-})
-
-local autoBreakActive = false
-local autoBreakSpeed = 1
-local autoBreakThread
-
-Tabs.Main:Slider({
-    Title = "Hit Speed",
-    Min = 0.1,
-    Max = 2,
-    Default = 1,
-    Callback = function(val)
-        autoBreakSpeed = val
-    end
-})
-
-Tabs.Main:Toggle({
-    Title = "Auto Break (Hit)",
-    Default = false,
-    Callback = function(state)
-        autoBreakActive = state
-        if state then
-            autoBreakThread = task.spawn(function()
-                local player = game.Players.LocalPlayer
-                local camera = workspace.CurrentCamera
-                while autoBreakActive do
-                    local function getWeapon()
-                        local inv = player:FindFirstChild("Inventory")
-                        return inv and (inv:FindFirstChild("Spear")
-                            or inv:FindFirstChild("Strong Axe")
-                            or inv:FindFirstChild("Good Axe")
-                            or inv:FindFirstChild("Old Axe"))
-                    end
-                    local weapon = getWeapon()
-                    if weapon then
-                        local ray = workspace:Raycast(camera.CFrame.Position, camera.CFrame.LookVector * 15)
-                        if ray and ray.Instance and ray.Instance.Name == "Trunk" then
-                            game:GetService("ReplicatedStorage").RemoteEvents.ToolDamageObject:InvokeServer(
-                                ray.Instance.Parent, weapon, "4_7591937906", CFrame.new(ray.Position)
-                            )
-                        end
-                    end
-                    task.wait(autoBreakSpeed)
-                end
-            end)
-        else
-            if autoBreakThread then
-                task.cancel(autoBreakThread)
-                autoBreakThread = nil
-            end
-        end
-    end
-})
-
-local ActiveEspPlayer = false
-local ActiveEspItems = false
-local ActiveEspEnemy = false
-local ActiveEspChildren = false
-local ActiveEspPeltTrader = false
-local ActiveDistanceEsp = false
-
-Tabs.Esp:Toggle({
-    Title = "Player Esp",
-    Default = false,
-    Callback = function(state)
-        ActiveEspPlayer = state
-        task.spawn(function()
-            while ActiveEspPlayer do
-                for _, player in pairs(game.Players:GetPlayers()) do
-                    if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
-                        local char = player.Character
-                        if not char:FindFirstChildOfClass("Highlight") and not char.HumanoidRootPart:FindFirstChildOfClass("BillboardGui") then
-                            CreateEsp(char, Color3.fromRGB(0, 255, 0), player.Name, char.HumanoidRootPart, 2)
-                        end
-                    end
-                end
-                task.wait(0.1)
-            end
-            for _, player in pairs(game.Players:GetPlayers()) do
-                if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
-                    local char = player.Character
-                    KeepEsp(char, char.HumanoidRootPart)
-                end
-            end
-        end)
-    end
-})
-
-Tabs.Esp:Toggle({
-    Title = "Item Esp",
-    Default = false,
-    Callback = function(state)
-        ActiveEspItems = state
-        task.spawn(function()
-            while ActiveEspItems do
-                for _, Obj in pairs(game.Workspace.Items:GetChildren()) do
-                    if Obj:IsA("Model") and Obj.PrimaryPart and not Obj:FindFirstChildOfClass("Highlight") and not Obj.PrimaryPart:FindFirstChildOfClass("BillboardGui") then
-                        CreateEsp(Obj, Color3.fromRGB(255, 255, 0), Obj.Name, Obj.PrimaryPart, 2)
-                    end
-                end
-                task.wait(0.1)
-            end
-            for _, Obj in pairs(game.Workspace.Items:GetChildren()) do
-                KeepEsp(Obj, Obj.PrimaryPart)
-            end
-        end)
-    end
-})
-
-Tabs.Esp:Toggle({
-    Title = "Enemy Esp",
-    Default = false,
-    Callback = function(state)
-        ActiveEspEnemy = state
-        task.spawn(function()
-            while ActiveEspEnemy do
-                for _, Obj in pairs(game.Workspace.Characters:GetChildren()) do
-                    if Obj:IsA("Model") and Obj.PrimaryPart and (Obj.Name ~= "Lost Child" and Obj.Name ~= "Lost Child2" and Obj.Name ~= "Lost Child3" and Obj.Name ~= "Lost Child4" and Obj.Name ~= "Pelt Trader") and not Obj:FindFirstChildOfClass("Highlight") and not Obj.PrimaryPart:FindFirstChildOfClass("BillboardGui") then
-                        CreateEsp(Obj, Color3.fromRGB(255, 0, 0), Obj.Name, Obj.PrimaryPart, 2)
-                    end
-                end
-                task.wait(0.1)
-            end
-            for _, Obj in pairs(game.Workspace.Characters:GetChildren()) do
-                KeepEsp(Obj, Obj.PrimaryPart)
-            end
-        end)
-    end
-})
-
-local espTypes = {
-    ["Fuel All"] = {
-        color = Color3.fromRGB(255, 140, 0),
-        items = { "Log", "Fuel Canister", "Coal", "Oil Barrel" }
-    },
-    ["Scraps All"] = {
-        color = Color3.fromRGB(169, 169, 169),
-        items = { "Sheet Metal", "Broken Fan", "UFO Junk", "Bolt", "Old Radio", "UFO Scrap", "Broken Microwave" }
-    },
-    ["Ammo All"] = {
-        color = Color3.fromRGB(0, 255, 0),
-        items = { "Rifle Ammo", "Revolver Ammo" }
-    },
-    ["Guns All"] = {
-        color = Color3.fromRGB(255, 0, 0),
-        items = { "Rifle", "Revolver" }
-    },
-    ["Food All"] = {
-        color = Color3.fromRGB(255, 255, 0),
-        items = { "Meat? Sandwich", "Cake", "Carrot", "Morsel" }
-    },
-    ["body All"] = {
-        color = Color3.fromRGB(255, 255, 255),
-        items = { "Leather Body", "Iron Body" }
-    },
-    ["Bandage"] = {
-        color = Color3.fromRGB(255, 192, 203),
-        items = { "Bandage" }
-    },
-    ["Medkit"] = {
-        color = Color3.fromRGB(255, 0, 255),
-        items = { "MedKit" }
-    },
-    ["Coin"] = {
-        color = Color3.fromRGB(255, 215, 0),
-        items = { "Coin Stack" }
-    },
-    ["Radio"] = {
-        color = Color3.fromRGB(135, 206, 235),
-        items = { "Old Radio" }
-    },
-    ["tyre"] = {
-        color = Color3.fromRGB(105, 105, 105),
-        items = { "Tyre" }
-    },
-    ["broken fan"] = {
-        color = Color3.fromRGB(112, 128, 144),
-        items = { "Broken Fan" }
-    },
-    ["broken microwave"] = {
-        color = Color3.fromRGB(47, 79, 79),
-        items = { "Broken Microwave" }
-    },
-    ["bolt"] = {
-        color = Color3.fromRGB(0, 191, 255),
-        items = { "Bolt" }
-    },
-    ["Sheet Metal"] = {
-        color = Color3.fromRGB(192, 192, 192),
-        items = { "Sheet Metal" }
-    },
-    ["SeedBox"] = {
-        color = Color3.fromRGB(124, 252, 0),
-        items = { "Seed Box" }
-    },
-    ["Chair"] = {
-        color = Color3.fromRGB(210, 180, 140),
-        items = { "Chair" }
-    },
-}
-
-for category, data in pairs(espTypes) do
-    Tabs.Esp:Toggle({
-        Title = "(" .. category .. ") Esp",
-        Default = false,
-        Callback = function(state)
-            local active = state
-            task.spawn(function()
-                while active do
-                    for _, obj in pairs(game.Workspace.Items:GetChildren()) do
-                        if obj:IsA("Model") and obj.PrimaryPart and not obj:FindFirstChildOfClass("Highlight") and not obj.PrimaryPart:FindFirstChildOfClass("BillboardGui") then
-                            for _, itemName in pairs(data.items) do
-                                if string.lower(obj.Name) == string.lower(itemName) then
-                                    CreateEsp(obj, data.color, obj.Name, obj.PrimaryPart, 2)
-                                    break
-                                end
-                            end
-                        end
-                    end
-                    task.wait(0.25)
-                end
-                for _, obj in pairs(game.Workspace.Items:GetChildren()) do
-                    for _, itemName in pairs(data.items) do
-                        if string.lower(obj.Name) == string.lower(itemName) then
-                            KeepEsp(obj, obj.PrimaryPart)
-                            break
-                        end
-                    end
-                end
-            end)
-        end
-    })
-end
-
-Tabs.Esp:Toggle({
-    Title = "Children Esp",
-    Default = false,
-    Callback = function(state)
-        ActiveEspChildren = state
-        task.spawn(function()
-            while ActiveEspChildren do
-                for _, Obj in pairs(game.Workspace.Characters:GetChildren()) do
-                    if Obj:IsA("Model") and Obj.PrimaryPart and (Obj.Name == "Lost Child" or Obj.Name == "Lost Child2" or Obj.Name == "Lost Child3" or Obj.Name == "Lost Child4") and not Obj:FindFirstChildOfClass("Highlight") and not Obj.PrimaryPart:FindFirstChildOfClass("BillboardGui") then
-                        CreateEsp(Obj, Color3.fromRGB(0, 255, 0), Obj.Name, Obj.PrimaryPart, 2)
-                    end
-                end
-                task.wait(0.1)
-            end
-            for _, Obj in pairs(game.Workspace.Characters:GetChildren()) do
-                KeepEsp(Obj, Obj.PrimaryPart)
-            end
-        end)
-    end
-})
-
-Tabs.Esp:Toggle({
-    Title = "Pelt Trader Esp",
-    Default = false,
-    Callback = function(state)
-        ActiveEspPeltTrader = state
-        task.spawn(function()
-            while ActiveEspPeltTrader do
-                for _, Obj in pairs(game.Workspace.Characters:GetChildren()) do
-                    if Obj:IsA("Model") and Obj.PrimaryPart and Obj.Name == "Pelt Trader" and not Obj:FindFirstChildOfClass("Highlight") and not Obj.PrimaryPart:FindFirstChildOfClass("BillboardGui") then
-                        CreateEsp(Obj, Color3.fromRGB(0, 255, 255), Obj.Name, Obj.PrimaryPart, 2)
-                    end
-                end
-                task.wait(0.1)
-            end
-            for _, Obj in pairs(game.Workspace.Characters:GetChildren()) do
-                KeepEsp(Obj, Obj.PrimaryPart)
-            end
-        end)
-    end
-})
-
-Tabs.Teleport:Button({
-    Title="Teleport to Camp",
-    Callback=function()
-        local char = LocalPlayer.Character
-        if char and char:FindFirstChild("HumanoidRootPart") then
-            char.HumanoidRootPart.CFrame = CFrame.new(
-                13.287363052368164, 3.999999761581421, 0.36212217807769775,
-                0.6022269129753113, -2.275036159460342e-08, 0.7983249425888062,
-                6.430457055728311e-09, 1, 2.364672191390582e-08,
-                -0.7983249425888062, -9.1070981866892e-09, 0.6022269129753113
-            )
-        end
-    end
-})
-
-Tabs.Teleport:Button({
-    Title="TP to NPC Trader",
-    Callback=function()
-        local pos = Vector3.new(-37.08, 3.98, -16.33)
-        local character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
-        local hrp = character:WaitForChild("HumanoidRootPart")
-        hrp.CFrame = CFrame.new(pos)
-    end
-})
-
-Tabs.Teleport:Button({
-    Title = "Tp to Random Tree",
-    Callback = function()
-        local Players = game:GetService("Players")
-        local player = Players.LocalPlayer
-        local character = player.Character or player.CharacterAdded:Wait()
-        local hrp = character:FindFirstChild("HumanoidRootPart")
-        if not hrp then return end
-
-        local map = workspace:FindFirstChild("Map")
-        if not map then return end
-
-        local foliage = map:FindFirstChild("Foliage") or map:FindFirstChild("Landmarks")
-        if not foliage then return end
-
-        local trees = {}
-        for _, obj in ipairs(foliage:GetChildren()) do
-            if obj.Name == "Small Tree" and obj:IsA("Model") then
-                local trunk = obj:FindFirstChild("Trunk") or obj.PrimaryPart
-                if trunk then
-                    table.insert(trees, trunk)
-                end
-            end
-        end
-
-        if #trees > 0 then
-            local trunk = trees[math.random(1, #trees)]
-            local treeCFrame = trunk.CFrame
-            local rightVector = treeCFrame.RightVector
-            local targetPosition = treeCFrame.Position + rightVector * 3
-            hrp.CFrame = CFrame.new(targetPosition)
-        end
-    end
-})
-
-local lostChildNames = {
-    "Lost Child",
-    "Lost Child2",
-    "Lost Child3",
-    "Lost Child4"
-}
-
-for i, name in ipairs(lostChildNames) do
-    Tabs.Teleport:Button({
-        Title = "TP to Lost Child " .. i,
-        Callback = function()
-            local workspaceCharacters = game.Workspace.Characters
-            local targetLostChild = workspaceCharacters:FindFirstChild(name)
-
-            if targetLostChild and targetLostChild:IsA("Model") and targetLostChild.PrimaryPart then
-                local character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
-                local hrp = character:WaitForChild("HumanoidRootPart")
-                hrp.CFrame = targetLostChild.PrimaryPart.CFrame
-            else
-                warn(name .. " not found in Characters or has no PrimaryPart")
-            end
-        end
-    })
-end
-
-Tabs.Bring:Button({Title="Bring Everything",Callback=function()
-    for _, item in ipairs(workspace.Items:GetChildren()) do
-        local part = item:FindFirstChildWhichIsA("BasePart") or item:IsA("BasePart") and item
-        if part then
-            part.CFrame = LocalPlayer.Character.HumanoidRootPart.CFrame + Vector3.new(math.random(-44,44), 0, math.random(-44,44))
-        end
-    end
-end})
-
-Tabs.Bring:Button({Title="Bring Lost Child 1", Callback=function()
-    local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-    for _, item in pairs(workspace.Characters:GetChildren()) do
-        if item.Name:lower():find("lost child") and item:IsA("Model") then
-            local main = item:FindFirstChildWhichIsA("BasePart")
-            if main then
-                main.CFrame = root.CFrame * CFrame.new(math.random(-5,5), 0, math.random(-5,5))
-            end
-        end
-    end
-end})
-
-Tabs.Bring:Button({Title="Bring Lost Child 2", Callback=function()
-    local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-    for _, item in pairs(workspace.Characters:GetChildren()) do
-        if item.Name:lower():find("lost child2") and item:IsA("Model") then
-            local main = item:FindFirstChildWhichIsA("BasePart")
-            if main then
-                main.CFrame = root.CFrame * CFrame.new(math.random(-5,5), 0, math.random(-5,5))
-            end
-        end
-    end
-end})
-
-Tabs.Bring:Button({Title="Bring Lost Child 3", Callback=function()
-    local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-    for _, item in pairs(workspace.Characters:GetChildren()) do
-        if item.Name:lower():find("lost child3") and item:IsA("Model") then
-            local main = item:FindFirstChildWhichIsA("BasePart")
-            if main then
-                main.CFrame = root.CFrame * CFrame.new(math.random(-5,5), 0, math.random(-5,5))
-            end
-        end
-    end
-end})
-
-Tabs.Bring:Button({Title="Bring Lost Child 4", Callback=function()
-    local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-    for _, item in pairs(workspace.Characters:GetChildren()) do
-        if item.Name:lower():find("lost child4") and item:IsA("Model") then
-            local main = item:FindFirstChildWhichIsA("BasePart")
-            if main then
-                main.CFrame = root.CFrame * CFrame.new(math.random(-5,5), 0, math.random(-5,5))
-            end
-        end
-    end
-end})
-
-Tabs.Bring:Button({Title="Bring Logs", Callback=function()
-    local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-    for _, item in pairs(workspace.Items:GetChildren()) do
-        if item.Name:lower():find("log") and item:IsA("Model") then
-            local main = item:FindFirstChildWhichIsA("BasePart")
-            if main then
-                main.CFrame = root.CFrame * CFrame.new(math.random(-5,5), 0, math.random(-5,5))
-            end
-        end
-    end
-end})
-
-Tabs.Bring:Button({Title="Bring Fuel Canister", Callback=function()
-    local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-    for _, item in pairs(workspace.Items:GetChildren()) do
-        if item.Name:lower():find("fuel canister") and item:IsA("Model") then
-            local main = item:FindFirstChildWhichIsA("BasePart")
-            if main then
-                main.CFrame = root.CFrame * CFrame.new(math.random(-5,5), 0, math.random(-5,5))
-            end
-        end
-    end
-end})
-
-Tabs.Bring:Button({Title="Bring Oil Barrel", Callback=function()
-    local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-    for _, item in pairs(workspace.Items:GetChildren()) do
-        if item.Name:lower():find("oil barrel") and item:IsA("Model") then
-            local main = item:FindFirstChildWhichIsA("BasePart")
-            if main then
-                main.CFrame = root.CFrame * CFrame.new(math.random(-5,5), 0, math.random(-5,5))
-            end
-        end
-    end
-end})
-
-Tabs.Bring:Button({ Title = "Bring All Scrap", Callback = function()
-    local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-    if not root then return end
-    local scrapNames = {
-        ["tyre"] = true, ["sheet metal"] = true, ["broken fan"] = true, ["bolt"] = true, ["old radio"] = true, ["ufo junk"] = true, ["ufo scrap"] = true, ["broken microwave"] = true,
-    }
-    for _, item in pairs(workspace.Items:GetChildren()) do
-        if item:IsA("Model") then
-            local itemName = item.Name:lower()
-            for scrapName, _ in pairs(scrapNames) do
-                if itemName:find(scrapName) then
-                    local main = item:FindFirstChildWhichIsA("BasePart")
-                    if main then
-                        main.CFrame = root.CFrame * CFrame.new(math.random(-5,5), 0, math.random(-5,5))
-                    end
-                    break
-                end
-            end
-        end
-    end
-end})
-
-Tabs.Bring:Button({Title="Bring Coal", Callback=function()
-    local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-    for _, item in pairs(workspace.Items:GetChildren()) do
-        if item.Name:lower():find("coal") and item:IsA("Model") then
-            local main = item:FindFirstChildWhichIsA("BasePart")
-            if main then
-                main.CFrame = root.CFrame * CFrame.new(math.random(-5,5), 0, math.random(-5,5))
-            end
-        end
-    end
-end})
-
-Tabs.Bring:Button({Title="Bring Raw + Cooked Meat", Callback=function()
-    local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-    for _, item in pairs(workspace.Items:GetChildren()) do
-        local name = item.Name:lower()
-        if (name:find("meat") or name:find("cooked")) and item:IsA("Model") then
-            local main = item:FindFirstChildWhichIsA("BasePart")
-            if main then
-                main.CFrame = root.CFrame * CFrame.new(math.random(-5,5), 0, math.random(-5,5))
-            end
-        end
-    end
-end})
-
-Tabs.Bring:Button({Title="Bring Flashlight", Callback=function() bringItemsByName("Flashlight") end})
-Tabs.Bring:Button({Title="Bring Nails", Callback=function() bringItemsByName("Nails") end})
-Tabs.Bring:Button({Title="Bring Fan", Callback=function() bringItemsByName("Fan") end})
-Tabs.Bring:Button({Title="Bring Rope", Callback=function() bringItemsByName("Rope") end})
-Tabs.Bring:Button({Title="Bring Scrap", Callback=function() bringItemsByName("Scrap") end})
-Tabs.Bring:Button({Title="Bring Wood", Callback=function() bringItemsByName("Wood") end})
-Tabs.Bring:Button({Title="Bring Cloth", Callback=function() bringItemsByName("Cloth") end})
-Tabs.Bring:Button({Title="Bring Rock", Callback=function() bringItemsByName("Rock") end})
-Tabs.Bring:Button({Title="Bring Stone Pickaxe", Callback=function() bringItemsByName("Stone Pickaxe") end})
-Tabs.Bring:Button({Title="Bring Knife", Callback=function() bringItemsByName("Knife") end})
-Tabs.Bring:Button({Title="Bring Spear", Callback=function() bringItemsByName("Spear") end})
-Tabs.Bring:Button({Title="Bring Leather Body", Callback=function() bringItemsByName("Leather Body") end})
-Tabs.Bring:Button({Title="Bring Iron Body", Callback=function() bringItemsByName("Iron Body") end})
-Tabs.Bring:Button({Title="Bring Revolver", Callback=function() bringItemsByName("Revolver") end})
-Tabs.Bring:Button({Title="Bring Rifle", Callback=function() bringItemsByName("Rifle") end})
-Tabs.Bring:Button({Title="Bring Bandage", Callback=function() bringItemsByName("Bandage") end})
-Tabs.Bring:Button({Title="Bring MedKit", Callback=function() bringItemsByName("MedKit") end})
-Tabs.Bring:Button({Title="Bring Old Radio", Callback=function() bringItemsByName("Old Radio") end})
-Tabs.Bring:Button({Title="Bring Coin Stack", Callback=function() bringItemsByName("Coin Stack") end})
-Tabs.Bring:Button({Title="Bring UFO Junk", Callback=function() bringItemsByName("UFO Junk") end})
-Tabs.Bring:Button({Title="Bring UFO Scrap", Callback=function() bringItemsByName("UFO Scrap") end})
-Tabs.Bring:Button({Title="Bring Broken Microwave", Callback=function() bringItemsByName("Broken Microwave") end})
-Tabs.Bring:Button({Title="Bring Bolt", Callback=function() bringItemsByName("Bolt") end})
-Tabs.Bring:Button({Title="Bring Chair", Callback=function() bringItemsByName("Chair") end})
-Tabs.Bring:Button({Title="Bring Seed Box", Callback=function() bringItemsByName("Seed Box") end})
-Tabs.Bring:Button({Title="Bring Meat? Sandwich", Callback=function() bringItemsByName("Meat? Sandwich") end})
-Tabs.Bring:Button({Title="Bring Cake", Callback=function() bringItemsByName("Cake") end})
-Tabs.Bring:Button({Title="Bring Carrot", Callback=function() bringItemsByName("Carrot") end})
-Tabs.Bring:Button({Title="Bring Morsel", Callback=function() bringItemsByName("Morsel") end})
-Tabs.Bring:Button({Title="Bring Tyre", Callback=function() bringItemsByName("Tyre") end})
-Tabs.Bring:Button({Title="Bring Broken Fan", Callback=function() bringItemsByName("Broken Fan") end})
-Tabs.Bring:Button({Title="Bring Sheet Metal", Callback=function() bringItemsByName("Sheet Metal") end})
-Tabs.Bring:Button({Title="Bring Strong Axe", Callback=function() bringItemsByName("Strong Axe") end})
-Tabs.Bring:Button({Title="Bring Good Axe", Callback=function() bringItemsByName("Good Axe") end})
-Tabs.Bring:Button({Title="Bring Old Axe", Callback=function() bringItemsByName("Old Axe") end})
-Tabs.Bring:Button({Title="Bring Rifle Ammo", Callback=function() bringItemsByName("Rifle Ammo") end})
-Tabs.Bring:Button({Title="Bring Revolver Ammo", Callback=function() bringItemsByName("Revolver Ammo") end})
-
-local hitboxSettings = {
-    Wolf = false,
-    Bunny = false,
-    Cultist = false,
-    All = false,
-    Show = false,
-    Size = 10
-}
-
-local function updateHitboxForModel(model)
-    local root = model:FindFirstChild("HumanoidRootPart")
-    if not root then return end
-    local name = model.Name:lower()
-
-    if hitboxSettings.All then
-        root.Size = Vector3.new(hitboxSettings.Size, hitboxSettings.Size, hitboxSettings.Size)
-        root.Transparency = hitboxSettings.Show and 0.5 or 1
-        root.Color = Color3.fromRGB(255, 255, 255)
-        root.Material = Enum.Material.Neon
-        root.CanCollide = false
-        return
-    end
-
-    local shouldResize =
-        (hitboxSettings.Wolf and (name:find("wolf") or name:find("alpha"))) or
-        (hitboxSettings.Bunny and name:find("bunny")) or
-        (hitboxSettings.Cultist and (name:find("cultist") or name:find("cross")))
-
-    if shouldResize then
-        root.Size = Vector3.new(hitboxSettings.Size, hitboxSettings.Size, hitboxSettings.Size)
-        root.Transparency = hitboxSettings.Show and 0.5 or 1
-        root.Color = Color3.fromRGB(255, 255, 255)
-        root.Material = Enum.Material.Neon
-        root.CanCollide = false
-    end
-end
-
+-- ĐỒNG BỘ TỐC ĐỘ, HỒI MÁU, BAY VÀ CHỐNG NGÃ
+local LP = game.Players.LocalPlayer
 task.spawn(function()
-    while true do
-        for _, model in ipairs(workspace:GetDescendants()) do
-            if model:IsA("Model") and model:FindFirstChild("HumanoidRootPart") then
-                updateHitboxForModel(model)
-            end
-        end
-        task.wait(2)
-    end
+	while true do
+		task.wait(0.05)
+		pcall(function()
+			local char = LP.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			if hum then
+				if _G.PremSpeed then hum.WalkSpeed = 70 end
+				if _G.PremHeal and hum.Health < hum.MaxHealth then hum.Health = hum.MaxHealth end
+				if _G.PremHighJump then hum.JumpPower = 110 end
+
+				if _G.PremAntiRagdoll then
+					hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+					hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+					if hum:GetState() == Enum.HumanoidStateType.Ragdoll or hum:GetState() == Enum.HumanoidStateType.FallingDown then
+						hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+					end
+				end
+			end
+			if _G.PremFly and char and char:FindFirstChild("HumanoidRootPart") then
+				char.HumanoidRootPart.Velocity = Vector3.new(0, 1, 0)
+			end
+		end)
+	end
 end)
 
-Tabs.Hitbox:Toggle({Title="Expand Wolf Hitbox", Default=false, Callback=function(val) hitboxSettings.Wolf=val end})
-Tabs.Hitbox:Toggle({Title="Expand Bunny Hitbox", Default=false, Callback=function(val) hitboxSettings.Bunny=val end})
-Tabs.Hitbox:Toggle({Title="Expand Cultist Hitbox", Default=false, Callback=function(val) hitboxSettings.Cultist=val end})
-Tabs.Hitbox:Toggle({Title="Expand All Hitbox", Default=false, Callback=function(val) hitboxSettings.All=val end})
-Tabs.Hitbox:Slider({Title="Hitbox Size", Min=2, Max=250, Default=10, Step=1, Callback=function(val) hitboxSettings.Size=val end})
-Tabs.Hitbox:Toggle({Title="Show Hitbox (Transparency)", Default=false, Callback=function(val) hitboxSettings.Show=val end})
+-- ==================== TRANG 1: COMBO & TIỆN ÍCH ====================
+AddPremiumToggle(tab1, "👑 KÍCH HOẠT CHẾ ĐỘ GHOST COMBO", true, Color3.fromRGB(180, 0, 255), function(s)
+	_G.PremSpeed = s; _G.PremHeal = s; _G.PremAura = s; _G.PremStamina = s; _G.PremNoFog = s; _G.PremAntiRagdoll = s
+end)
 
-Tabs.Player:Slider({
-    Title = "WalkSpeed",
-    Min = 5,
-    Max = 500,
-    Default = 16,
-    Callback = function(val)
-        local player = game.Players.LocalPlayer
-        local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-        if humanoid then
-            humanoid.WalkSpeed = val
-        end
-    end
-})
+AddPremiumToggle(tab1, "⚔️ Đánh Lan Tự Động (Dọn quái rừng)", false, Color3.fromRGB(240, 40, 40), function(s)
+	_G.PremAura = s
+	task.spawn(function()
+		while _G.PremAura do
+			task.wait(0.15)
+			pcall(function()
+				local myHrp = LP.Character.HumanoidRootPart
+				for _, mob in pairs(workspace:GetChildren()) do
+					if mob:IsA("Model") and mob:FindFirstChild("Humanoid") and mob.Name ~= LP.Name then
+						if mob:FindFirstChild("HumanoidRootPart") and (myHrp.Position - mob.HumanoidRootPart.Position).Magnitude < 25 then
+							local weapon = LP.Character:FindFirstChildOfClass("Tool")
+							if weapon then weapon:Activate() end
+						end
+					end
+				end
+			end)
+		end
+	end)
+end)
 
-Tabs.Player:Slider({
-    Title = "JumpPower",
-    Min = 10,
-    Max = 500,
-    Default = 50,
-    Callback = function(val)
-        local player = game.Players.LocalPlayer
-        local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-        if humanoid then
-            humanoid.JumpPower = val
-        end
-    end
-})
+AddPremiumToggle(tab1, "🩹 Hồi Máu Siêu Tốc", false, Color3.fromRGB(40, 190, 40), function(s)
+	_G.PremHeal = s
+end)
 
-local speedBoostEnabled = false
+AddPremiumToggle(tab1, "🏃 Thể Lực Vô Hạn (Không tụt stamina)", false, Color3.fromRGB(0, 190, 160), function(s)
+	_G.PremStamina = s
+	task.spawn(function()
+		while _G.PremStamina do
+			task.wait(0.2)
+			pcall(function()
+				local stam = LP.Character:FindFirstChild("Stamina") or LP:FindFirstChild("Stamina")
+				if stam then stam.Value = 100 end
+			end)
+		end
+	end)
+end)
 
-Tabs.Player:Button({
-    Title = "Speed Boost",
-    Callback = function()
-        local player = game.Players.LocalPlayer
-        local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-        if humanoid then
-            speedBoostEnabled = not speedBoostEnabled
-            humanoid.WalkSpeed = speedBoostEnabled and 100 or 16
-        end
-    end
-})
+-- ==================== TRANG 2: DI CHUYỂN ====================
+AddPremiumToggle(tab2, "⚡ Chạy Siêu Nhanh (Tốc độ di chuyển)", false, Color3.fromRGB(0, 130, 240), function(s)
+	_G.PremSpeed = s
+	if not s then pcall(function() LP.Character.Humanoid.WalkSpeed = 16 end) end
+end)
 
-Tabs.Player:Button({
-    Title = "Fly",
-    Callback = function()
-        loadstring(game:HttpGet("https://raw.githubusercontent.com/dyumra/Dupe-Anime-Rails/refs/heads/main/Dly"))()
-    end
-})
+AddPremiumToggle(tab2, "🦘 Nhảy Siêu Cao (Lực nhảy)", false, Color3.fromRGB(0, 130, 240), function(s)
+	_G.PremHighJump = s
+	if not s then pcall(function() LP.Character.Humanoid.JumpPower = 50 end) end
+end)
 
-local noclipConnection
+AddPremiumToggle(tab2, "🛸 Nhảy Vô Hạn Trên Không", false, Color3.fromRGB(0, 130, 240), function(s)
+	_G.PremInfJump = s
+end)
 
-Tabs.Player:Toggle({
-    Title = "NoClip",
-    Default = false,
-    Callback = function(state)
-        if state then
-            noclipConnection = RunService.Stepped:Connect(function()
-                local Character = LocalPlayer.Character
-                if Character then
-                    for _, part in pairs(Character:GetDescendants()) do
-                        if part:IsA("BasePart") then
-                            part.CanCollide = false
-                        end
-                    end
-                end
-            end)
-        else
-            if noclipConnection then
-                noclipConnection:Disconnect()
-                noclipConnection = nil
-            end
-            local Character = LocalPlayer.Character
-            if Character then
-                for _, part in pairs(Character:GetDescendants()) do
-                    if part:IsA("BasePart") then
-                        part.CanCollide = true
-                    end
-                end
-            end
-        end
-    end
-})
+game:GetService("UserInputService").JumpRequest:Connect(function()
+	if _G.PremInfJump then pcall(function() LP.Character.Humanoid:ChangeState("Jumping") end) end
+end)
 
-Tabs.Player:Toggle({
-    Title = "God mode",
-    Default = false,
-    Callback = function(state)
-        local player = game.Players.LocalPlayer
-        local humanoid = player.Character and player.Character:WaitForChild("Humanoid")
-        if state then
-            local connection
-            connection = humanoid.HealthChanged:Connect(function()
-                if humanoid.Health < humanoid.MaxHealth then
-                    humanoid.Health = humanoid.MaxHealth
-                end
-            end)
-            humanoid:SetAttribute("GodModeConnection", connection)
-        else
-            local connection = humanoid:GetAttribute("GodModeConnection")
-            if connection then
-                connection:Disconnect()
-                humanoid:SetAttribute("GodModeConnection", nil)
-            end
-        end
-    end
-})
+AddPremiumToggle(tab2, "🤸 Chống Ngã / Ragdoll", false, Color3.fromRGB(150, 0, 220), function(s)
+	_G.PremAntiRagdoll = s
+end)
 
-Tabs.Player:Toggle({
-    Title = "Infinite Jump",
-    Default = false,
-    Callback = function(state)
-        local LocalPlayer = game:GetService("Players").LocalPlayer
-        local Humanoid = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-        if Humanoid then
-            if state then
-                Humanoid.JumpPower = 50
-                local jumpConnection = Humanoid.StateChanged:Connect(function(oldState, newState)
-                    if newState == Enum.HumanoidStateType.Landed then
-                        Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
-                    end
-                end)
-                Humanoid:SetAttribute("InfinityJumpConnection", jumpConnection)
-            else
-                Humanoid.JumpPower = 50
-                local jumpConnection = Humanoid:GetAttribute("InfinityJumpConnection")
-                if jumpConnection then
-                    jumpConnection:Disconnect()
-                    Humanoid:SetAttribute("InfinityJumpConnection", nil)
-                end
-            end
-        end
-    end
-})
+AddPremiumToggle(tab2, "👻 Đi Xuyên Vật Thể (NoClip)", false, Color3.fromRGB(240, 120, 0), function(s)
+	_G.PremNoClip = s
+	task.spawn(function()
+		while _G.PremNoClip do
+			task.wait(0.1)
+			pcall(function()
+				for _, part in pairs(LP.Character:GetChildren()) do
+					if part:IsA("BasePart") then part.CanCollide = false end
+				end
+			end)
+		end
+	end)
+end)
 
-local instantPrompt = false
-local connection
+AddPremiumToggle(tab2, "🦅 Bật Chế Độ Bay (Fly)", false, Color3.fromRGB(255, 0, 200), function(s)
+	_G.PremFly = s
+end)
 
-Tabs.Misc:Button({
-    Title = "Insta Proximity Prompt",
-    Callback = function()
-        instantPrompt = not instantPrompt
+AddPremiumToggle(tab2, "📍 Ctrl + Click Dịch Chuyển Tức Thời", false, Color3.fromRGB(240, 120, 0), function(s)
+	_G.PremClickTP = s
+end)
 
-        if instantPrompt then
-            for _, prompt in ipairs(workspace:GetDescendants()) do
-                if prompt:IsA("ProximityPrompt") then
-                    prompt.HoldDuration = 0
-                end
-            end
+game:GetService("UserInputService").InputBegan:Connect(function(inp, proc)
+	if _G.PremClickTP and inp.UserInputType == Enum.UserInputType.MouseButton1 and game:GetService("UserInputService"):IsKeyDown(Enum.KeyCode.LeftControl) then
+		pcall(function()
+			local mouse = LP:GetMouse()
+			if mouse and LP.Character and LP.Character:FindFirstChild("HumanoidRootPart") then
+				LP.Character.HumanoidRootPart.CFrame = CFrame.new(mouse.Hit.p + Vector3.new(0, 4, 0))
+			end
+		end)
+	end
+end)
 
-            if not connection then
-                connection = workspace.DescendantAdded:Connect(function(descendant)
-                    if descendant:IsA("ProximityPrompt") then
-                        descendant.HoldDuration = 0
-                    end
-                end)
-            end
-        else
-            for _, prompt in ipairs(workspace:GetDescendants()) do
-                if prompt:IsA("ProximityPrompt") then
-                    prompt.HoldDuration = 0.5
-                end
-            end
+-- ==================== TRANG 3: HÌNH ẢNH MÔI TRƯỜNG ====================
+AddPremiumToggle(tab3, "👁️ Làm Sáng Viền Quái & Vật Phẩm (ESP)", false, Color3.fromRGB(180, 0, 255), function(s)
+	_G.PremESP = s
+	if s then
+		task.spawn(function()
+			while _G.PremESP do
+				task.wait(2)
+				pcall(function()
+					for _, obj in pairs(workspace:GetDescendants()) do
+						if obj:IsA("Model") and obj.Name ~= LP.Name and (obj:FindFirstChild("Humanoid") or obj:IsA("Tool")) then
+							if not obj:FindFirstChildOfClass("Highlight") then
+								local hl = Instance.new("Highlight", obj)
+								hl.FillColor = obj:FindFirstChild("Humanoid") and Color3.fromRGB(255, 0, 50) or Color3.fromRGB(0, 255, 100)
+								hl.FillTransparency = 0.5
+							end
+						end
+					end
+				end)
+			end
+		end)
+	else
+		pcall(function()
+			for _, obj in pairs(workspace:GetDescendants()) do
+				if obj:IsA("Highlight") then obj:Destroy() end
+			end
+		end)
+	end
+end)
 
-            if connection then
-                connection:Disconnect()
-                connection = nil
-            end
-        end
-    end
-})
+AddPremiumToggle(tab3, "☀️ Xóa Bóng Tối (Ban Ngày Sáng Rõ)", false, Color3.fromRGB(180, 0, 255), function(s)
+	pcall(function()
+		game:GetService("Lighting").Ambient = s and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(70, 70, 70)
+		game:GetService("Lighting").Brightness = s and 3 or 1
+	end)
+end)
 
-Tabs.Misc:Button({
-    Title = "Fps Boost",
-    Callback = function()
-        pcall(function()
-            settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
-            local lighting = game:GetService("Lighting")
-            lighting.Brightness = 0
-            lighting.FogEnd = 100
-            lighting.GlobalShadows = false
-            lighting.EnvironmentDiffuseScale = 0
-            lighting.EnvironmentSpecularScale = 0
-            lighting.ClockTime = 14
-            lighting.OutdoorAmbient = Color3.new(0, 0, 0)
-            local terrain = workspace:FindFirstChildOfClass("Terrain")
-            if terrain then
-                terrain.WaterWaveSize = 0
-                terrain.WaterWaveSpeed = 0
-                terrain.WaterReflectance = 0
-                terrain.WaterTransparency = 1
-            end
-            for _, obj in ipairs(lighting:GetDescendants()) do
-                if obj:IsA("PostEffect") or obj:IsA("BloomEffect") or obj:IsA("ColorCorrectionEffect") or obj:IsA("SunRaysEffect") or obj:IsA("BlurEffect") then
-                    obj.Enabled = false
-                end
-            end
-            for _, obj in ipairs(game:GetDescendants()) do
-                if obj:IsA("ParticleEmitter") or obj:IsA("Trail") then
-                    obj.Enabled = false
-                elseif obj:IsA("Texture") or obj:IsA("Decal") then
-                    obj.Transparency = 1
-                end
-            end
-            for _, part in ipairs(workspace:GetDescendants()) do
-                if part:IsA("BasePart") then
-                    part.CastShadow = false
-                end
-            end
-        end)
-        print("fps boost just loaded")
-    end
-})
+AddPremiumToggle(tab3, "🌫️ Xóa Sương Mù Hoàn Toàn", false, Color3.fromRGB(255, 0, 150), function(s)
+	_G.PremNoFog = s
+	task.spawn(function()
+		while _G.PremNoFog do
+			task.wait(1)
+			pcall(function() game:GetService("Lighting").FogEnd = 999999 end)
+		end
+	end)
+end)
+
+AddPremiumToggle(tab3, "🔓 Tự Mở Rương / Tương Tác Nhanh", false, Color3.fromRGB(0, 200, 240), function(s)
+	_G.PremChest = s
+	task.spawn(function()
+		while _G.PremChest do
+			task.wait(0.4)
+			pcall(function()
+				for _, prompt in pairs(workspace:GetDescendants()) do
+					if prompt:IsA("ProximityPrompt") then fireproximityprompt(prompt) end
+				end
+			end)
+		end
+	end)
+end)
+
+AddPremiumToggle(tab3, "🪤 Phá Hủy Bẫy Trong Rừng", false, Color3.fromRGB(255, 50, 50), function(s)
+	_G.PremAntiTrap = s
+	task.spawn(function()
+		while _G.PremAntiTrap do
+			task.wait(0.5)
+			pcall(function()
+				for _, v in pairs(workspace:GetDescendants()) do
+					if v.Name:lower():match("trap") or v.Name:lower():match("bear") then v:Destroy() end
+				end
+			end)
+		end
+	end)
+end)
+
+-- ==================== TRANG 4: NHÂN BẢN ĐỒ ====================
+-- CÔNG CỤ
+AddDupeShopItem(tab4, "Axe", "Rìu đốn gỗ")
+AddDupeShopItem(tab4, "Pickaxe", "Cuốc đá")
+AddDupeShopItem(tab4, "Sword", "Kiếm chiến đấu")
+AddDupeShopItem(tab4, "Flashlight", "Đèn pin")
+AddDupeShopItem(tab4, "Compass", "La bàn định hướng")
+
+-- VẬT LIỆU
+AddDupeShopItem(tab4, "Wood", "Gỗ")
+AddDupeShopItem(tab4, "Stone", "Đá quý")
+AddDupeShopItem(tab4, "Iron", "Quặng sắt")
+AddDupeShopItem(tab4, "Match", "Diêm thợ săn")
+AddDupeShopItem(tab4, "Coal", "Than củi")
+
+-- ĐỒ ĂN & Y TẾ
+AddDupeShopItem(tab4, "Apple", "Táo")
+AddDupeShopItem(tab4, "Meat", "Thịt")
+AddDupeShopItem(tab4, "Water", "Nước")
+AddDupeShopItem(tab4, "Bandage", "Băng gạc")
+AddDupeShopItem(tab4, "Medkit", "Hộp cứu thương")
