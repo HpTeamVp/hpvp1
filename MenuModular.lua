@@ -1,5 +1,5 @@
 --[[
-	DEBUG PANEL + BRINGS ITEMS + HITBOX PLAYER v14 (LocalScript)
+	DEBUG PANEL + BRINGS ITEMS + HITBOX PLAYER v15 (LocalScript)
 	Giữ nguyên toàn bộ chức năng, tab gốc (Main / Model / Aim Player / Esp Model / Player / Khác / Btn sw)
 	và tab "Brings Items", giữ thanh Tab dọc nằm ở bên trái,
 	bổ sung chức năng Hitbox Player tùy chỉnh thanh kéo vào tab Aim Player.
@@ -2797,7 +2797,7 @@ end
 
 local FloatPos = {}
 local floatOrder = 0
-local DEFAULT_FLOAT = { AllModIm = true, FlyAir = true, FlyDown = true, NoClip = true, ModYeu = true, ModelBayMau = true }
+local DEFAULT_FLOAT = { AllModIm = true, FlyAir = true, FlyDown = true, NoClip = true }
 
 function UI:Floating(root)
 	local gui = root:Add(new("ScreenGui", { Name = "DbgFloat", ResetOnSpawn = false, DisplayOrder = 110, IgnoreGuiInset = true, Enabled = State:Get("FloatBtns") }, PlayerGui))
