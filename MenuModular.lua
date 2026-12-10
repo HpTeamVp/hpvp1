@@ -1502,15 +1502,66 @@ end
 -- ===================== MODULE: AimPlayer =====================
 local AimP = { cur = nil, lock = nil, sil = nil }
 
-local function aimPart(pl, hrp)
-	if pl == LP then return nil end
-	if State:Get("PTeam") and sameTeam(pl) then return nil end
+local function canDamagePlayer(pl, ch, hum)
+	if not ch or not ch.Parent or not hum or not hum.Parent then
+		return false
+	end
+	local okHp, hp = pcall(function() return hum.Health end)
+	if not okHp or type(hp) ~= "number" or hp <= 0 then
+		return false
+	end
+	local okState, st = pcall(function() return hum:GetState() end)
+	if okState and st == Enum.HumanoidStateType.Dead then
+		return false
+	end
+	local okFF, ff = pcall(function() return ch:FindFirstChildOfClass("ForceField") end)
+	if okFF and ff ~= nil then
+		return false
+	end
+	local okAttrImm, attrImm = pcall(function()
+		return pl:GetAttribute("Invulnerable") == true
+			or pl:GetAttribute("GodMode") == true
+			or pl:GetAttribute("SafeZone") == true
+			or ch:GetAttribute("Invulnerable") == true
+			or ch:GetAttribute("GodMode") == true
+			or ch:GetAttribute("SafeZone") == true
+	end)
+	if okAttrImm and attrImm then
+		return false
+	end
+	return true
+end
+
+local function isValidAimPlayer(pl, hrp)
+	if not pl or pl == LP or not pl.Parent then
+		return false, nil
+	end
+	if sameTeam(pl) then
+		return false, nil
+	end
 	local ch = pl.Character
 	local hum = ch and ch:FindFirstChildOfClass("Humanoid")
-	if not hum or hum.Health <= 0 then return nil end
+	if not canDamagePlayer(pl, ch, hum) then
+		return false, nil
+	end
 	local part = ch:FindFirstChild("Head") or ch:FindFirstChild("HumanoidRootPart")
-	if not part or not part:IsA("BasePart") then return nil end
-	if (part.Position - hrp.Position).Magnitude > State.Cfg.AimRange then return nil end
+	if not part or not part:IsA("BasePart") or not part.Parent then
+		return false, nil
+	end
+	if hrp and hrp.Parent then
+		local dist = (part.Position - hrp.Position).Magnitude
+		if dist > State.Cfg.AimRange then
+			return false, nil
+		end
+	end
+	return true, part
+end
+
+local function aimPart(pl, hrp)
+	local ok, part = isValidAimPlayer(pl, hrp)
+	if not ok then
+		return nil
+	end
 	return part
 end
 
@@ -1626,19 +1677,13 @@ function PlayerHB:Step()
 	local activeRoots = {}
 
 	for _, pl in ipairs(Players:GetPlayers()) do
-		if pl ~= LP and not (State:Get("PTeam") and sameTeam(pl)) then
+		local okTarget = isValidAimPlayer(pl, hrp)
+		if okTarget then
 			local ch = pl.Character
-			local hum = ch and ch:FindFirstChildOfClass("Humanoid")
-			local root = ch and ch:FindFirstChild("HumanoidRootPart")
-			if hum and hum.Health > 0 and root and root:IsA("BasePart") then
-				local inRange = true
-				if hrp then
-					inRange = (root.Position - hrp.Position).Magnitude <= State.Cfg.AimRange
-				end
-				if inRange then
-					activeRoots[root] = true
-					phbExpand(root, size, self.folder)
-				end
+			local root = ch and (ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("Head"))
+			if root and root:IsA("BasePart") and root.Parent then
+				activeRoots[root] = true
+				phbExpand(root, size, self.folder)
 			end
 		end
 	end
