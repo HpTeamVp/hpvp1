@@ -22,7 +22,8 @@ pcall(function()
         Title = "Mở Hoàng Kim Moder",
         Icon = "pointer",
         CornerRadius = UDim.new(0, 6),
-        StrokeThickness = 0,
+        StrokeThickness = 2,
+        Color = ColorSequence.new(Color3.fromRGB(0, 0, 0), Color3.fromRGB(0, 0, 0)),
         Draggable = true,
     })
 end)
