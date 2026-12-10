@@ -1,10 +1,8 @@
 --[[
-	DEBUG PANEL + BRINGS ITEMS + HITBOX PLAYER v18 (LocalScript)
+	DEBUG PANEL + BRINGS ITEMS (LocalScript)
 	Giữ nguyên toàn bộ chức năng, tab gốc (Main / Model / Aim Player / Esp Model / Player / Khác / Btn sw)
 	và tab "Kéo Đồ (Brings)", giữ thanh Tab dọc nằm ở bên trái,
-	bổ sung chức năng Hitbox Player tùy chỉnh thanh kéo vào tab Aim Player.
-	Cập nhật cách mở rộng hitbox Player theo kiểu Hitbox All Mod (mở rộng cả Root/Head và Tool hiện tại)
-	để hỗ trợ gây sát thương trong phạm vi hitbox mở rộng.
+	đã xoá chức năng Hitbox Player.
 	Đặt vào StarterPlayer > StarterPlayerScripts (hoặc dán vào executor để test).
 ]]
 
@@ -22,7 +20,7 @@ for _, n in ipairs({ "DbgPanel", "DbgEsp", "DbgFloat", "DbgAimFov" }) do
 	local o = PlayerGui:FindFirstChild(n)
 	if o then o:Destroy() end
 end
-for _, n in ipairs({ "DbgEspHL", "DbgNoDame", "DbgBarrier", "DbgPlayerHB" }) do
+for _, n in ipairs({ "DbgEspHL", "DbgNoDame", "DbgBarrier" }) do
 	local o = Workspace:FindFirstChild(n)
 	if o then o:Destroy() end
 end
@@ -173,24 +171,20 @@ local function isSameTeam(pl)
 	if not pl then return false end
 	if pl == LP then return true end
 
-	-- 1. Nếu cả hai đều có Team object chuẩn: so sánh trực tiếp
 	if LP.Team ~= nil and pl.Team ~= nil then
 		return LP.Team == pl.Team
 	end
 
-	-- 2. Nếu một bên có Team và bên kia không có Team: khác đội
 	if (LP.Team ~= nil) ~= (pl.Team ~= nil) then
 		return false
 	end
 
-	-- 3. Kiểm tra TeamColor khi không Neutral
 	if LP.TeamColor and pl.TeamColor and not LP.Neutral and not pl.Neutral then
 		if LP.TeamColor == pl.TeamColor then
 			return true
 		end
 	end
 
-	-- 4. Kiểm tra Attribute / ValueObject / Hook / Visual Marker (dùng cache mặc định để tránh quét lại liên tục)
 	local a, b = teamKey(LP, false), teamKey(pl, false)
 	if a ~= nil and b ~= nil then
 		if a:sub(1, 15) == "neutral_player:" or b:sub(1, 15) == "neutral_player:" then
@@ -342,7 +336,7 @@ local State = {
 		SafeHeight = 15, KillOffset = 4,
 		DroneHeight = 6, DownDepth = 8,
 		FlySpeed = 50, WalkSpeed = 32,
-		HitboxSize = 12, PlayerHitboxSize = 12, BurrowDepth = 12, HeadBury = 4,
+		HitboxSize = 12, BurrowDepth = 12, HeadBury = 4,
 		BarrierSize = 14, LegLength = 20, NeckLength = 15,
 		CagePad = 3, FallSpeed = 80, WeakBury = 0.5, WeakReach = 15, AimFov = 150, AimRange = 300,
 		AttackInterval = 0.15, AimSmooth = 0.35,
@@ -352,7 +346,7 @@ local State = {
 		SafeHeight = { 3, 80, 1 }, KillOffset = { 1, 20, 0.5 },
 		DroneHeight = { 1, 100, 1 }, DownDepth = { 2, 100, 1 },
 		FlySpeed = { 5, 300, 1 }, WalkSpeed = { 1, 300, 1 },
-		HitboxSize = { 2, 60, 1 }, PlayerHitboxSize = { 2, 60, 1 }, BurrowDepth = { 2, 100, 1 }, HeadBury = { 0.5, 20, 0.5 },
+		HitboxSize = { 2, 60, 1 }, BurrowDepth = { 2, 100, 1 }, HeadBury = { 0.5, 20, 0.5 },
 		BarrierSize = { 6, 60, 1 }, LegLength = { 2, 100, 1 }, NeckLength = { 2, 100, 1 },
 		CagePad = { 1, 30, 0.5 }, FallSpeed = { 10, 300, 1 }, WeakBury = { 0.2, 0.9, 0.05 }, WeakReach = { 5, 60, 1 },
 		AimFov = { 20, 800, 1 }, AimRange = { 20, 2000, 5 }, AttackInterval = { 0.02, 2, 0.01 }, AimSmooth = { 0.02, 1, 0.01 },
@@ -1390,7 +1384,6 @@ local function canDamagePlayer(pl, ch, hum)
 	return ok
 end
 
-
 local ESP_COLOR_PRESETS = {
 	{ name = "Default", color = nil, hlColor = nil },
 	{ name = "Red", color = Color3.fromRGB(255, 70, 70), hlColor = Color3.fromRGB(255, 95, 95) },
@@ -1660,51 +1653,49 @@ function Esp:Update(dt)
 		end
 		self:Draw(rec, e, dist, c, fl)
 	end
-local function isAnyPlayerRelatedModel(model)
-	if not model or typeof(model) ~= "Instance" then
-		return false
-	end
-	if Players:GetPlayerFromCharacter(model) ~= nil then
-		return true
-	end
-	for _, pl in ipairs(Players:GetPlayers()) do
-		local ch = pl.Character
-		if ch and (ch == model or model:IsDescendantOf(ch) or ch:IsDescendantOf(model)) then
-			return true
+	local function isAnyPlayerRelatedModel(model)
+		if not model or typeof(model) ~= "Instance" then
+			return false
 		end
-	end
-	-- Bắt cả trường hợp model đang nằm bên trong một folder/holder gắn với Player (nhưng không phải Workspace)
-	local anc = model.Parent
-	while anc and anc ~= Workspace do
-		if Players:GetPlayerFromCharacter(anc) ~= nil then
+		if Players:GetPlayerFromCharacter(model) ~= nil then
 			return true
 		end
 		for _, pl in ipairs(Players:GetPlayers()) do
-			if anc == pl or (pl.Character and anc == pl.Character) then
+			local ch = pl.Character
+			if ch and (ch == model or model:IsDescendantOf(ch) or ch:IsDescendantOf(model)) then
 				return true
 			end
 		end
-		anc = anc.Parent
+		local anc = model.Parent
+		while anc and anc ~= Workspace do
+			if Players:GetPlayerFromCharacter(anc) ~= nil then
+				return true
+			end
+			for _, pl in ipairs(Players:GetPlayers()) do
+				if anc == pl or (pl.Character and anc == pl.Character) then
+					return true
+				end
+			end
+			anc = anc.Parent
+		end
+		return false
 	end
-	return false
-end
 
-local function isPureMobForEsp(e)
-	if not e or not e.model or not e.model.Parent then
-		return false
+	local function isPureMobForEsp(e)
+		if not e or not e.model or not e.model.Parent then
+			return false
+		end
+		if not e.model:IsA("Model") then
+			return false
+		end
+		if e.model == LP.Character or isAnyPlayerRelatedModel(e.model) then
+			return false
+		end
+		if not e.root or not e.root:IsA("BasePart") or not e.root.Parent then
+			return false
+		end
+		return isMobAlive(e)
 	end
-	if not e.model:IsA("Model") then
-		return false
-	end
-	-- Tuyệt đối loại bỏ mọi model liên quan đến người chơi (kể cả LocalPlayer và mọi Player khác)
-	if e.model == LP.Character or isAnyPlayerRelatedModel(e.model) then
-		return false
-	end
-	if not e.root or not e.root:IsA("BasePart") or not e.root.Parent then
-		return false
-	end
-	return isMobAlive(e)
-end
 
 	if hrp then
 		if anyOn(MOB_FL) then
@@ -1884,145 +1875,9 @@ local function aimAt(c, pos, alpha)
 	c.CFrame = alpha >= 1 and goal or c.CFrame:Lerp(goal, alpha)
 end
 
--- Hitbox Player: mở rộng hitbox người chơi theo kiểu Hitbox All Mod (Root/Head + Tool của LP)
-local PlayerHB = { snap = {}, folder = nil }
-
-local function phbExpand(part, size, kind, folder)
-	local s = PlayerHB.snap[part]
-	if not s then
-		s = {
-			Size = part.Size,
-			CanCollide = part.CanCollide,
-			Transparency = part.Transparency,
-			Massless = part.Massless,
-			kind = kind,
-		}
-		PlayerHB.snap[part] = s
-	end
-	part.Size = size
-	part.CanCollide = false
-	if kind == "root" then
-		part.Transparency = math.max(s.Transparency, 0.85)
-		if not s.box and folder then
-			s.box = new("BoxHandleAdornment", {
-				Adornee = part,
-				Size = size,
-				AlwaysOnTop = true,
-				ZIndex = 2,
-				Transparency = 0.72,
-				Color3 = Color3.fromRGB(80, 170, 255),
-			}, folder)
-		end
-		if s.box then
-			s.box.Size = size
-		end
-	else
-		part.Massless = true
-	end
-end
-
-local function phbRestorePart(part, s)
-	if s.box then
-		s.box:Destroy()
-		s.box = nil
-	end
-	if part and part.Parent then
-		part.Size = s.Size
-		part.CanCollide = s.CanCollide
-		part.Transparency = s.Transparency
-		part.Massless = s.Massless
-	end
-end
-
-function PlayerHB:RestoreAll()
-	for part, s in pairs(self.snap) do
-		phbRestorePart(part, s)
-	end
-	table.clear(self.snap)
-	if self.folder and self.folder.Parent then
-		self.folder:Destroy()
-	end
-	self.folder = nil
-end
-
-function PlayerHB:Step()
-	if not self.folder or not self.folder.Parent then
-		self.folder = new("Folder", { Name = "DbgPlayerHB" }, Workspace)
-	end
-	local _, hrp = me()
-	local size = Vector3.one * State.Cfg.PlayerHitboxSize
-	local activeRoots = {}
-
-	-- Mở rộng phần cứng của Tool người chơi hiện tại (giống Hitbox All Mod)
-	local c = LP.Character
-	local bp = LP:FindFirstChildOfClass("Backpack")
-	for _, holder in ipairs({ c, bp }) do
-		if holder then
-			for _, t in ipairs(holder:GetChildren()) do
-				if t:IsA("Tool") then
-					for _, p in ipairs(t:GetDescendants()) do
-						if p:IsA("BasePart") then
-							phbExpand(p, size, "tool", self.folder)
-						end
-					end
-				end
-			end
-		end
-	end
-
-	-- Mở rộng HumanoidRootPart & Head của người chơi mục tiêu hợp lệ
-	for _, pl in ipairs(Players:GetPlayers()) do
-		local okTarget = isValidAimPlayer(pl, hrp)
-		if okTarget then
-			local ch = pl.Character
-			if ch and ch.Parent then
-				local root = ch:FindFirstChild("HumanoidRootPart")
-				if root and root:IsA("BasePart") and root.Parent then
-					activeRoots[root] = true
-					phbExpand(root, size, "root", self.folder)
-				end
-				local head = ch:FindFirstChild("Head")
-				if head and head:IsA("BasePart") and head.Parent and head ~= root then
-					activeRoots[head] = true
-					phbExpand(head, size, "root", self.folder)
-				end
-			end
-		end
-	end
-
-	for part, s in pairs(self.snap) do
-		if not part.Parent then
-			phbRestorePart(part, s)
-			self.snap[part] = nil
-		elseif s.kind == "root" and not activeRoots[part] then
-			phbRestorePart(part, s)
-			self.snap[part] = nil
-		end
-	end
-end
-
 function AimP:Init()
 	feature("TeamDebug", function(m)
 		dumpTeams()
-	end)
-
-	feature("PHitbox", function(m)
-		local acc = 1
-		m:Add(RunService.Heartbeat:Connect(function(dt)
-			acc += dt
-			if acc >= 0.2 then
-				acc = 0
-				PlayerHB:Step()
-			end
-		end))
-		State:Bind("cfg", function(k)
-			if k == "PlayerHitboxSize" and State:Get("PHitbox") then
-				PlayerHB:Step()
-			end
-		end)
-		m:Add(function()
-			PlayerHB:RestoreAll()
-		end)
 	end)
 
 	feature("PAimbot", function(m)
@@ -2345,7 +2200,6 @@ local C = {
 
 local function fmt(v) return string.format("%g", math.floor(v * 100 + 0.5) / 100) end
 
--- Giữ nguyên tất cả các tab gốc + tab "Kéo Đồ" + Hitbox Player & thanh kéo trong tab "Aim Player"
 local PAGES = {
 	{ "Main", {
 		{ "t", "Kích hoạt Nút nổi", "FloatBtns" },
@@ -2380,8 +2234,6 @@ local PAGES = {
 		{ "s", "Phạm vi mod (Im/Độn Thổ/Head...)", "ModRange" },
 	} },
 	{ "Aim Player", {
-		{ "t", "Hitbox Player", "PHitbox" },
-		{ "s", "Hitbox Player - Kích thước", "PlayerHitboxSize" },
 		{ "t", "Aimbot (ngắm mượt)", "PAimbot" },
 		{ "t", "Aimlock (khoá cứng)", "PAimlock" },
 		{ "t", "Aim Silence", "PSilent" },
@@ -2652,7 +2504,6 @@ function UI:Build(root, onClose)
 	new("UICorner", { CornerRadius = UDim.new(0, 5) }, btnClose)
 
 	local body = new("Frame", { Position = UDim2.fromOffset(0, 32), Size = UDim2.new(1, 0, 1, -32), BackgroundTransparency = 1 }, main)
-	-- Thanh Tab dọc bên trái
 	local TAB_W = 102
 	local tabBar = new("ScrollingFrame", {
 		Size = UDim2.new(0, TAB_W, 1, -8), Position = UDim2.fromOffset(4, 4), BackgroundTransparency = 1,
@@ -2911,7 +2762,6 @@ local function shutdown()
 	local names = {}
 	for f in pairs(State.Flags) do names[#names + 1] = f end
 	for _, f in ipairs(names) do State:Set(f, false) end
-	PlayerHB:RestoreAll()
 	Esp:Cleanup()
 	root:Clean()
 end
@@ -2925,4 +2775,4 @@ World:Init(root)
 UI:Build(root, shutdown)
 UI:Floating(root)
 
-print("[DebugPanel + Brings Items + Hitbox Player] Sẵn sàng. Phím E/Q hoặc nút ▲▼ để lên/xuống khi bay.")
+print("[DebugPanel + Brings Items] Sẵn sàng. Phím E/Q hoặc nút ▲▼ để lên/xuống khi bay.")
