@@ -236,7 +236,12 @@ function Maid:Add(x)
 	table.insert(self._t, x)
 	return x
 end
+function Maid:IsAlive()
+	return self._cleaned ~= true
+end
+
 function Maid:Clean()
+	self._cleaned = true
 	for _, x in ipairs(self._t) do
 		local ty = typeof(x)
 		if ty == "RBXScriptConnection" then
@@ -383,9 +388,11 @@ end
 function ProEngine:Init(root)
 	local godNamecall = nil
 	local godHumConns = {}
+	local hookedHums = {}
 	local function hookHum(char)
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
-		if hum and type(hookfunction) == "function" then
+		if hum and not hookedHums[hum] and type(hookfunction) == "function" then
+			hookedHums[hum] = true
 			pcall(function()
 				hookfunction(hum.TakeDamage, function() end)
 			end)
@@ -422,7 +429,7 @@ function ProEngine:Init(root)
 	end)
 
 	task.spawn(function()
-		while root._t ~= nil do
+		while root:IsAlive() do
 			if ProEngine:Get("AutoPlant") then
 				local items = getItemsFolder()
 				local re = getRemoteEvents()
@@ -458,7 +465,7 @@ function ProEngine:Init(root)
 	end)
 
 	task.spawn(function()
-		while root._t ~= nil do
+		while root:IsAlive() do
 			if ProEngine:Get("AutoFuel") then
 				local items = getItemsFolder()
 				if items then
@@ -478,7 +485,7 @@ function ProEngine:Init(root)
 	end)
 
 	task.spawn(function()
-		while root._t ~= nil do
+		while root:IsAlive() do
 			if ProEngine:Get("AutoCompress") then
 				local items = getItemsFolder()
 				if items then
@@ -498,7 +505,7 @@ function ProEngine:Init(root)
 	end)
 
 	task.spawn(function()
-		while root._t ~= nil do
+		while root:IsAlive() do
 			if ProEngine:Get("AutoConsume") then
 				local re = getRemoteEvents()
 				local reqConsume = re and re:FindFirstChild("RequestConsumeItem")
@@ -552,7 +559,7 @@ function ProEngine:Init(root)
 	end)
 
 	task.spawn(function()
-		while root._t ~= nil do
+		while root:IsAlive() do
 			if ProEngine:Get("AutoCook") then
 				local items = getItemsFolder()
 				if items then
@@ -570,10 +577,11 @@ function ProEngine:Init(root)
 		end
 	end)
 
+	local autoDaysActive = false
 	self:Bind("AutoDays", function(on)
 		if on then
+			autoDaysActive = true
 			task.spawn(function()
-				local c = cam()
 				local center = Vector3.new(0.25, 7.82, -0.65)
 				local platformPosition = Vector3.new(-1.88, -40.59, 3.62)
 				local maxRadius = 1500
@@ -594,8 +602,9 @@ function ProEngine:Init(root)
 				end
 
 				local function lookAt(target)
-					if c and target and target.Position then
-						c.CFrame = CFrame.new(c.CFrame.Position, target.Position)
+					local curCam = cam()
+					if curCam and target and target.Position then
+						curCam.CFrame = CFrame.new(curCam.CFrame.Position, target.Position)
 					end
 				end
 
@@ -666,7 +675,8 @@ function ProEngine:Init(root)
 					task.wait(60)
 				end
 			end)
-		else
+		elseif autoDaysActive then
+			autoDaysActive = false
 			local _, hrp = me()
 			if hrp then
 				hrp.CFrame = CFrame.new(ProEngine.TraderPos)
@@ -675,7 +685,7 @@ function ProEngine:Init(root)
 	end)
 
 	task.spawn(function()
-		while root._t ~= nil do
+		while root:IsAlive() do
 			if ProEngine:Get("ProKillAura") then
 				local _, hrp = me()
 				local re = getRemoteEvents()
@@ -2238,6 +2248,7 @@ function Esp:Cleanup()
 		self:Kill(rec)
 		self.recs[model] = nil
 	end
+	self.hlN = 0
 end
 
 -- ===================== MODULE: AimPlayer =====================
@@ -3434,7 +3445,11 @@ function UI:Floating(root)
 					end
 				end
 			end))
-			m:Add(function() FloatPos[flag] = b.Position end)
+			m:Add(function()
+				if b and b.Parent then
+					FloatPos[flag] = b.Position
+				end
+			end)
 		end)
 	end
 
