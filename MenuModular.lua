@@ -4,6 +4,7 @@ local Players = game:GetService("Players")
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 local StarterGui = game:GetService("StarterGui")
+local CoreGui = game:GetService("CoreGui")
 local Camera = workspace.CurrentCamera
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
@@ -26,9 +27,41 @@ pcall(function()
         Icon = "pointer",
         CornerRadius = UDim.new(0, 6),
         StrokeThickness = 2,
-        Color = ColorSequence.new(Color3.fromRGB(200, 0, 255), Color3.fromRGB(0, 200, 255)),
+        Color = ColorSequence.new(Color3.fromRGB(0, 0, 0), Color3.fromRGB(0, 0, 0)),
         Draggable = true,
     })
+end)
+
+local function applyBlackBorderRecursively(rootInstance)
+    if not rootInstance then return end
+    for _, obj in ipairs(rootInstance:GetDescendants()) do
+        if obj:IsA("UIStroke") then
+            pcall(function()
+                obj.Color = Color3.fromRGB(0, 0, 0)
+            end)
+        end
+    end
+end
+
+task.spawn(function()
+    task.wait(0.25)
+    for _, guiParent in ipairs({PlayerGui, CoreGui}) do
+        pcall(function()
+            for _, g in ipairs(guiParent:GetChildren()) do
+                local gName = g.Name:lower()
+                if gName:find("windui") or gName:find("hoangkim") or g:FindFirstChild("Window", true) then
+                    applyBlackBorderRecursively(g)
+                    g.DescendantAdded:Connect(function(desc)
+                        if desc:IsA("UIStroke") then
+                            pcall(function()
+                                desc.Color = Color3.fromRGB(0, 0, 0)
+                            end)
+                        end
+                    end)
+                end
+            end
+        end)
+    end
 end)
 
 local function safeCreateTab(title, icon)
@@ -172,7 +205,7 @@ local function registerFloatingFeature(opts)
 
     local stroke = Instance.new("UIStroke")
     stroke.Thickness = 1.6
-    stroke.Color = Color3.fromRGB(110, 120, 155)
+    stroke.Color = Color3.fromRGB(0, 0, 0)
     stroke.Parent = btn
 
     local function refreshBtn()
@@ -183,7 +216,7 @@ local function registerFloatingFeature(opts)
         end
         btn.Text = label .. "\n" .. (active and "[ ON ]" or "[ OFF ]")
         btn.BackgroundColor3 = active and Color3.fromRGB(34, 132, 78) or Color3.fromRGB(36, 39, 52)
-        stroke.Color = active and Color3.fromRGB(90, 230, 140) or Color3.fromRGB(110, 120, 155)
+        stroke.Color = Color3.fromRGB(0, 0, 0)
     end
 
     local blockClick = false
@@ -245,7 +278,7 @@ end
 
 -- =========================================================
 -- MODULE: NPC GOD MODE (ĐẶT Ở TAB CHÍNH - TRÊN FARM CÂY)
--- =================================================================
+-- =========================================================
 local godActive = false
 local hookInstalled = false
 local godNamecall = nil
@@ -1644,6 +1677,9 @@ local function createFlyAirMobileGui()
         b.Position = UDim2.fromOffset(0, yPos)
         b.Parent = holder
         Instance.new("UICorner", b).CornerRadius = UDim.new(0, 10)
+        local st = Instance.new("UIStroke", b)
+        st.Thickness = 1.4
+        st.Color = Color3.fromRGB(0, 0, 0)
         b.InputBegan:Connect(function(inp)
             if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
                 setter(true)
@@ -1841,6 +1877,9 @@ local function createFlyDownMobileGui()
         b.Position = UDim2.fromOffset(0, yPos)
         b.Parent = holder
         Instance.new("UICorner", b).CornerRadius = UDim.new(0, 10)
+        local st = Instance.new("UIStroke", b)
+        st.Thickness = 1.4
+        st.Color = Color3.fromRGB(0, 0, 0)
         b.InputBegan:Connect(function(inp)
             if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
                 setter(true)
@@ -2036,17 +2075,19 @@ safeCall(Tabs.Misc, "Section", { Title = "Chỉ Số & Hiển Thị" })
 getgenv().jpEnabled = false
 getgenv().jpValue = 60
 
+local function setJumpPowerState(v)
+    getgenv().jpEnabled = (v == true)
+    local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid")
+    if hum then
+        hum.JumpPower = getgenv().jpEnabled and getgenv().jpValue or 50
+    end
+    refreshAllFloatingButtons()
+end
+
 safeCall(Tabs.Misc, "Toggle", {
     Title = "Tăng Lực Nhảy",
     Default = false,
-    Callback = function(v)
-        getgenv().jpEnabled = v
-        local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid")
-        if hum then
-            hum.JumpPower = v and getgenv().jpValue or 50
-        end
-        refreshAllFloatingButtons()
-    end
+    Callback = setJumpPowerState
 })
 
 safeCall(Tabs.Misc, "Slider", {
@@ -2066,45 +2107,49 @@ safeCall(Tabs.Misc, "Slider", {
 
 local fullbrightActive = false
 
+local function setFullbrightState(state)
+    fullbrightActive = (state == true)
+    refreshAllFloatingButtons()
+    if fullbrightActive then
+        task.spawn(function()
+            local Lighting = game:GetService("Lighting")
+            while fullbrightActive do
+                pcall(function()
+                    Lighting.Ambient = Color3.new(1, 1, 1)
+                    Lighting.Brightness = 10
+                    Lighting.OutdoorAmbient = Color3.new(1, 1, 1)
+                    Lighting.ClockTime = 12
+                end)
+                task.wait(10)
+            end
+        end)
+    end
+end
+
 safeCall(Tabs.Misc, "Toggle", {
     Title = "Sáng Toàn Bản Đồ (Fullbright)",
     Default = false,
-    Callback = function(state)
-        fullbrightActive = state
-        refreshAllFloatingButtons()
-        if state then
-            task.spawn(function()
-                local Lighting = game:GetService("Lighting")
-                while fullbrightActive do
-                    pcall(function()
-                        Lighting.Ambient = Color3.new(1, 1, 1)
-                        Lighting.Brightness = 10
-                        Lighting.OutdoorAmbient = Color3.new(1, 1, 1)
-                        Lighting.ClockTime = 12
-                    end)
-                    task.wait(10)
-                end
-            end)
-        end
-    end
+    Callback = setFullbrightState
 })
 
 local Noclip_Mingle = false
 
-safeCall(Tabs.Misc, "Toggle", {
-    Title = "Đi Xuyên Tường (Noclip)",
-    Default = false,
-    Callback = function(state)
-        Noclip_Mingle = state
-        refreshAllFloatingButtons()
-        if not state and LocalPlayer and LocalPlayer.Character then
-            for _, part in pairs(LocalPlayer.Character:GetDescendants()) do
-                if part:IsA("BasePart") then
-                    part.CanCollide = true
-                end
+local function setNoclipState(state)
+    Noclip_Mingle = (state == true)
+    refreshAllFloatingButtons()
+    if not Noclip_Mingle and LocalPlayer and LocalPlayer.Character then
+        for _, part in pairs(LocalPlayer.Character:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.CanCollide = true
             end
         end
     end
+end
+
+safeCall(Tabs.Misc, "Toggle", {
+    Title = "Đi Xuyên Tường (Noclip)",
+    Default = false,
+    Callback = setNoclipState
 })
 
 RunService.Stepped:Connect(function()
@@ -2293,7 +2338,7 @@ local function createESPHighlight(item)
         highlight.Parent = item
         highlight.Adornee = item
         highlight.FillTransparency = 0.5
-        highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+        highlight.OutlineColor = Color3.fromRGB(0, 0, 0)
         if item.Name == "Bandage" then
             highlight.FillColor = Color3.fromRGB(0, 0, 0)
         elseif item.Name == "Log" then
@@ -2393,11 +2438,19 @@ local function toggleCategoryESP(category, enabled, customCheck)
     end
 end
 
-safeCall(Tabs.Esp, "Toggle", {Title = "Định Vị Hồi Máu", Default = false, Callback = function(state) toggleCategoryESP("Health", state) end})
-safeCall(Tabs.Esp, "Toggle", {Title = "Định Vị Nhiên Liệu", Default = false, Callback = function(state) toggleCategoryESP("Fuel", state, ESPisFuel) end})
-safeCall(Tabs.Esp, "Toggle", {Title = "Định Vị Thức Ăn", Default = false, Callback = function(state) toggleCategoryESP("Food", state, ESPisFood) end})
-safeCall(Tabs.Esp, "Toggle", {Title = "Định Vị Phế Liệu", Default = false, Callback = function(state) toggleCategoryESP("Scrappable", state, ESPisScrappable) end})
-safeCall(Tabs.Esp, "Toggle", {Title = "Định Vị Vật Phẩm Khác", Default = false, Callback = function(state) toggleCategoryESP("Other", state) end})
+local espState = {
+    Health = false,
+    Fuel = false,
+    Food = false,
+    Scrappable = false,
+    Other = false,
+}
+
+safeCall(Tabs.Esp, "Toggle", {Title = "Định Vị Hồi Máu", Default = false, Callback = function(state) espState.Health = state; toggleCategoryESP("Health", state) end})
+safeCall(Tabs.Esp, "Toggle", {Title = "Định Vị Nhiên Liệu", Default = false, Callback = function(state) espState.Fuel = state; toggleCategoryESP("Fuel", state, ESPisFuel) end})
+safeCall(Tabs.Esp, "Toggle", {Title = "Định Vị Thức Ăn", Default = false, Callback = function(state) espState.Food = state; toggleCategoryESP("Food", state, ESPisFood) end})
+safeCall(Tabs.Esp, "Toggle", {Title = "Định Vị Phế Liệu", Default = false, Callback = function(state) espState.Scrappable = state; toggleCategoryESP("Scrappable", state, ESPisScrappable) end})
+safeCall(Tabs.Esp, "Toggle", {Title = "Định Vị Vật Phẩm Khác", Default = false, Callback = function(state) espState.Other = state; toggleCategoryESP("Other", state) end})
 
 -- =========================================================
 -- TAB THÔNG TIN
@@ -2432,94 +2485,61 @@ safeCall(Tabs.Credits, "Paragraph", {
 -- ĐĂNG KÝ NÚT NỔI & TAB ON/OFF CHO MỌI CHỨC NĂNG
 -- =========================================================
 local floatDefinitions = {
-    -- Chức năng mới thêm
     { id = "NpcGodMode", label = "Godmode NPC", defaultPos = UDim2.fromOffset(350, 20), getState = isNpcGodModeActive, setState = setNpcGodMode },
     { id = "AllModIm", label = "All Mod IM", defaultPos = UDim2.fromOffset(350, 70), getState = function() return modImEnabled end, setState = setModImState },
     { id = "FlyAir", label = "Fly Air", defaultPos = UDim2.fromOffset(350, 120), getState = function() return flyAirEnabled end, setState = setFlyAirState },
     { id = "FlyDown", label = "Fly Down", defaultPos = UDim2.fromOffset(350, 170), getState = function() return flyDownEnabled end, setState = setFlyDownState },
     { id = "SpeedMod", label = "Speed Module", defaultPos = UDim2.fromOffset(350, 220), getState = function() return speedModEnabled end, setState = setSpeedModState },
 
-    -- Tiện ích gốc còn lại
     {
         id = "JumpPower",
         label = "Tăng Lực Nhảy",
         defaultPos = UDim2.fromOffset(210, 120),
         getState = function() return getgenv().jpEnabled end,
-        setState = function(v)
-            getgenv().jpEnabled = v
-            local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid")
-            if hum then hum.JumpPower = v and getgenv().jpValue or 50 end
-            refreshAllFloatingButtons()
-        end
+        setState = setJumpPowerState
     },
     {
         id = "Fullbright",
         label = "Fullbright",
         defaultPos = UDim2.fromOffset(210, 170),
         getState = function() return fullbrightActive end,
-        setState = function(state)
-            fullbrightActive = state
-            refreshAllFloatingButtons()
-            if state then
-                task.spawn(function()
-                    local Lighting = game:GetService("Lighting")
-                    while fullbrightActive do
-                        pcall(function()
-                            Lighting.Ambient = Color3.new(1, 1, 1)
-                            Lighting.Brightness = 10
-                            Lighting.OutdoorAmbient = Color3.new(1, 1, 1)
-                            Lighting.ClockTime = 12
-                        end)
-                        task.wait(10)
-                    end
-                end)
-            end
-        end
+        setState = setFullbrightState
     },
     {
         id = "Noclip",
         label = "Noclip",
         defaultPos = UDim2.fromOffset(210, 220),
         getState = function() return Noclip_Mingle end,
-        setState = function(state)
-            Noclip_Mingle = state
-            refreshAllFloatingButtons()
-            if not state and LocalPlayer and LocalPlayer.Character then
-                for _, part in pairs(LocalPlayer.Character:GetDescendants()) do
-                    if part:IsA("BasePart") then part.CanCollide = true end
-                end
-            end
-        end
+        setState = setNoclipState
     },
 
-    -- Chức năng các tab khác
     {
         id = "KillAura",
         label = "Kill Aura",
         defaultPos = UDim2.fromOffset(485, 70),
         getState = function() return getgenv().KillAuraActive end,
-        setState = function(state) getgenv().KillAuraActive = state; refreshAllFloatingButtons() end
+        setState = function(state) getgenv().KillAuraActive = (state == true); refreshAllFloatingButtons() end
     },
     {
         id = "AutoDays",
         label = "Cày Ngày",
         defaultPos = UDim2.fromOffset(485, 120),
         getState = function() return autoDaysActive end,
-        setState = function(state) autoDaysActive = state; refreshAllFloatingButtons() end
+        setState = function(state) autoDaysActive = (state == true); refreshAllFloatingButtons() end
     },
     {
         id = "AutoCook",
         label = "Nướng Đồ",
         defaultPos = UDim2.fromOffset(485, 170),
         getState = function() return getgenv().AutoDaysAutoCookEnabled end,
-        setState = function(state) getgenv().AutoDaysAutoCookEnabled = state; refreshAllFloatingButtons() end
+        setState = function(state) getgenv().AutoDaysAutoCookEnabled = (state == true); refreshAllFloatingButtons() end
     },
     {
         id = "AutoOpenChest",
         label = "Mở Rương",
         defaultPos = UDim2.fromOffset(485, 220),
         getState = function() return autoOpenChests end,
-        setState = function(state) autoOpenChests = state; refreshAllFloatingButtons() end
+        setState = function(state) autoOpenChests = (state == true); refreshAllFloatingButtons() end
     },
     {
         id = "AutoCollect",
@@ -2533,7 +2553,7 @@ local floatDefinitions = {
         label = "Ăn Uống",
         defaultPos = UDim2.fromOffset(350, 270),
         getState = function() return AUTO_CONSUME_ENABLED end,
-        setState = function(state) AUTO_CONSUME_ENABLED = state; refreshAllFloatingButtons() end
+        setState = function(state) AUTO_CONSUME_ENABLED = (state == true); refreshAllFloatingButtons() end
     },
 }
 
@@ -2581,3 +2601,101 @@ for _, def in ipairs(floatDefinitions) do
         end
     })
 end
+
+-- =========================================================
+-- TỰ ĐỘNG TẮT TẤT CẢ CHỨC NĂNG KHI ẤN THOÁT MENU
+-- =========================================================
+local function turnOffAllFeaturesOnExit()
+    setNpcGodMode(false)
+    setModImState(false)
+    setFlyAirState(false)
+    setFlyDownState(false)
+    setSpeedModState(false)
+    setJumpPowerState(false)
+    setFullbrightState(false)
+    setNoclipState(false)
+
+    getgenv().AutoPlantSaplings = false
+    getgenv().AutoFuelCampfireOn = false
+    getgenv().AutoWoodCompressOn = false
+    AUTO_CONSUME_ENABLED = false
+    stopAutoCollect()
+    autoOpenChests = false
+    autoDaysActive = false
+    getgenv().AutoDaysAutoCookEnabled = false
+    getgenv().KillAuraActive = false
+
+    for cat, isOn in pairs(espState) do
+        if isOn then
+            espState[cat] = false
+            toggleCategoryESP(cat, false)
+        end
+    end
+
+    if fpsText then pcall(function() fpsText.Visible = false; fpsText:Remove() end); fpsText = nil end
+    if msText then pcall(function() msText.Visible = false; msText:Remove() end); msText = nil end
+
+    if FloatingGui then
+        pcall(function() FloatingGui:Destroy() end)
+    end
+    if flyAirMobileGui then
+        pcall(function() flyAirMobileGui:Destroy() end)
+    end
+    if flyDownMobileGui then
+        pcall(function() flyDownMobileGui:Destroy() end)
+    end
+end
+
+local exitHooked = false
+local function hookMenuExitSignal()
+    if exitHooked then return end
+    exitHooked = true
+
+    pcall(function()
+        if Window.OnDestroy then
+            Window.OnDestroy:Connect(turnOffAllFeaturesOnExit)
+        end
+    end)
+
+    pcall(function()
+        if Window.Destroyed then
+            Window.Destroyed:Connect(turnOffAllFeaturesOnExit)
+        end
+    end)
+
+    pcall(function()
+        if Window.Close and type(Window.Close) == "function" then
+            local origClose = Window.Close
+            Window.Close = function(self, ...)
+                turnOffAllFeaturesOnExit()
+                return origClose(self, ...)
+            end
+        end
+    end)
+
+    pcall(function()
+        if Window.Destroy and type(Window.Destroy) == "function" then
+            local origDestroy = Window.Destroy
+            Window.Destroy = function(self, ...)
+                turnOffAllFeaturesOnExit()
+                return origDestroy(self, ...)
+            end
+        end
+    end)
+
+    task.spawn(function()
+        task.wait(0.35)
+        for _, guiParent in ipairs({PlayerGui, CoreGui}) do
+            pcall(function()
+                for _, g in ipairs(guiParent:GetChildren()) do
+                    local gName = g.Name:lower()
+                    if gName:find("windui") or gName:find("hoangkim") or g:FindFirstChild("Window", true) then
+                        g.Destroying:Connect(turnOffAllFeaturesOnExit)
+                    end
+                end
+            end)
+        end
+    end)
+end
+
+hookMenuExitSignal()
