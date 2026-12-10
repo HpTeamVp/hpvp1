@@ -1,8 +1,8 @@
 --[[
 	DEBUG PANEL + BRINGS ITEMS (LocalScript)
-	Đã rà soát chuyên sâu toàn bộ các điểm xung đột UI/Menu, trùng tên,
-	xung đột cờ trạng thái (State / ProEngine / Floating Buttons / BindToRenderStep),
-	và dọn dẹp an toàn khi chạy lại hoặc tắt menu.
+	Giữ nguyên toàn bộ chức năng, tab gốc (Main / Model / Aim Player / Esp Model / Player / Khác / Btn sw)
+	và tab "Kéo Đồ (Brings)", giữ thanh Tab dọc nằm ở bên trái,
+	đã xoá chức năng Hitbox Player.
 	Đặt vào StarterPlayer > StarterPlayerScripts (hoặc dán vào executor để test).
 ]]
 
@@ -11,86 +11,31 @@ local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 local Lighting = game:GetService("Lighting")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local VirtualInputManager = game:GetService("VirtualInputManager")
 
-local LP = Players.LocalPlayer or Players:GetPropertyChangedSignal("LocalPlayer"):Wait() and Players.LocalPlayer
+local LP = Players.LocalPlayer
 local PlayerGui = LP:WaitForChild("PlayerGui")
 
--- Khóa instance toàn cục để chống chạy chồng 2 bản menu cùng lúc gây xung đột UI/loop
-local INSTANCE_TOKEN = tostring(os.clock()) .. "_" .. tostring(math.random(100000, 999999))
-_G.DbgPanelActiveToken = INSTANCE_TOKEN
-
-local function isInstanceActive()
-	return _G.DbgPanelActiveToken == INSTANCE_TOKEN
+-- Dọn bản cũ nếu chạy lại script
+for _, n in ipairs({ "DbgPanel", "DbgEsp", "DbgFloat", "DbgAimFov" }) do
+	local o = PlayerGui:FindFirstChild(n)
+	if o then o:Destroy() end
+end
+for _, n in ipairs({ "DbgEspHL", "DbgNoDame", "DbgBarrier" }) do
+	local o = Workspace:FindFirstChild(n)
+	if o then o:Destroy() end
 end
 
 -- ===================== TIỆN ÍCH =====================
-local function getUiParent()
-	if type(gethui) == "function" then
-		local ok, h = pcall(gethui)
-		if ok and typeof(h) == "Instance" then
-			return h
-		end
-	end
-	return PlayerGui
-end
-
-local function getCamera()
-	return Workspace.CurrentCamera
-end
-
-local function getViewport()
-	local c = getCamera()
-	if c and c.ViewportSize and c.ViewportSize.X > 10 and c.ViewportSize.Y > 10 then
-		return c.ViewportSize
-	end
-	return Vector2.new(854, 480)
-end
-
-local function clamp(v, a, b)
-	return math.max(a, math.min(b, v))
-end
-
+local function cam() return Workspace.CurrentCamera end
+local function clamp(v, a, b) return math.max(a, math.min(b, v)) end
 local RayIgnore = {} -- folder rào kính vô hình, loại khỏi raycast mặt đất của panel
-
--- Dọn bản cũ nếu chạy lại script
-local function cleanupOldInstances()
-	local targets = { PlayerGui }
-	local hui = getUiParent()
-	if hui and hui ~= PlayerGui then
-		table.insert(targets, hui)
-	end
-	for _, parent in ipairs(targets) do
-		if parent then
-			for _, n in ipairs({ "DbgPanel", "DbgEsp", "DbgFloat", "DbgAimFov" }) do
-				local o = parent:FindFirstChild(n)
-				if o then pcall(function() o:Destroy() end) end
-			end
-			for _, ch in ipairs(parent:GetChildren()) do
-				if ch:IsA("ScreenGui") and (ch.Name == "DbgPanel" or ch.Name == "DbgEsp" or ch.Name == "DbgFloat" or ch.Name == "DbgAimFov") then
-					pcall(function() ch:Destroy() end)
-				end
-			end
-		end
-	end
-	for _, n in ipairs({ "DbgEspHL", "DbgNoDame", "DbgBarrier", "SafePlatform" }) do
-		local o = Workspace:FindFirstChild(n)
-		if o then pcall(function() o:Destroy() end) end
-	end
-	for _, stepName in ipairs({ "DbgAimbot", "DbgPAimbot", "DbgPAimlock" }) do
-		pcall(function() RunService:UnbindFromRenderStep(stepName) end)
-	end
-end
-
-cleanupOldInstances()
 
 -- ===================== NHẬN DIỆN ĐỘI (dùng chung cho Esp Player và Aim Player) =====================
 local TEAM_NAMES = {
 	"Team", "team", "TeamName", "TeamID", "TeamId", "TeamColor",
 	"Faction", "Side", "Squad", "Clan", "Group", "Alliance", "Role"
 }
-local TeamAPI = { Hook = function(_) return nil end }
+local TeamAPI = { Hook = function(pl) return nil end }
 local _teamCache = {}
 
 local function normalizeTeamVal(v)
@@ -188,9 +133,7 @@ local function teamKey(pl, fresh)
 	if not pl then return nil end
 	local c = _teamCache[pl]
 	local now = os.clock()
-	if c and not fresh and (now - c.t) < 0.15 then
-		return c.k
-	end
+	if c and not fresh and now - c.t < 0.15 then return c.k end
 	local k
 	local ok, hk = pcall(TeamAPI.Hook, pl)
 	if ok and hk ~= nil then
@@ -271,680 +214,41 @@ local function dumpTeams()
 		print(pl.Name .. (pl == LP and " (BẠN)" or "") .. " | key=" .. tostring(teamKey(pl, true)) .. " | " .. table.concat(parts, ", "))
 	end
 end
-
-Players.PlayerRemoving:Connect(function(pl)
-	_teamCache[pl] = nil
-end)
+Players.PlayerRemoving:Connect(function(pl) _teamCache[pl] = nil end)
 
 local function me()
 	local c = LP.Character
-	if not c or not c.Parent then return nil, nil, nil end
-	local hrp = c:FindFirstChild("HumanoidRootPart")
-	local hum = c:FindFirstChildOfClass("Humanoid")
-	return c, hrp, hum
+	if not c then return end
+	return c, c:FindFirstChild("HumanoidRootPart"), c:FindFirstChildOfClass("Humanoid")
 end
 
 local function new(cls, props, parent)
 	local o = Instance.new(cls)
-	if props then
-		for k, v in pairs(props) do
-			o[k] = v
-		end
-	end
-	if parent ~= nil then
-		o.Parent = parent
-	end
+	for k, v in pairs(props) do o[k] = v end
+	o.Parent = parent
 	return o
 end
 
 local Maid = {}
 Maid.__index = Maid
-
-function Maid.new()
-	return setmetatable({ _t = {}, _cleaned = false }, Maid)
-end
-
+function Maid.new() return setmetatable({ _t = {} }, Maid) end
 function Maid:Add(x)
-	if self._cleaned then
-		local ty = typeof(x)
-		if ty == "RBXScriptConnection" then
-			pcall(function() x:Disconnect() end)
-		elseif ty == "Instance" then
-			pcall(function() x:Destroy() end)
-		elseif ty == "function" then
-			pcall(x)
-		end
-		return x
-	end
 	table.insert(self._t, x)
 	return x
 end
-
-function Maid:IsAlive()
-	return self._cleaned == true and false or isInstanceActive()
-end
-
 function Maid:Clean()
-	if self._cleaned then return end
-	self._cleaned = true
-	for i = #self._t, 1, -1 do
-		local x = self._t[i]
+	for _, x in ipairs(self._t) do
 		local ty = typeof(x)
 		if ty == "RBXScriptConnection" then
-			pcall(function() x:Disconnect() end)
+			x:Disconnect()
 		elseif ty == "Instance" then
-			pcall(function() x:Destroy() end)
+			x:Destroy()
 		elseif ty == "function" then
 			pcall(x)
 		end
 	end
 	table.clear(self._t)
 end
-
--- ===================== MODULE: ProEngine =====================
-local ProEngine = {}
-ProEngine.CampfireFuelItems = { "Log", "Coal", "Fuel Canister", "Oil Barrel", "Biofuel" }
-ProEngine.CompressItems = {
-	"Bolt", "Sheet Metal", "UFO Junk", "UFO Component", "Broken Fan", "Log",
-	"Broken Radio", "Broken Microwave", "Tyre", "Metal Chair", "Old Car Engine",
-	"Washing Machine", "Cultist Experiment", "Cultist Prototype", "UFO Scrap"
-}
-ProEngine.FoodConsumeItems = { "Carrot", "Apple", "Berry", "Corn", "Pumpkin", "Chili", "Stew", "Hearty Stew", "Meat? Sandwich" }
-ProEngine.AutoCookItems = { "Morsel", "Steak", "Ribs" }
-ProEngine.ToolDamageIDs = {
-	["Old Axe"] = "1_8982038982",
-	["Good Axe"] = "112_8982038982",
-	["Strong Axe"] = "116_8982038982",
-	["Chainsaw"] = "647_8992824875",
-	["Spear"] = "196_8999010016",
-}
-
-ProEngine.CampfireDropPos = Vector3.new(0, 19, 0)
-ProEngine.WoodCutterPos = Vector3.new(21.15, 19, -6.12)
-ProEngine.TraderPos = Vector3.new(-37.08, 6.98, -16.33)
-ProEngine.MaxConsumeDist = 200
-ProEngine.KillAuraRadius = 100
-
-ProEngine.CampfireFuelSelection = {}
-for _, n in ipairs(ProEngine.CampfireFuelItems) do ProEngine.CampfireFuelSelection[n] = true end
-
-ProEngine.CompressSelection = {}
-for _, n in ipairs(ProEngine.CompressItems) do ProEngine.CompressSelection[n] = true end
-
-ProEngine.FoodConsumeSelection = {}
-for _, n in ipairs(ProEngine.FoodConsumeItems) do ProEngine.FoodConsumeSelection[n] = true end
-
-ProEngine.Flags = {
-	NpcGod = false,
-	AutoPlant = false,
-	AutoFuel = false,
-	AutoCompress = false,
-	AutoConsume = false,
-	AutoCook = false,
-	AutoDays = false,
-	ProKillAura = false,
-}
-
-local _proListeners = {}
-
-function ProEngine:Bind(key, fn)
-	_proListeners[key] = _proListeners[key] or {}
-	table.insert(_proListeners[key], fn)
-end
-
-function ProEngine:Fire(key, ...)
-	for _, fn in ipairs(_proListeners[key] or {}) do
-		pcall(fn, ...)
-	end
-end
-
-function ProEngine:Get(key)
-	return self.Flags[key] == true
-end
-
-function ProEngine:Set(key, on)
-	on = on == true
-	if self.Flags[key] == on then return end
-	self.Flags[key] = on
-	self:Fire(key, on)
-	self:Fire("*", key, on)
-end
-
-function ProEngine:ResetAll()
-	for k in pairs(self.Flags) do
-		self.Flags[k] = false
-	end
-end
-
-local function getRemoteEvents()
-	return ReplicatedStorage:FindFirstChild("RemoteEvents")
-end
-
-local function getItemsFolder()
-	return Workspace:FindFirstChild("Items")
-end
-
-local function moveProItemToPos(item, position)
-	local re = getRemoteEvents()
-	if not re or not item or not item.Parent then return false end
-	local part = item:IsA("BasePart") and item or (item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart") or item:FindFirstChild("Handle"))
-	if not part or not part:IsA("BasePart") then return false end
-	if item:IsA("Model") and not item.PrimaryPart then
-		pcall(function() item.PrimaryPart = part end)
-	end
-	local ok = pcall(function()
-		local startDrag = re:FindFirstChild("RequestStartDraggingItem")
-		if startDrag and startDrag:IsA("RemoteEvent") then
-			startDrag:FireServer(item)
-		end
-		task.wait(0.05)
-		if item:IsA("Model") and item.PrimaryPart then
-			item:PivotTo(CFrame.new(position))
-		else
-			part.CFrame = CFrame.new(position)
-		end
-		task.wait(0.05)
-		local stopDrag = re:FindFirstChild("StopDraggingItem")
-		if stopDrag and stopDrag:IsA("RemoteEvent") then
-			stopDrag:FireServer(item)
-		end
-	end)
-	return ok
-end
-
-function ProEngine:RunAutoFarmTrees()
-	local ok, err = pcall(function()
-		if type(game.HttpGet) == "function" then
-			local src = game:HttpGet("https://raw.githubusercontent.com/ewiuy438/treefarm.github.io/refs/heads/main/ere.lua")
-			local fn = loadstring(src)
-			if type(fn) == "function" then
-				fn()
-			end
-		end
-	end)
-	return ok, err
-end
-
-function ProEngine:CookAllMeatNow()
-	local items = getItemsFolder()
-	if not items then return 0 end
-	local campfirePos = Vector3.new(1.87, 4.33, -3.67)
-	local count = 0
-	for _, item in ipairs(items:GetChildren()) do
-		if item:IsA("Model") or item:IsA("BasePart") then
-			if string.lower(item.Name):find("meat") then
-				local targetCF = CFrame.new(campfirePos + Vector3.new(math.random(-2, 2), 0.5, math.random(-2, 2)))
-				if item:IsA("Model") then
-					pcall(function() item:PivotTo(targetCF) end)
-					count += 1
-				elseif item:IsA("BasePart") then
-					item.CFrame = targetCF
-					count += 1
-				end
-			end
-		end
-	end
-	return count
-end
-
-function ProEngine:Init(root)
-	local godNamecall = nil
-	local godHumConns = {}
-	local hookedHums = {}
-
-	local function hookHum(char)
-		local hum = char and char:FindFirstChildOfClass("Humanoid")
-		if hum and not hookedHums[hum] and type(hookfunction) == "function" then
-			hookedHums[hum] = true
-			pcall(function()
-				hookfunction(hum.TakeDamage, function() end)
-			end)
-		end
-	end
-
-	self:Bind("NpcGod", function(on)
-		if on then
-			if type(hookmetamethod) == "function" and not godNamecall and type(getnamecallmethod) == "function" then
-				pcall(function()
-					godNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-						if isInstanceActive()
-							and ProEngine:Get("NpcGod")
-							and getnamecallmethod() == "FireServer"
-							and typeof(self) == "Instance"
-							and self.Name == "ClientTriggerNPCAttack"
-						then
-							return nil
-						end
-						return godNamecall(self, ...)
-					end)
-				end)
-			end
-			if LP.Character then hookHum(LP.Character) end
-			table.insert(godHumConns, LP.CharacterAdded:Connect(hookHum))
-		else
-			for _, c in ipairs(godHumConns) do
-				pcall(function() c:Disconnect() end)
-			end
-			table.clear(godHumConns)
-		end
-	end)
-
-	root:Add(function()
-		ProEngine:Set("NpcGod", false)
-		for _, c in ipairs(godHumConns) do
-			pcall(function() c:Disconnect() end)
-		end
-		table.clear(godHumConns)
-	end)
-
-	task.spawn(function()
-		while root:IsAlive() do
-			if ProEngine:Get("AutoPlant") then
-				local items = getItemsFolder()
-				local re = getRemoteEvents()
-				local reqPlant = re and re:FindFirstChild("RequestPlantItem")
-				local startDrag = re and re:FindFirstChild("RequestStartDraggingItem")
-				if items and reqPlant then
-					for _, item in ipairs(items:GetChildren()) do
-						if not ProEngine:Get("AutoPlant") or not root:IsAlive() then break end
-						if item.Name == "Sapling" then
-							local part = item:IsA("BasePart") and item or (item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart"))
-							if part and part:IsA("BasePart") then
-								if item:IsA("Model") and not item.PrimaryPart then
-									pcall(function() item.PrimaryPart = part end)
-								end
-								pcall(function()
-									if startDrag and startDrag:IsA("RemoteEvent") then
-										startDrag:FireServer(item)
-									end
-									task.wait(0.1)
-									if reqPlant:IsA("RemoteFunction") then
-										reqPlant:InvokeServer(item, part.Position)
-									elseif reqPlant:IsA("RemoteEvent") then
-										reqPlant:FireServer(item, part.Position)
-									end
-								end)
-							end
-						end
-					end
-				end
-			end
-			task.wait(1)
-		end
-	end)
-
-	task.spawn(function()
-		while root:IsAlive() do
-			if ProEngine:Get("AutoFuel") then
-				local items = getItemsFolder()
-				if items then
-					for itemName, enabled in pairs(ProEngine.CampfireFuelSelection) do
-						if enabled and ProEngine:Get("AutoFuel") then
-							for _, item in ipairs(items:GetChildren()) do
-								if not ProEngine:Get("AutoFuel") or not root:IsAlive() then break end
-								if item.Name == itemName then
-									moveProItemToPos(item, ProEngine.CampfireDropPos)
-								end
-							end
-						end
-					end
-				end
-			end
-			task.wait(2)
-		end
-	end)
-
-	task.spawn(function()
-		while root:IsAlive() do
-			if ProEngine:Get("AutoCompress") then
-				local items = getItemsFolder()
-				if items then
-					for itemName, enabled in pairs(ProEngine.CompressSelection) do
-						if enabled and ProEngine:Get("AutoCompress") then
-							for _, item in ipairs(items:GetChildren()) do
-								if not ProEngine:Get("AutoCompress") or not root:IsAlive() then break end
-								if item.Name == itemName then
-									moveProItemToPos(item, ProEngine.WoodCutterPos)
-								end
-							end
-						end
-					end
-				end
-			end
-			task.wait(2)
-		end
-	end)
-
-	task.spawn(function()
-		while root:IsAlive() do
-			if ProEngine:Get("AutoConsume") then
-				local re = getRemoteEvents()
-				local reqConsume = re and re:FindFirstChild("RequestConsumeItem")
-				if reqConsume then
-					local inv = LP:FindFirstChild("Inventory")
-					if inv then
-						for foodName, enabled in pairs(ProEngine.FoodConsumeSelection) do
-							if enabled then
-								local it = inv:FindFirstChild(foodName)
-								if it and (it:GetAttribute("RestoreHunger") or it:GetAttribute("RestoreHealth")) then
-									pcall(function()
-										if reqConsume:IsA("RemoteFunction") then
-											reqConsume:InvokeServer(it)
-										elseif reqConsume:IsA("RemoteEvent") then
-											reqConsume:FireServer(it)
-										end
-									end)
-								end
-							end
-						end
-					end
-					local _, hrp = me()
-					local items = getItemsFolder()
-					if hrp and items then
-						local closestItem, closestDist = nil, math.huge
-						for _, it in ipairs(items:GetChildren()) do
-							if ProEngine.FoodConsumeSelection[it.Name] then
-								local p = it:IsA("BasePart") and it or (it.PrimaryPart or it:FindFirstChildWhichIsA("BasePart"))
-								if p and p:IsA("BasePart") then
-									local d = (hrp.Position - p.Position).Magnitude
-									if d < closestDist and d <= ProEngine.MaxConsumeDist then
-										closestItem, closestDist = it, d
-									end
-								end
-							end
-						end
-						if closestItem and (closestItem:GetAttribute("RestoreHunger") or closestItem:GetAttribute("RestoreHealth")) then
-							pcall(function()
-								if reqConsume:IsA("RemoteFunction") then
-									reqConsume:InvokeServer(closestItem)
-								elseif reqConsume:IsA("RemoteEvent") then
-									reqConsume:FireServer(closestItem)
-								end
-							end)
-						end
-					end
-				end
-			end
-			task.wait(0.3)
-		end
-	end)
-
-	task.spawn(function()
-		while root:IsAlive() do
-			if ProEngine:Get("AutoCook") then
-				local items = getItemsFolder()
-				if items then
-					for _, itemName in ipairs(ProEngine.AutoCookItems) do
-						for _, item in ipairs(items:GetChildren()) do
-							if not ProEngine:Get("AutoCook") or not root:IsAlive() then break end
-							if item.Name == itemName then
-								moveProItemToPos(item, ProEngine.CampfireDropPos)
-							end
-						end
-					end
-				end
-			end
-			task.wait(2.5)
-		end
-	end)
-
-	local autoDaysActive = false
-	self:Bind("AutoDays", function(on)
-		if on then
-			autoDaysActive = true
-			task.spawn(function()
-				local center = Vector3.new(0.25, 7.82, -0.65)
-				local platformPosition = Vector3.new(-1.88, -40.59, 3.62)
-				local maxRadius = 1500
-				local radiusStep = 50
-				local angleStep = 10
-				local stepDelay = 0.05
-				local carrotIterations = 15
-
-				local function ensurePlatform()
-					if not Workspace:FindFirstChild("SafePlatform") then
-						local platform = Instance.new("Part")
-						platform.Size = Vector3.new(10, 1, 10)
-						platform.Position = platformPosition - Vector3.new(0, 0.5, 0)
-						platform.Anchored = true
-						platform.Name = "SafePlatform"
-						platform.Parent = Workspace
-					end
-				end
-
-				local function lookAt(target)
-					local curCam = getCamera()
-					if curCam and target and target.Position then
-						curCam.CFrame = CFrame.lookAt(curCam.CFrame.Position, target.Position)
-					end
-				end
-
-				local function circleMovement(duration)
-					local _, hrp = me()
-					if not hrp then return end
-					local startTime = os.clock()
-					while (os.clock() - startTime) < duration and ProEngine:Get("AutoDays") and root:IsAlive() do
-						for radius = 0, maxRadius, radiusStep do
-							for angleDeg = 0, 360, angleStep do
-								if not ProEngine:Get("AutoDays") or not root:IsAlive() then return end
-								local _, curHrp = me()
-								if not curHrp then return end
-								local angleRad = math.rad(angleDeg)
-								local x = center.X + radius * math.cos(angleRad)
-								local z = center.Z + radius * math.sin(angleRad)
-								curHrp.CFrame = CFrame.new(x, center.Y, z)
-								task.wait(stepDelay)
-								if (os.clock() - startTime) >= duration then return end
-							end
-						end
-					end
-				end
-
-				local function collectCarrots(times)
-					for _ = 1, times do
-						if not ProEngine:Get("AutoDays") or not root:IsAlive() then return end
-						local _, hrp = me()
-						if not hrp then return end
-						local targets = {}
-						local items = getItemsFolder()
-						local carrot = items and items:FindFirstChild("Carrot")
-						local patch = Workspace:FindFirstChild("Map") and Workspace.Map:FindFirstChild("Foliage") and Workspace.Map.Foliage:FindFirstChild("Carrot Patch")
-						local berry = items and items:FindFirstChild("Berry")
-						if carrot then table.insert(targets, carrot) end
-						if patch then table.insert(targets, patch) end
-						if berry then table.insert(targets, berry) end
-						for _, target in ipairs(targets) do
-							if not ProEngine:Get("AutoDays") or not root:IsAlive() then return end
-							local part = target:IsA("Model") and (target.PrimaryPart or target:FindFirstChildWhichIsA("BasePart")) or target
-							if part and part:IsA("BasePart") then
-								local diff = part.Position - hrp.Position
-								local dir = diff.Magnitude > 0.01 and diff.Unit or Vector3.zAxis
-								local offsetPos = part.Position - dir * 2
-								hrp.CFrame = CFrame.new(offsetPos + Vector3.new(0, 2, 0))
-								lookAt(part)
-								pcall(function()
-									VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
-									task.wait(0.1)
-									VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
-								end)
-								break
-							end
-						end
-						task.wait(0.2)
-					end
-				end
-
-				ensurePlatform()
-				circleMovement(80)
-				if not ProEngine:Get("AutoDays") or not root:IsAlive() then return end
-				local _, hrp = me()
-				if hrp then hrp.CFrame = CFrame.new(platformPosition) end
-				task.wait(60)
-				while ProEngine:Get("AutoDays") and root:IsAlive() do
-					collectCarrots(carrotIterations)
-					if not ProEngine:Get("AutoDays") or not root:IsAlive() then break end
-					local _, r2 = me()
-					if r2 then r2.CFrame = CFrame.new(platformPosition) end
-					task.wait(60)
-				end
-			end)
-		elseif autoDaysActive then
-			autoDaysActive = false
-			local _, hrp = me()
-			if hrp then
-				hrp.CFrame = CFrame.new(ProEngine.TraderPos)
-			end
-		end
-	end)
-
-	task.spawn(function()
-		while root:IsAlive() do
-			if ProEngine:Get("ProKillAura") then
-				local _, hrp = me()
-				local re = getRemoteEvents()
-				local dmgRemote = re and re:FindFirstChild("ToolDamageObject")
-				local equipRemote = re and re:FindFirstChild("EquipItemHandle")
-				local inv = LP:FindFirstChild("Inventory")
-				local chars = Workspace:FindFirstChild("Characters")
-				if hrp and dmgRemote and inv and chars then
-					local foundTool, foundDmgId = nil, nil
-					for toolName, dmgId in pairs(ProEngine.ToolDamageIDs) do
-						local t = inv:FindFirstChild(toolName)
-						if t then
-							foundTool, foundDmgId = t, dmgId
-							break
-						end
-					end
-					if foundTool and foundDmgId then
-						if equipRemote and equipRemote:IsA("RemoteEvent") then
-							pcall(function() equipRemote:FireServer("FireAllClients", foundTool) end)
-						end
-						for _, mob in ipairs(chars:GetChildren()) do
-							if not ProEngine:Get("ProKillAura") or not root:IsAlive() then break end
-							if mob:IsA("Model") then
-								local part = mob.PrimaryPart or mob:FindFirstChildWhichIsA("BasePart")
-								if part and (part.Position - hrp.Position).Magnitude <= ProEngine.KillAuraRadius then
-									pcall(function()
-										if dmgRemote:IsA("RemoteFunction") then
-											dmgRemote:InvokeServer(mob, foundTool, foundDmgId, CFrame.new(part.Position))
-										elseif dmgRemote:IsA("RemoteEvent") then
-											dmgRemote:FireServer(mob, foundTool, foundDmgId, CFrame.new(part.Position))
-										end
-									end)
-								end
-							end
-						end
-					end
-				end
-			end
-			task.wait(0.1)
-		end
-	end)
-end
-
--- ===================== MODULE: TeleportEngine =====================
-local TeleportEngine = {}
-
-function TeleportEngine.ToCamp()
-	local _, hrp = me()
-	if not hrp then return false end
-	hrp.CFrame = CFrame.new(
-		13.287363052368164, 3.999999761581421, 0.36212217807769775,
-		0.6022269129753113, -2.275036159460342e-08, 0.7983249425888062,
-		6.430457055728311e-09, 1, 2.364672191390582e-08,
-		-0.7983249425888062, -9.1070981866892e-09, 0.6022269129753113
-	)
-	return true
-end
-
-function TeleportEngine.ToTrader()
-	local _, hrp = me()
-	if not hrp then return false end
-	hrp.CFrame = CFrame.new(-37.08, 3.98, -16.33)
-	return true
-end
-
-function TeleportEngine.ToRandomTree()
-	local _, hrp = me()
-	if not hrp then return false end
-	local map = Workspace:FindFirstChild("Map")
-	if not map then return false end
-	local foliage = map:FindFirstChild("Foliage") or map:FindFirstChild("Landmarks")
-	if not foliage then return false end
-
-	local trees = {}
-	for _, obj in ipairs(foliage:GetChildren()) do
-		if obj.Name == "Small Tree" and obj:IsA("Model") then
-			local trunk = obj:FindFirstChild("Trunk") or obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")
-			if trunk and trunk:IsA("BasePart") then
-				table.insert(trees, trunk)
-			end
-		end
-	end
-
-	if #trees > 0 then
-		local trunk = trees[math.random(1, #trees)]
-		local treeCFrame = trunk.CFrame
-		local targetPosition = treeCFrame.Position + treeCFrame.RightVector * 3
-		hrp.CFrame = CFrame.new(targetPosition)
-		return true
-	end
-	return false
-end
-
-function TeleportEngine.ToAnvil()
-	local _, hrp = me()
-	if not hrp then return false end
-	local map = Workspace:FindFirstChild("Map")
-	local landmarks = map and map:FindFirstChild("Landmarks")
-	local workshop = landmarks and landmarks:FindFirstChild("ToolWorkshop")
-	local building = workshop and workshop:FindFirstChild("Building")
-	local children = building and building:GetChildren()
-	local target = children and children[13]
-
-	if target then
-		local union = target:FindFirstChild("Union")
-		if union and union:IsA("BasePart") then
-			hrp.CFrame = union.CFrame
-			return true
-		elseif target:IsA("BasePart") then
-			hrp.CFrame = target.CFrame
-			return true
-		elseif target:IsA("Model") then
-			hrp.CFrame = target:GetPivot()
-			return true
-		end
-	end
-	return false
-end
-
-function TeleportEngine.ToStronghold()
-	local _, hrp = me()
-	if not hrp then return false end
-	local map = Workspace:FindFirstChild("Map")
-	local landmarks = map and map:FindFirstChild("Landmarks")
-	local stronghold = landmarks and landmarks:FindFirstChild("Stronghold")
-	local building = stronghold and stronghold:FindFirstChild("Building")
-	local sign = building and building:FindFirstChild("Sign")
-	local target = sign and sign:FindFirstChild("ScaledModel")
-
-	if target and target:IsA("Model") then
-		hrp.CFrame = target:GetPivot()
-		return true
-	elseif target and target:IsA("BasePart") then
-		hrp.CFrame = target.CFrame
-		return true
-	end
-	return false
-end
-
-local TELE_ACTIONS = {
-	{ "Dịch Chuyển Về Lửa Trại (Camp)", TeleportEngine.ToCamp },
-	{ "Dịch Chuyển Tới Thương Nhân (Trader)", TeleportEngine.ToTrader },
-	{ "Dịch Chuyển Tới Cây Ngẫu Nhiên (Random Tree)", TeleportEngine.ToRandomTree },
-	{ "Dịch Chuyển Tới Đe Rèn (Anvil)", TeleportEngine.ToAnvil },
-	{ "Dịch Chuyển Tới Pháo Đài (Stronghold)", TeleportEngine.ToStronghold },
-}
 
 -- ===================== MODULE: BringsItemsEngine =====================
 local BringsItems = {
@@ -957,19 +261,8 @@ function BringsItems:BringFromFolder(folder, predicate, delayEach)
 	if not hrp then return end
 
 	for _, obj in ipairs(folder:GetChildren()) do
-		if not isInstanceActive() then break end
-		local _, curHrp = me()
-		if not curHrp then break end
-		if obj:IsA("Model") and predicate(obj) then
-			local pivotTarget = curHrp.CFrame
-			if obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart") then
-				pcall(function() obj:PivotTo(pivotTarget) end)
-			end
-			if delayEach then
-				task.wait(delayEach)
-			end
-		elseif obj:IsA("BasePart") and predicate(obj) then
-			obj.CFrame = curHrp.CFrame
+		if obj:IsA("Model") and obj.PrimaryPart and predicate(obj) then
+			obj.PrimaryPart.CFrame = hrp.CFrame
 			if delayEach then
 				task.wait(delayEach)
 			end
@@ -983,7 +276,7 @@ function BringsItems:CountItemInMap(itemName)
 	local itemsFolder = Workspace:FindFirstChild("Items")
 	if itemsFolder and itemName and itemName ~= "" then
 		for _, obj in ipairs(itemsFolder:GetChildren()) do
-			if obj.Name == itemName and (obj:IsA("Model") or obj:IsA("BasePart")) then
+			if obj.Name == itemName and obj:IsA("Model") and obj.PrimaryPart then
 				count += 1
 				isInTheMap = "Yes"
 			end
@@ -1035,10 +328,9 @@ local BRING_ACTIONS = {
 
 -- ===================== MODULE: StateManager =====================
 local State = {
-	Flags = { PTeam = true, EspTeam = true, EspEnemyOnly = false, FloatBtns = true },
+	Flags = { PTeam = true, EspTeam = true, EspEnemyOnly = false },
 	Snap = {},
 	_l = {},
-	_setting = {},
 	Cfg = {
 		ScanRange = 150, ModRange = 150,
 		SafeHeight = 15, KillOffset = 4,
@@ -1060,23 +352,16 @@ local State = {
 		AimFov = { 20, 800, 1 }, AimRange = { 20, 2000, 5 }, AttackInterval = { 0.02, 2, 0.01 }, AimSmooth = { 0.02, 1, 0.01 },
 	},
 }
-
--- Nhóm loại trừ lẫn nhau để tránh xung đột chuyển động / ngắm / biến dạng model
 local GROUPS = {
 	{ "TeleDron", "TeleKill", "FlyAir", "FlyDron", "FlyDown" },
 	{ "AllModIm", "ModelDonTho", "ModelHeadDown", "ModBack", "ModelBayMau", "ModYeu" },
 	{ "Aimbot", "PAimbot", "PAimlock" },
 }
 
-function State:Get(f)
-	return self.Flags[f] == true
-end
+function State:Get(f) return self.Flags[f] == true end
 
 function State:_fire(key, ...)
-	local list = self._l[key]
-	if not list then return end
-	local snapshot = table.clone(list)
-	for _, fn in ipairs(snapshot) do
+	for _, fn in ipairs(self._l[key] or {}) do
 		local ok, err = pcall(fn, ...)
 		if not ok then warn("[Panel]", key, err) end
 	end
@@ -1090,32 +375,24 @@ end
 function State:Set(flag, on)
 	on = on == true
 	if self:Get(flag) == on then return end
-	if self._setting[flag] then return end
-	self._setting[flag] = true
-
 	if on then
 		for _, g in ipairs(GROUPS) do
 			if table.find(g, flag) then
 				for _, o in ipairs(g) do
-					if o ~= flag and self:Get(o) then
-						self:Set(o, false)
-					end
+					if o ~= flag then self:Set(o, false) end
 				end
 			end
 		end
 	end
-
 	self.Flags[flag] = on
 	self:_fire(flag, on)
 	self:_fire("*", flag, on)
-	self._setting[flag] = nil
 end
 
 function State:SetCfg(k, v)
-	if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then return false end
+	if type(v) ~= "number" or v ~= v then return false end
 	local r = self.Range[k]
 	if r then v = clamp(v, r[1], r[2]) end
-	if self.Cfg[k] == v then return true end
 	self.Cfg[k] = v
 	self:_fire("cfg", k, v)
 	return true
@@ -1124,16 +401,13 @@ end
 function State:Save(k, v)
 	if self.Snap[k] == nil then self.Snap[k] = { v = v } end
 end
-
 function State:Take(k)
 	local s = self.Snap[k]
 	self.Snap[k] = nil
 	if s then return s.v end
-	return nil
 end
 
 local Features = {}
-
 local function feature(flag, enable)
 	State:Bind(flag, function(on)
 		local old = Features[flag]
@@ -1149,9 +423,7 @@ local function feature(flag, enable)
 				warn("[Panel] Lỗi bật " .. flag .. ": " .. tostring(err))
 				m:Clean()
 				Features[flag] = nil
-				task.defer(function()
-					State:Set(flag, false)
-				end)
+				task.defer(State.Set, State, flag, false)
 			end
 		end
 	end)
@@ -1165,9 +437,9 @@ function Scanner:Check(hum)
 	local okHealth, hp = pcall(function() return hum.Health end)
 	if not okHealth or type(hp) ~= "number" or hp <= 0 then return nil end
 	local m = hum.Parent
-	if not m or not m:IsA("Model") then return nil end
+	if not m:IsA("Model") then return nil end
 	if m == LP.Character or Players:GetPlayerFromCharacter(m) then return nil end
-	local r = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart or m:FindFirstChildWhichIsA("BasePart")
+	local r = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart
 	if not r or not r:IsA("BasePart") then return nil end
 	return m, r
 end
@@ -1195,12 +467,12 @@ function Scanner:Refresh()
 	local list = {}
 	for hum in pairs(self.Cand) do
 		local m, r = self:Check(hum)
-		if m and r then
+		if m then
 			local d = (r.Position - pos).Magnitude
 			if d <= range then
 				list[#list + 1] = { model = m, hum = hum, root = r, dist = d }
 			end
-		elseif not hum or not hum.Parent then
+		elseif not hum.Parent then
 			self.Cand[hum] = nil
 		end
 	end
@@ -1228,38 +500,29 @@ function Scanner:Init(maid)
 end
 
 -- ===================== MODULE: CombatEngine =====================
-local Combat = { Locked = nil, _last = 0, _weakT = 0 }
+local Combat = { Locked = nil, _last = 0 }
 
-Combat.AttackHook = function(_, _)
+Combat.AttackHook = function(target, mode)
 	local c = LP.Character
 	local tool = c and c:FindFirstChildOfClass("Tool")
-	if tool then
-		pcall(function() tool:Activate() end)
-	end
+	if tool then tool:Activate() end
 end
 
-Combat.RangedAimDownHook = function(_) end
-Combat.BlockDamageHook = function(_, _) end
-Combat.ModBackHook = function(_, _) end
+Combat.RangedAimDownHook = function(e) end
+Combat.BlockDamageHook = function(hum, mobs) end
+Combat.ModBackHook = function(e, dir) end
 Combat.VoidHook = function(e)
-	if e and e.hum and e.hum.Parent and e.hum.Health > 0 then
-		pcall(function() e.hum.Health = 0 end)
-	end
+	if e.hum.Health > 0 then e.hum.Health = 0 end
 end
 Combat.WeakHook = function(e)
-	if not e or not e.model then return end
-	local r = ReplicatedStorage:FindFirstChild("PanelKill")
-	if r and r:IsA("RemoteEvent") then
-		pcall(function() r:FireServer(e.model) end)
-	end
-	if e.hum and e.hum.Parent and e.hum.Health > 0 then
-		pcall(function() e.hum.Health = 0 end)
-	end
+	local r = game:GetService("ReplicatedStorage"):FindFirstChild("PanelKill")
+	if r then r:FireServer(e.model) end
+	if e.hum.Health > 0 then e.hum.Health = 0 end
 end
 
 function Combat:Attack(t, mode)
 	local now = os.clock()
-	if (now - self._last) < State.Cfg.AttackInterval then return end
+	if now - self._last < State.Cfg.AttackInterval then return end
 	self._last = now
 	local ok, err = pcall(self.AttackHook, t, mode)
 	if not ok then warn("[Panel] AttackHook:", err) end
@@ -1272,12 +535,12 @@ function Combat:Pick(range)
 		return nil
 	end
 	local l = self.Locked
-	if l and l.hum then
+	if l then
 		local m, r = Scanner:Check(l.hum)
-		if m and r then
+		if m then
 			local d = (r.Position - hrp.Position).Magnitude
 			if d <= range + 10 then
-				l.model, l.root, l.dist = m, r, d
+				l.root, l.dist = r, d
 				return l
 			end
 		end
@@ -1301,15 +564,12 @@ function Combat:Hover(on)
 		end
 	else
 		local v = State:Take("ps_hover")
-		if hum and hum.Parent and v ~= nil then
-			pcall(function() hum.PlatformStand = v end)
-		end
+		if hum and v ~= nil then hum.PlatformStand = v end
 	end
 end
 
 local HLFolder
 local HB = { snap = {} }
-
 local function hbExpand(p, size, kind)
 	local s = HB.snap[p]
 	if not s then
@@ -1320,7 +580,7 @@ local function hbExpand(p, size, kind)
 	p.CanCollide = false
 	if kind == "root" then
 		p.Transparency = math.max(s.Transparency, 0.85)
-		if not s.box and HLFolder and HLFolder.Parent then
+		if not s.box and HLFolder then
 			s.box = new("BoxHandleAdornment", {
 				Adornee = p, Size = size, AlwaysOnTop = true, ZIndex = 1,
 				Transparency = 0.7, Color3 = Color3.fromRGB(255, 90, 90),
@@ -1331,24 +591,19 @@ local function hbExpand(p, size, kind)
 		p.Massless = true
 	end
 end
-
 local function hbRestore(p, s)
 	if s.box then
-		pcall(function() s.box:Destroy() end)
+		s.box:Destroy()
 		s.box = nil
 	end
-	if p and p.Parent then
-		pcall(function()
-			p.Size, p.CanCollide, p.Massless, p.Transparency = s.Size, s.CanCollide, s.Massless, s.Transparency
-		end)
+	if p.Parent then
+		p.Size, p.CanCollide, p.Massless, p.Transparency = s.Size, s.CanCollide, s.Massless, s.Transparency
 	end
 end
-
 function HB:RestoreAll()
 	for p, s in pairs(self.snap) do hbRestore(p, s) end
 	table.clear(self.snap)
 end
-
 function HB:Step()
 	local size = Vector3.one * State.Cfg.HitboxSize
 	local c = LP.Character
@@ -1366,7 +621,7 @@ function HB:Step()
 	end
 	local inR = {}
 	for _, e in ipairs(Scanner.List) do
-		if e.dist <= State.Cfg.ScanRange and e.root and e.root.Parent then
+		if e.dist <= State.Cfg.ScanRange then
 			inR[e.root] = true
 			hbExpand(e.root, size, "root")
 		end
@@ -1391,9 +646,7 @@ local function headDownCF(model, bury)
 	local rp = RaycastParams.new()
 	rp.FilterType = Enum.RaycastFilterType.Exclude
 	local fl = { model, LP.Character }
-	for _, x in ipairs(RayIgnore) do
-		if x and x.Parent then fl[#fl + 1] = x end
-	end
+	for _, x in ipairs(RayIgnore) do fl[#fl + 1] = x end
 	rp.FilterDescendantsInstances = fl
 	local from = bbCF.Position + Vector3.new(0, bbSize.Y / 2 + 2, 0)
 	local hit = Workspace:Raycast(from, Vector3.new(0, -1000, 0), rp)
@@ -1407,9 +660,17 @@ end
 local function halfCF(model, frac)
 	local pivot = model:GetPivot()
 	local bbCF, bbSize = model:GetBoundingBox()
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	local fl = { model, LP.Character }
+	for _, x in ipairs(RayIgnore) do fl[#fl + 1] = x end
+	rp.FilterDescendantsInstances = fl
+	local from = bbCF.Position + Vector3.new(0, bbSize.Y / 2 + 2, 0)
+	local hit = Workspace:Raycast(from, Vector3.new(0, -1000, 0), rp)
 	local bottom = bbCF.Position.Y - bbSize.Y / 2
-	local groundY = bottom
-	return pivot + Vector3.new(0, (groundY - frac * bbSize.Y) - bottom, 0)
+	local groundY = hit and hit.Position.Y or bottom
+	local shift = (groundY - frac * bbSize.Y) - bottom
+	return pivot + Vector3.new(0, shift, 0)
 end
 
 function Mob:Apply(e, mode, param)
@@ -1440,16 +701,10 @@ end
 
 function Mob:Hold(e, rec)
 	local h = e.hum
-	if h and h.Parent then
-		h.WalkSpeed, h.JumpPower, h.JumpHeight, h.AutoRotate = 0, 0, 0, false
-	end
-	if e.root and e.root.Parent and e.root.Anchored == false then
-		e.root.Anchored = true
-	end
-	if rec.mode == "im" then
-		pcall(Combat.RangedAimDownHook, e)
-	end
-	if rec.target and e.model and e.model.Parent and (e.model:GetPivot().Position - rec.target.Position).Magnitude > 1 then
+	h.WalkSpeed, h.JumpPower, h.JumpHeight, h.AutoRotate = 0, 0, 0, false
+	if e.root.Anchored == false then e.root.Anchored = true end
+	if rec.mode == "im" then pcall(Combat.RangedAimDownHook, e) end
+	if rec.target and (e.model:GetPivot().Position - rec.target.Position).Magnitude > 1 then
 		e.model:PivotTo(rec.target)
 	end
 end
@@ -1458,29 +713,21 @@ function Mob:Restore(model)
 	local rec = self.recs[model]
 	if not rec then return end
 	self.recs[model] = nil
-	if rec.target and model and model.Parent and not (rec.mode == "half" and rec.hum and rec.hum.Parent and rec.hum.Health <= 0) then
-		pcall(function() model:PivotTo(rec.pivot) end)
-	end
+	if rec.target and model.Parent and not (rec.mode == "half" and rec.hum.Health <= 0) then model:PivotTo(rec.pivot) end
 	for p, a in pairs(rec.anch) do
-		if p and p.Parent then
-			pcall(function()
-				p.Anchored = a
-				p.CanTouch = rec.touch[p]
-			end)
+		if p.Parent then
+			p.Anchored = a
+			p.CanTouch = rec.touch[p]
 		end
 	end
 	local h = rec.hum
 	if h and h.Parent then
-		pcall(function()
-			h.WalkSpeed, h.JumpPower, h.JumpHeight, h.AutoRotate = rec.ws, rec.jp, rec.jh, rec.ar
-		end)
+		h.WalkSpeed, h.JumpPower, h.JumpHeight, h.AutoRotate = rec.ws, rec.jp, rec.jh, rec.ar
 	end
 end
 
 function Mob:RestoreAll()
-	for model in pairs(self.recs) do
-		self:Restore(model)
-	end
+	for model in pairs(self.recs) do self:Restore(model) end
 end
 
 function Mob:Step(mode)
@@ -1535,7 +782,7 @@ function Morph:Apply(kind, e, amount)
 	else
 		local head = m:FindFirstChild("Head")
 		local biped = legCount >= 2 and legCount <= 6
-		if head and head:IsA("BasePart") and e.root and e.root.Parent then
+		if head and head:IsA("BasePart") then
 			for _, j in ipairs(joints) do
 				if j.Part1 == head and j.Part0 then
 					local dir = biped and Vector3.yAxis or e.root.CFrame.LookVector
@@ -1554,16 +801,12 @@ function Morph:Restore(kind, model)
 	self.recs[kind][model] = nil
 	for i = #r.undo, 1, -1 do
 		local u = r.undo[i]
-		if u[1] and u[1].Parent then
-			pcall(function() u[1][u[2]] = u[3] end)
-		end
+		if u[1].Parent then pcall(function() u[1][u[2]] = u[3] end) end
 	end
 end
 
 function Morph:RestoreAll(kind)
-	for model in pairs(self.recs[kind]) do
-		self:Restore(kind, model)
-	end
+	for model in pairs(self.recs[kind]) do self:Restore(kind, model) end
 end
 
 function Morph:Step(kind)
@@ -1587,30 +830,92 @@ function Morph:Step(kind)
 	end
 end
 
-function Combat:WeakStrike()
+local function axeArgs(idStr)
+	return function(axe, model, cf) return model, axe, idStr, cf, false end
+end
+local function spearArgs(idStr)
+	return function(axe, model, cf) return model, axe, idStr, cf end
+end
+
+local function classifyWeapon(name)
+	local low = string.lower(name)
+	if low:find("spear") or low:find("trident") then
+		return spearArgs("12_8826274111")
+	elseif low:find("axe") then
+		return axeArgs("58_8826274111")
+	end
+	return nil
+end
+
+Combat.KillAuraNoWeapon = false
+
+Combat.KillAuraHook = function(axe, model)
+	if not axe and not Combat.KillAuraNoWeapon then return end
+	local builder = axe and classifyWeapon(axe.Name) or axeArgs("58_8826274111")
+	if not builder then
+		warn("[KillAura] Không nhận diện được loại vũ khí \"" .. axe.Name .. "\" (tên không chứa Axe/Spear/Trident)")
+		return
+	end
+	local remote = game:GetService("ReplicatedStorage"):FindFirstChild("RemoteEvents")
+	remote = remote and remote:FindFirstChild("ToolDamageObject")
+	if not remote then return end
 	local _, hrp = me()
 	if not hrp then return end
-	local now = os.clock()
-	if (now - (self._weakT or 0)) < 0.15 then return end
-	self._weakT = now
-	local best, bestD, reach = nil, math.huge, State.Cfg.WeakReach
-	for model, rec in pairs(Mob.recs) do
-		if rec.mode == "half" and model and model.Parent and rec.hum and rec.hum.Parent and rec.hum.Health > 0 then
-			local d = (model:GetPivot().Position - hrp.Position).Magnitude
-			if d <= reach + 5 and d < bestD then
-				best, bestD = model, d
-			end
-		end
-	end
-	if best then
-		local rec = Mob.recs[best]
-		if rec and rec.hum then
-			pcall(Combat.WeakHook, { model = best, hum = rec.hum, root = rec.hum.RootPart or best.PrimaryPart })
-		end
-	end
+	local args = table.pack(builder(axe, model, hrp.CFrame))
+	remote:InvokeServer(table.unpack(args, 1, args.n))
 end
 
 function Combat:InitExtra()
+	feature("KillAura", function(m)
+		local function getAxe()
+			local inv = LP:FindFirstChild("Inventory")
+			if not inv then return nil end
+			for _, item in ipairs(inv:GetChildren()) do
+				if classifyWeapon(item.Name) then return item end
+			end
+			return nil
+		end
+		local axe = getAxe()
+		if axe then
+			print("[KillAura] Đã tìm thấy vũ khí:", axe:GetFullName())
+		else
+			local inv = LP:FindFirstChild("Inventory")
+			if not inv then
+				warn("[KillAura] Không thấy LocalPlayer.Inventory - kiểm tra lại đường dẫn trong KillAura")
+			else
+				local names = {}
+				for _, c in ipairs(inv:GetChildren()) do names[#names + 1] = c.Name end
+				warn(("[KillAura] Không có vũ khí nào tên chứa Axe/Spear/Trident. Item hiện có: %s")
+					:format(table.concat(names, ", ")))
+			end
+		end
+		local acc = 1
+		m:Add(RunService.Heartbeat:Connect(function(dt)
+			acc += dt
+			if acc < State.Cfg.AttackInterval then return end
+			acc = 0
+
+			local _, hrp = me()
+			local folder = Workspace:FindFirstChild("Characters")
+			if not hrp or not folder then return end
+			if not axe or not axe.Parent then
+				axe = getAxe()
+			end
+
+			for _, hum in ipairs(folder:GetDescendants()) do
+				if hum:IsA("Humanoid") and hum.Health > 0 then
+					local model = hum.Parent
+					if model and model:IsA("Model") and model ~= LP.Character and not Players:GetPlayerFromCharacter(model) then
+						local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+						if root and (root.Position - hrp.Position).Magnitude <= State.Cfg.ScanRange then
+							pcall(Combat.KillAuraHook, axe, model)
+						end
+					end
+				end
+			end
+		end))
+	end)
+
 	for flag, kind in pairs({ LongLegs = "legs", LongHead = "head" }) do
 		feature(flag, function(m)
 			local acc = 1
@@ -1631,9 +936,7 @@ function Combat:InitExtra()
 			local r = snap[model]
 			if not r then return end
 			snap[model] = nil
-			if r.hum and r.hum.Parent then
-				pcall(function() r.hum.AutoRotate = r.ar end)
-			end
+			if r.hum.Parent then r.hum.AutoRotate = r.ar end
 		end
 		local acc = 0
 		m:Add(RunService.Heartbeat:Connect(function(dt)
@@ -1647,20 +950,14 @@ function Combat:InitExtra()
 				local known = snap[e.model]
 				if e.dist <= State.Cfg.ModRange or (known and e.dist <= State.Cfg.ModRange + 20) then
 					seen[e.model] = true
-					if not known and e.hum then
-						snap[e.model] = { hum = e.hum, ar = e.hum.AutoRotate }
-					end
-					if e.hum and e.hum.Parent then
-						e.hum.AutoRotate = false
-					end
-					if e.root and e.root.Parent then
-						local pos = e.root.Position
-						local away = Vector3.new(pos.X - hrp.Position.X, 0, pos.Z - hrp.Position.Z)
-						if away.Magnitude > 0.1 then
-							local dir = away.Unit
-							e.root.CFrame = CFrame.lookAt(pos, pos + dir)
-							if callHook then pcall(Combat.ModBackHook, e, dir) end
-						end
+					if not known then snap[e.model] = { hum = e.hum, ar = e.hum.AutoRotate } end
+					e.hum.AutoRotate = false
+					local pos = e.root.Position
+					local away = Vector3.new(pos.X - hrp.Position.X, 0, pos.Z - hrp.Position.Z)
+					if away.Magnitude > 0.1 then
+						local dir = away.Unit
+						e.root.CFrame = CFrame.lookAt(pos, pos + dir)
+						if callHook then pcall(Combat.ModBackHook, e, dir) end
 					end
 				end
 			end
@@ -1685,9 +982,7 @@ function Combat:InitExtra()
 			local c = cages[model]
 			if not c then return end
 			cages[model] = nil
-			for _, w in ipairs(c.parts) do
-				if w and w.Parent then w:Destroy() end
-			end
+			for _, w in ipairs(c.parts) do w:Destroy() end
 		end
 		local function make()
 			local parts = {}
@@ -1724,7 +1019,7 @@ function Combat:InitExtra()
 				local seen, count = {}, 0
 				for _, e in ipairs(Scanner.List) do
 					local c = cages[e.model]
-					if count < 25 and e.model and e.model.Parent and e.root and e.root.Parent and (e.dist <= State.Cfg.ModRange or (c and e.dist <= State.Cfg.ModRange + 20)) then
+					if count < 25 and (e.dist <= State.Cfg.ModRange or (c and e.dist <= State.Cfg.ModRange + 20)) then
 						count += 1
 						seen[e.model] = true
 						if not c then
@@ -1743,7 +1038,7 @@ function Combat:InitExtra()
 				end
 			end
 			for _, c in pairs(cages) do
-				if c.dim and c.root and c.root.Parent then layout(c, false) end
+				if c.dim and c.root.Parent then layout(c, false) end
 			end
 		end))
 		m:Add(function()
@@ -1756,25 +1051,19 @@ function Combat:InitExtra()
 		local function restore(model, rec, alive)
 			recs[model] = nil
 			for part, v in pairs(rec.cc) do
-				if part and part.Parent then
-					pcall(function()
-						part.CanCollide, part.Anchored = v.cc, v.an
-					end)
+				if part.Parent then
+					part.CanCollide, part.Anchored = v.cc, v.an
 				end
 			end
-			if rec.hum and rec.hum.Parent then
-				pcall(function() rec.hum.PlatformStand = rec.ps end)
-			end
-			if alive and model and model.Parent then
+			if rec.hum.Parent then rec.hum.PlatformStand = rec.ps end
+			if alive and model.Parent then
 				for part in pairs(rec.cc) do
-					if part and part.Parent then
-						pcall(function()
-							part.AssemblyLinearVelocity = Vector3.zero
-							part.AssemblyAngularVelocity = Vector3.zero
-						end)
+					if part.Parent then
+						part.AssemblyLinearVelocity = Vector3.zero
+						part.AssemblyAngularVelocity = Vector3.zero
 					end
 				end
-				pcall(function() model:PivotTo(rec.pivot) end)
+				model:PivotTo(rec.pivot)
 			end
 		end
 		local acc = 1
@@ -1783,7 +1072,7 @@ function Combat:InitExtra()
 			if acc >= 0.2 then
 				acc = 0
 				for _, e in ipairs(Scanner.List) do
-					if e.dist <= State.Cfg.ModRange and not recs[e.model] and e.hum and e.root then
+					if e.dist <= State.Cfg.ModRange and not recs[e.model] then
 						local rec = { hum = e.hum, root = e.root, ps = e.hum.PlatformStand, pivot = e.model:GetPivot(), cc = {}, vy = 15 }
 						for _, part in ipairs(e.model:GetDescendants()) do
 							if part:IsA("BasePart") then
@@ -1797,27 +1086,25 @@ function Combat:InitExtra()
 					end
 				end
 				for model, rec in pairs(recs) do
-					if model and model.Parent then
-						for _, part in ipairs(model:GetDescendants()) do
-							if part:IsA("BasePart") and not rec.cc[part] then
-								rec.cc[part] = { cc = part.CanCollide, an = part.Anchored }
-								part.CanCollide = false
-								part.Anchored = true
-							end
+					for _, part in ipairs(model:GetDescendants()) do
+						if part:IsA("BasePart") and not rec.cc[part] then
+							rec.cc[part] = { cc = part.CanCollide, an = part.Anchored }
+							part.CanCollide = false
+							part.Anchored = true
 						end
 					end
 				end
 			end
 			for model, rec in pairs(recs) do
 				local h = rec.hum
-				if not model or not model.Parent or not h or not h.Parent then
+				if not model.Parent or not h.Parent then
 					recs[model] = nil
 				elseif h.Health <= 0 then
 					restore(model, rec, false)
 				else
 					local r = rec.root
 					h.PlatformStand = true
-					if r and r.Parent then
+					if r.Parent then
 						rec.vy = math.min(rec.vy + Workspace.Gravity * dt, State.Cfg.FallSpeed)
 						model:PivotTo(model:GetPivot() - Vector3.new(0, rec.vy * dt, 0))
 						local killY = math.max(Workspace.FallenPartsDestroyHeight + 50, rec.pivot.Position.Y - 600)
@@ -1830,32 +1117,36 @@ function Combat:InitExtra()
 			end
 		end))
 		m:Add(function()
-			for model, rec in pairs(recs) do
-				local isAlive = rec.hum and rec.hum.Parent and rec.hum.Health > 0
-				restore(model, rec, isAlive)
-			end
+			for model, rec in pairs(recs) do restore(model, rec, rec.hum.Health > 0) end
 		end)
 	end)
 
-	feature("ModYeu", function(m)
+	local weakMaid
+	State:Bind("ModYeu", function(on)
+		if weakMaid then
+			weakMaid:Clean()
+			weakMaid = nil
+		end
+		if not on then return end
+		local wm = Maid.new()
+		weakMaid = wm
 		local hooked = {}
 		local function hook(tool)
 			if hooked[tool] then return end
 			hooked[tool] = true
-			m:Add(tool.Activated:Connect(function() Combat:WeakStrike() end))
+			wm:Add(tool.Activated:Connect(function() Combat:WeakStrike() end))
 		end
 		local function watch(char)
-			if not char then return end
 			for _, ch in ipairs(char:GetChildren()) do
 				if ch:IsA("Tool") then hook(ch) end
 			end
-			m:Add(char.ChildAdded:Connect(function(ch)
+			wm:Add(char.ChildAdded:Connect(function(ch)
 				if ch:IsA("Tool") then hook(ch) end
 			end))
 		end
 		if LP.Character then watch(LP.Character) end
-		m:Add(LP.CharacterAdded:Connect(watch))
-		m:Add(UIS.InputBegan:Connect(function(i, gp)
+		wm:Add(LP.CharacterAdded:Connect(watch))
+		wm:Add(UIS.InputBegan:Connect(function(i, gp)
 			if gp then return end
 			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
 				Combat:WeakStrike()
@@ -1878,9 +1169,7 @@ function Combat:InitExtra()
 			if not sn then return end
 			touchSnap[model] = nil
 			for part, v in pairs(sn) do
-				if part and part.Parent then
-					pcall(function() part.CanTouch = v end)
-				end
+				if part.Parent then part.CanTouch = v end
 			end
 		end
 		local _, _, h0 = me()
@@ -1912,7 +1201,7 @@ function Combat:InitExtra()
 			acc = 0
 			local near, mobs = {}, {}
 			for _, e in ipairs(Scanner.List) do
-				if e.dist <= State.Cfg.BarrierSize + 15 and e.model then
+				if e.dist <= State.Cfg.BarrierSize + 15 then
 					near[e.model] = true
 					mobs[#mobs + 1] = e
 					if not touchSnap[e.model] then
@@ -1939,6 +1228,25 @@ function Combat:InitExtra()
 	end)
 end
 
+function Combat:WeakStrike()
+	local _, hrp = me()
+	if not hrp then return end
+	local now = os.clock()
+	if now - (self._weakT or 0) < 0.15 then return end
+	self._weakT = now
+	local best, bestD, reach = nil, math.huge, State.Cfg.WeakReach
+	for model, rec in pairs(Mob.recs) do
+		if rec.mode == "half" and model.Parent and rec.hum.Health > 0 then
+			local d = (model:GetPivot().Position - hrp.Position).Magnitude
+			if d <= reach + 5 and d < bestD then best, bestD = model, d end
+		end
+	end
+	if best then
+		local rec = Mob.recs[best]
+		pcall(Combat.WeakHook, { model = best, hum = rec.hum, root = rec.hum.RootPart or best.PrimaryPart })
+	end
+end
+
 function Combat:Init()
 	local function tele(flag, place)
 		feature(flag, function(m)
@@ -1946,7 +1254,7 @@ function Combat:Init()
 				local _, hrp = me()
 				if not hrp then return end
 				local t = Combat:Pick(State.Cfg.ScanRange)
-				if not t or not t.root or not t.root.Parent then
+				if not t then
 					Combat:Hover(false)
 					return
 				end
@@ -1974,22 +1282,18 @@ function Combat:Init()
 	end)
 
 	feature("Aimbot", function(m)
-		local stepName = "DbgAimbot_" .. INSTANCE_TOKEN
-		RunService:BindToRenderStep(stepName, Enum.RenderPriority.Camera.Value + 1, function()
-			local c = getCamera()
+		RunService:BindToRenderStep("DbgAimbot", Enum.RenderPriority.Camera.Value + 1, function()
+			local c = cam()
 			if not c then return end
 			local t = Combat:Pick(State.Cfg.ScanRange)
-			if not t or not t.model or not t.model.Parent then return end
+			if not t then return end
 			local head = t.model:FindFirstChild("Head")
-			local aim = (head and head:IsA("BasePart") and head.Position) or (t.root and t.root.Position)
-			if not aim then return end
+			local aim = (head and head:IsA("BasePart") and head.Position) or t.root.Position
 			local pos = c.CFrame.Position
 			if (aim - pos).Magnitude < 0.5 then return end
 			c.CFrame = c.CFrame:Lerp(CFrame.lookAt(pos, aim), State.Cfg.AimSmooth)
 		end)
-		m:Add(function()
-			pcall(function() RunService:UnbindFromRenderStep(stepName) end)
-		end)
+		m:Add(function() RunService:UnbindFromRenderStep("DbgAimbot") end)
 	end)
 
 	feature("HitboxAllMod", function(m)
@@ -2062,7 +1366,10 @@ local function canDamagePlayer(pl, ch, hum)
 	end
 	if ok then
 		local okAttrImm, attrImm = pcall(function()
-			return (pl and (pl:GetAttribute("Invulnerable") == true or pl:GetAttribute("GodMode") == true or pl:GetAttribute("Immortal") == true or pl:GetAttribute("SafeZone") == true))
+			return pl:GetAttribute("Invulnerable") == true
+				or pl:GetAttribute("GodMode") == true
+				or pl:GetAttribute("Immortal") == true
+				or pl:GetAttribute("SafeZone") == true
 				or ch:GetAttribute("Invulnerable") == true
 				or ch:GetAttribute("GodMode") == true
 				or ch:GetAttribute("Immortal") == true
@@ -2118,9 +1425,9 @@ function Esp:CycleColor()
 	end
 	for _, rec in pairs(self.recs) do
 		if rec.hl then
-			pcall(function() rec.hl:Destroy() end)
+			rec.hl:Destroy()
 			rec.hl = nil
-			self.hlN = math.max(0, self.hlN - 1)
+			self.hlN -= 1
 		end
 	end
 	return self:GetColorName(), self:GetActiveColor(Color3.fromRGB(255, 235, 110))
@@ -2165,7 +1472,7 @@ end
 local RED = Color3.fromRGB(255, 70, 70)
 
 function Esp:Init(root)
-	self.gui = root:Add(new("ScreenGui", { Name = "DbgEsp", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 50 }, getUiParent()))
+	self.gui = root:Add(new("ScreenGui", { Name = "DbgEsp", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 50 }, PlayerGui))
 	HLFolder = root:Add(new("Folder", { Name = "DbgEspHL" }, Workspace))
 	self.folder = HLFolder
 	root:Add(RunService.RenderStepped:Connect(function(dt) self:Update(dt) end))
@@ -2174,7 +1481,7 @@ end
 function Esp:Comp(rec, key, on, make)
 	if not on then
 		if rec[key] then
-			pcall(function() rec[key]:Destroy() end)
+			rec[key]:Destroy()
 			rec[key] = nil
 		end
 		return nil
@@ -2185,15 +1492,11 @@ end
 
 function Esp:Kill(rec)
 	for _, k in ipairs({ "line", "box", "name", "dist" }) do
-		if rec[k] then
-			pcall(function() rec[k]:Destroy() end)
-			rec[k] = nil
-		end
+		if rec[k] then rec[k]:Destroy() end
 	end
 	if rec.hl then
-		pcall(function() rec.hl:Destroy() end)
-		rec.hl = nil
-		self.hlN = math.max(0, self.hlN - 1)
+		rec.hl:Destroy()
+		self.hlN -= 1
 	end
 end
 
@@ -2210,7 +1513,7 @@ function Esp:Draw(rec, e, dist, c, fl)
 	local rp = c:WorldToViewportPoint(e.root.Position)
 	local onScreen = rp.Z > 0
 
-	if (os.clock() - rec.mt) > 0.5 then
+	if os.clock() - rec.mt > 0.5 then
 		rec.center, rec.size = measure(e.model, e.root)
 		rec.mt = os.clock()
 	end
@@ -2307,7 +1610,7 @@ function Esp:Draw(rec, e, dist, c, fl)
 	end
 
 	if on("hl") then
-		if not rec.hl and self.hlN < self.hlMax and self.folder and self.folder.Parent then
+		if not rec.hl and self.hlN < self.hlMax then
 			rec.hl = mkHL(e.model, self.folder, activeHLColor)
 			self.hlN += 1
 		elseif rec.hl then
@@ -2315,9 +1618,9 @@ function Esp:Draw(rec, e, dist, c, fl)
 			rec.hl.OutlineColor = activeHLColor
 		end
 	elseif rec.hl then
-		pcall(function() rec.hl:Destroy() end)
+		rec.hl:Destroy()
 		rec.hl = nil
-		self.hlN = math.max(0, self.hlN - 1)
+		self.hlN -= 1
 	end
 end
 
@@ -2325,8 +1628,8 @@ local MOB_FL = { line = "EspLine", box = "EspBox", name = "EspName", dist = "Esp
 local PLAYER_FL = { line = "EspLinePlayer", box = "EspBoxPlayer", name = "EspNamePlayer", dist = "EspDistPlayer", hl = "HologramPlayer", color = Color3.fromRGB(255, 95, 95), hlColor = Color3.fromRGB(255, 95, 95) }
 
 function Esp:Update(dt)
-	local c = getCamera()
-	if not c or not self.gui or not self.gui.Parent then return end
+	local c = cam()
+	if not c then return end
 	local S = State
 	local _, hrp = me()
 	local function anyOn(fl)
@@ -2426,7 +1729,7 @@ function Esp:Update(dt)
 						local okHp, hp = pcall(function() return hum and hum.Health end)
 						local aliveHp = (hum == nil) or (okHp and type(hp) == "number" and hp > 0)
 						if ch and ch.Parent and r and r:IsA("BasePart") and r.Parent and aliveHp then
-							freshList[#freshList + 1] = { model = ch, hum = hum, root = r, player = pl, isTeammate = isSameTeam(pl) }
+							freshList[#freshList + 1] = { model = ch, hum = hum, root = r, player = pl, isTeammate = false }
 						end
 					end
 				end
@@ -2459,7 +1762,6 @@ function Esp:Cleanup()
 		self:Kill(rec)
 		self.recs[model] = nil
 	end
-	self.hlN = 0
 end
 
 -- ===================== MODULE: AimPlayer =====================
@@ -2492,7 +1794,7 @@ end
 
 function AimP:LocatePlayers(hrp)
 	local now = os.clock()
-	if (now - self._lastScan) < 0.05 and #self._candidates > 0 then
+	if now - self._lastScan < 0.05 and #self._candidates > 0 then
 		return self._candidates
 	end
 	self._lastScan = now
@@ -2574,44 +1876,41 @@ local function aimAt(c, pos, alpha)
 end
 
 function AimP:Init()
-	feature("TeamDebug", function(_)
+	feature("TeamDebug", function(m)
 		dumpTeams()
 	end)
 
 	feature("PAimbot", function(m)
-		local stepName = "DbgPAimbot_" .. INSTANCE_TOKEN
-		RunService:BindToRenderStep(stepName, Enum.RenderPriority.Camera.Value + 1, function()
-			local c = getCamera()
+		RunService:BindToRenderStep("DbgPAimbot", Enum.RenderPriority.Camera.Value + 1, function()
+			local c = cam()
 			local _, hrp = me()
 			if not c or not hrp then return end
 			local _, part = AimP:Target(c, hrp, "cur", true)
 			if part then aimAt(c, part.Position, State.Cfg.AimSmooth) end
 		end)
 		m:Add(function()
-			pcall(function() RunService:UnbindFromRenderStep(stepName) end)
+			RunService:UnbindFromRenderStep("DbgPAimbot")
 			AimP.cur = nil
 		end)
 	end)
 
 	feature("PAimlock", function(m)
-		local stepName = "DbgPAimlock_" .. INSTANCE_TOKEN
-		RunService:BindToRenderStep(stepName, Enum.RenderPriority.Camera.Value + 1, function()
-			local c = getCamera()
+		RunService:BindToRenderStep("DbgPAimlock", Enum.RenderPriority.Camera.Value + 1, function()
+			local c = cam()
 			local _, hrp = me()
 			if not c or not hrp then return end
 			local _, part = AimP:Target(c, hrp, "lock", false)
 			if part then aimAt(c, part.Position, 1) end
 		end)
 		m:Add(function()
-			pcall(function() RunService:UnbindFromRenderStep(stepName) end)
+			RunService:UnbindFromRenderStep("DbgPAimlock")
 			AimP.lock = nil
 		end)
 	end)
 
 	feature("PSilent", function(m)
 		_G.DbgSilentAim = function()
-			if not isInstanceActive() then return nil end
-			local c = getCamera()
+			local c = cam()
 			local _, hrp = me()
 			if not c or not hrp then return nil end
 			local pl, part = AimP:Target(c, hrp, "sil", true)
@@ -2619,13 +1918,13 @@ function AimP:Init()
 			return nil
 		end
 		m:Add(function()
-			if _G.DbgSilentAim then _G.DbgSilentAim = nil end
+			_G.DbgSilentAim = nil
 			AimP.sil = nil
 		end)
 	end)
 
 	feature("PFov", function(m)
-		local g = m:Add(new("ScreenGui", { Name = "DbgAimFov", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 60 }, getUiParent()))
+		local g = m:Add(new("ScreenGui", { Name = "DbgAimFov", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 60 }, PlayerGui))
 		local circle = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, BorderSizePixel = 0 }, g)
 		new("UICorner", { CornerRadius = UDim.new(1, 0) }, circle)
 		new("UIStroke", { Color = Color3.new(1, 1, 1), Thickness = 1.5, Transparency = 0.2 }, circle)
@@ -2638,7 +1937,6 @@ end
 
 -- ===================== MODULE: MovementAndWorld =====================
 local Move = { keyUp = false, keyDown = false, btnUp = false, btnDown = false }
-
 function Move:Vert()
 	local v = 0
 	if self.keyUp or self.btnUp then v += 1 end
@@ -2647,7 +1945,6 @@ function Move:Vert()
 end
 
 local NoClip = { reasons = {}, snap = {}, conn = nil }
-
 function NoClip:Set(reason, on)
 	self.reasons[reason] = on or nil
 	if next(self.reasons) then
@@ -2667,9 +1964,7 @@ function NoClip:Set(reason, on)
 		self.conn:Disconnect()
 		self.conn = nil
 		for p, v in pairs(self.snap) do
-			if p and p.Parent then
-				pcall(function() p.CanCollide = v end)
-			end
+			if p.Parent then p.CanCollide = v end
 		end
 		table.clear(self.snap)
 	end
@@ -2679,9 +1974,7 @@ local function groundY(hrp)
 	local rp = RaycastParams.new()
 	rp.FilterType = Enum.RaycastFilterType.Exclude
 	local fl = { LP.Character }
-	for _, x in ipairs(RayIgnore) do
-		if x and x.Parent then fl[#fl + 1] = x end
-	end
+	for _, x in ipairs(RayIgnore) do fl[#fl + 1] = x end
 	rp.FilterDescendantsInstances = fl
 	local r = Workspace:Raycast(hrp.Position, Vector3.new(0, -1000, 0), rp)
 	return r and r.Position.Y
@@ -2702,9 +1995,7 @@ local function flight(flag, mode)
 		m:Add(function()
 			local _, _, h = me()
 			local v = State:Take("fly_ps")
-			if h and h.Parent and v ~= nil then
-				pcall(function() h.PlatformStand = v end)
-			end
+			if h and v ~= nil then h.PlatformStand = v end
 		end)
 
 		local holdY = hrp.Position.Y
@@ -2717,7 +2008,7 @@ local function flight(flag, mode)
 
 		m:Add(RunService.Heartbeat:Connect(function(dt)
 			local _, r, h = me()
-			local c = getCamera()
+			local c = cam()
 			if not r or not h or not c or h.Health <= 0 then return end
 			local look = c.CFrame.LookVector
 			bg.CFrame = CFrame.Angles(0, math.atan2(-look.X, -look.Z), 0) * CFrame.Angles(tilt, 0, 0)
@@ -2752,7 +2043,6 @@ end
 local NV_PROPS = { "Brightness", "ClockTime", "FogStart", "FogEnd", "Ambient", "OutdoorAmbient", "GlobalShadows", "ExposureCompensation" }
 
 local World = {}
-
 function World:Init(root)
 	root:Add(UIS.InputBegan:Connect(function(i, gp)
 		if gp then return end
@@ -2783,9 +2073,7 @@ function World:Init(root)
 		m:Add(function()
 			local _, _, h = me()
 			local v = State:Take("WalkSpeed")
-			if h and h.Parent and v ~= nil then
-				pcall(function() h.WalkSpeed = v end)
-			end
+			if h and v ~= nil then h.WalkSpeed = v end
 		end)
 	end)
 
@@ -2794,7 +2082,7 @@ function World:Init(root)
 		m:Add(UIS.JumpRequest:Connect(function()
 			local _, r, h = me()
 			if not h or not r or h.Health <= 0 then return end
-			if (os.clock() - last) < 0.12 then return end
+			if os.clock() - last < 0.12 then return end
 			last = os.clock()
 			local st = h:GetState()
 			if st == Enum.HumanoidStateType.Freefall or st == Enum.HumanoidStateType.Jumping then
@@ -2835,13 +2123,9 @@ function World:Init(root)
 			end
 		end))
 		m:Add(function()
-			for k, v in pairs(orig) do
-				pcall(function() Lighting[k] = v end)
-			end
+			for k, v in pairs(orig) do Lighting[k] = v end
 			for a, v in pairs(atm) do
-				if a and a.Parent then
-					pcall(function() a.Density, a.Haze = v[1], v[2] end)
-				end
+				if a.Parent then a.Density, a.Haze = v[1], v[2] end
 			end
 		end)
 	end)
@@ -2869,7 +2153,7 @@ function World:Init(root)
 			local n = 0
 			for _, r in ipairs({ Workspace, Lighting }) do
 				for _, o in ipairs(r:GetDescendants()) do
-					if not alive or not root:IsAlive() then return end
+					if not alive then return end
 					trim(o)
 					n += 1
 					if n % 500 == 0 then task.wait() end
@@ -2881,13 +2165,9 @@ function World:Init(root)
 		m:Add(function()
 			alive = false
 			for _, r in ipairs(log) do
-				if r[1] and r[1].Parent then
-					pcall(function() r[1][r[2]] = r[3] end)
-				end
+				if r[1].Parent then pcall(function() r[1][r[2]] = r[3] end) end
 			end
-			if q then
-				pcall(function() settings().Rendering.QualityLevel = q end)
-			end
+			if q then pcall(function() settings().Rendering.QualityLevel = q end) end
 		end)
 	end)
 
@@ -2898,7 +2178,6 @@ function World:Init(root)
 		char:WaitForChild("HumanoidRootPart", 10)
 		char:WaitForChild("Humanoid", 10)
 		task.wait(0.3)
-		if not root:IsAlive() then return end
 		for _, f in ipairs(CHAR_FLAGS) do
 			if State:Get(f) then
 				State:Set(f, false)
@@ -2919,15 +2198,12 @@ local C = {
 	sliderTrack = Color3.fromRGB(58, 60, 76), sliderFill = Color3.fromRGB(80, 140, 235),
 }
 
-local function fmt(v)
-	return string.format("%g", math.floor(v * 100 + 0.5) / 100)
-end
+local function fmt(v) return string.format("%g", math.floor(v * 100 + 0.5) / 100) end
 
 local PAGES = {
-	{ "Auto Farm", {} },
-	{ "Pro", {} },
 	{ "Main", {
 		{ "t", "Kích hoạt Nút nổi", "FloatBtns" },
+		{ "t", "Kill Aura", "KillAura" },
 		{ "t", "Tele Dron", "TeleDron" },
 		{ "s", "Tele Dron - Khoảng cách an toàn", "SafeHeight" },
 		{ "t", "Tele Kill", "TeleKill" },
@@ -3000,217 +2276,20 @@ local PAGES = {
 		{ "t", "Fix Lag", "FixLag" },
 	} },
 	{ "Kéo Đồ", {} },
-	{ "Tele", {} },
 }
 
 local ALL_TOGGLES = {}
-do
-	local seenFlags = {}
-	for _, def in ipairs(PAGES) do
-		for _, r in ipairs(def[2]) do
-			if r[1] == "t" and r[3] ~= "FloatBtns" and not seenFlags[r[3]] then
-				seenFlags[r[3]] = true
-				ALL_TOGGLES[#ALL_TOGGLES + 1] = { r[2], r[3] }
-			end
+for _, def in ipairs(PAGES) do
+	for _, r in ipairs(def[2]) do
+		if r[1] == "t" and r[3] ~= "FloatBtns" then
+			ALL_TOGGLES[#ALL_TOGGLES + 1] = { r[2], r[3] }
 		end
 	end
 end
-
 do
 	local rows = {}
-	for _, t in ipairs(ALL_TOGGLES) do
-		rows[#rows + 1] = { "t", t[1], "FB_" .. t[2] }
-	end
+	for _, t in ipairs(ALL_TOGGLES) do rows[#rows + 1] = { "t", t[1], "FB_" .. t[2] } end
 	table.insert(PAGES, { "Btn sw", rows })
-end
-
-local function populateAutoFarmPage(root, page)
-	local infoRow = new("Frame", { Size = UDim2.new(1, -8, 0, 28), BackgroundColor3 = C.row, BorderSizePixel = 0 }, page)
-	new("UICorner", { CornerRadius = UDim.new(0, 6) }, infoRow)
-	local infoLabel = new("TextLabel", {
-		Text = "Auto Farm: Gỗ, Nhiên Liệu, Trồng Cây, Nghiền, Ăn, Nấu, Auto Days",
-		Font = Enum.Font.GothamBold,
-		TextSize = 11,
-		TextColor3 = C.text,
-		BackgroundTransparency = 1,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		Position = UDim2.fromOffset(8, 0),
-		Size = UDim2.new(1, -16, 1, 0),
-		TextTruncate = Enum.TextTruncate.AtEnd,
-	}, infoRow)
-
-	local function addFarmAction(labelText, fn)
-		local btn = new("TextButton", {
-			Text = labelText,
-			Font = Enum.Font.GothamBold,
-			TextSize = 12,
-			TextColor3 = C.text,
-			BackgroundColor3 = C.action,
-			Size = UDim2.new(1, -8, 0, 30),
-			TextTruncate = Enum.TextTruncate.AtEnd,
-		}, page)
-		new("UICorner", { CornerRadius = UDim.new(0, 6) }, btn)
-		root:Add(btn.MouseButton1Click:Connect(function()
-			btn.BackgroundColor3 = C.actionActive
-			task.spawn(function()
-				local ok, res = pcall(fn)
-				if type(res) == "string" then
-					infoLabel.Text = res
-				else
-					infoLabel.Text = ok and ("Đã chạy: " .. labelText) or ("Lỗi chạy: " .. labelText)
-				end
-				task.wait(0.2)
-				if btn and btn.Parent then btn.BackgroundColor3 = C.action end
-			end))
-		end))
-	end
-
-	local function addFarmToggle(labelText, flagKey)
-		local row = new("Frame", { Size = UDim2.new(1, -8, 0, 30), BackgroundColor3 = C.row, BorderSizePixel = 0 }, page)
-		new("UICorner", { CornerRadius = UDim.new(0, 6) }, row)
-		new("TextLabel", {
-			Text = labelText,
-			Font = Enum.Font.Gotham,
-			TextSize = 12,
-			TextColor3 = C.text,
-			BackgroundTransparency = 1,
-			TextXAlignment = Enum.TextXAlignment.Left,
-			Position = UDim2.fromOffset(8, 0),
-			Size = UDim2.new(1, -76, 1, 0),
-			TextTruncate = Enum.TextTruncate.AtEnd,
-		}, row)
-		local b = new("TextButton", {
-			Font = Enum.Font.GothamBold,
-			TextSize = 12,
-			TextColor3 = C.text,
-			Size = UDim2.fromOffset(56, 22),
-			Position = UDim2.new(1, -62, 0, 4),
-		}, row)
-		new("UICorner", { CornerRadius = UDim.new(0, 5) }, b)
-		local function refresh()
-			local on = ProEngine:Get(flagKey)
-			b.Text = on and "ON" or "OFF"
-			b.BackgroundColor3 = on and C.on or C.off
-		end
-		refresh()
-		ProEngine:Bind("*", function(k)
-			if k == flagKey then refresh() end
-		end)
-		root:Add(b.MouseButton1Click:Connect(function()
-			ProEngine:Set(flagKey, not ProEngine:Get(flagKey))
-			infoLabel.Text = labelText .. ": " .. (ProEngine:Get(flagKey) and "ON" or "OFF")
-		end))
-	end
-
-	addFarmAction("Chạy Auto Farm Gỗ (Cầm rìu)", function()
-		return ProEngine:RunAutoFarmTrees()
-	end)
-	addFarmToggle("Tự Động Đổ Nhiên Liệu Lửa Trại", "AutoFuel")
-	addFarmToggle("Tự Động Trồng Cây Non (Sapling)", "AutoPlant")
-	addFarmToggle("Tự Động Nghiền Phế Liệu", "AutoCompress")
-	addFarmToggle("Tự Động Ăn Uống", "AutoConsume")
-	addFarmToggle("Tự Động Nấu Thức Ăn", "AutoCook")
-	addFarmAction("Nấu Tất Cả Thịt Ngay (Cook Meat)", function()
-		local n = ProEngine:CookAllMeatNow()
-		return "Đã chuyển thịt tới lửa: " .. tostring(n)
-	end)
-	addFarmToggle("Auto Days (Treo Ngày Tự Động)", "AutoDays")
-end
-
-local function populateProPage(root, page)
-	local infoRow = new("Frame", { Size = UDim2.new(1, -8, 0, 28), BackgroundColor3 = C.row, BorderSizePixel = 0 }, page)
-	new("UICorner", { CornerRadius = UDim.new(0, 6) }, infoRow)
-	local infoLabel = new("TextLabel", {
-		Text = "Pro: God Mode, Auto Farm, Nấu/Ăn, Auto Days, Kill Aura",
-		Font = Enum.Font.GothamBold,
-		TextSize = 11,
-		TextColor3 = C.text,
-		BackgroundTransparency = 1,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		Position = UDim2.fromOffset(8, 0),
-		Size = UDim2.new(1, -16, 1, 0),
-		TextTruncate = Enum.TextTruncate.AtEnd,
-	}, infoRow)
-
-	local function addProToggle(labelText, flagKey)
-		local row = new("Frame", { Size = UDim2.new(1, -8, 0, 30), BackgroundColor3 = C.row, BorderSizePixel = 0 }, page)
-		new("UICorner", { CornerRadius = UDim.new(0, 6) }, row)
-		new("TextLabel", {
-			Text = labelText,
-			Font = Enum.Font.Gotham,
-			TextSize = 12,
-			TextColor3 = C.text,
-			BackgroundTransparency = 1,
-			TextXAlignment = Enum.TextXAlignment.Left,
-			Position = UDim2.fromOffset(8, 0),
-			Size = UDim2.new(1, -76, 1, 0),
-			TextTruncate = Enum.TextTruncate.AtEnd,
-		}, row)
-		local b = new("TextButton", {
-			Font = Enum.Font.GothamBold,
-			TextSize = 12,
-			TextColor3 = C.text,
-			Size = UDim2.fromOffset(56, 22),
-			Position = UDim2.new(1, -62, 0, 4),
-		}, row)
-		new("UICorner", { CornerRadius = UDim.new(0, 5) }, b)
-		local function refresh()
-			local on = ProEngine:Get(flagKey)
-			b.Text = on and "ON" or "OFF"
-			b.BackgroundColor3 = on and C.on or C.off
-		end
-		refresh()
-		ProEngine:Bind("*", function(k)
-			if k == flagKey then refresh() end
-		end)
-		root:Add(b.MouseButton1Click:Connect(function()
-			ProEngine:Set(flagKey, not ProEngine:Get(flagKey))
-			infoLabel.Text = labelText .. ": " .. (ProEngine:Get(flagKey) and "ON" or "OFF")
-		end))
-	end
-
-	addProToggle("NPC God Mode (Chặn đòn NPC)", "NpcGod")
-	addProToggle("Pro Kill Aura (Bán kính 100)", "ProKillAura")
-end
-
-local function populateTeleportPage(root, page)
-	local infoRow = new("Frame", { Size = UDim2.new(1, -8, 0, 28), BackgroundColor3 = C.row, BorderSizePixel = 0 }, page)
-	new("UICorner", { CornerRadius = UDim.new(0, 6) }, infoRow)
-	local infoLabel = new("TextLabel", {
-		Text = "Chọn địa điểm để dịch chuyển tức thì",
-		Font = Enum.Font.GothamBold,
-		TextSize = 12,
-		TextColor3 = C.text,
-		BackgroundTransparency = 1,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		Position = UDim2.fromOffset(8, 0),
-		Size = UDim2.new(1, -16, 1, 0),
-		TextTruncate = Enum.TextTruncate.AtEnd,
-	}, infoRow)
-
-	for _, act in ipairs(TELE_ACTIONS) do
-		local labelText, fn = act[1], act[2]
-		local btn = new("TextButton", {
-			Text = labelText,
-			Font = Enum.Font.GothamBold,
-			TextSize = 12,
-			TextColor3 = C.text,
-			BackgroundColor3 = C.row,
-			Size = UDim2.new(1, -8, 0, 30),
-			TextTruncate = Enum.TextTruncate.AtEnd,
-		}, page)
-		new("UICorner", { CornerRadius = UDim.new(0, 6) }, btn)
-		root:Add(btn.MouseButton1Click:Connect(function()
-			local ok = false
-			pcall(function() ok = fn() end)
-			btn.BackgroundColor3 = ok and C.actionActive or C.off
-			infoLabel.Text = ok and ("Đã dịch chuyển: " .. labelText) or ("Không tìm thấy mục tiêu: " .. labelText)
-			task.spawn(function()
-				task.wait(0.2)
-				if btn and btn.Parent then btn.BackgroundColor3 = C.row end
-			end)
-		end))
-	end
 end
 
 local function populateBringsItemsPage(root, page)
@@ -3278,7 +2357,7 @@ local function populateBringsItemsPage(root, page)
 			end)
 			refreshCustomItemCount()
 			task.wait(0.15)
-			if customBtn and customBtn.Parent then customBtn.BackgroundColor3 = C.action end
+			if customBtn.Parent then customBtn.BackgroundColor3 = C.action end
 		end)
 	end))
 
@@ -3299,7 +2378,7 @@ local function populateBringsItemsPage(root, page)
 			task.spawn(function()
 				BringsItems:BringFromFolder(folderGetter(), predicate, delayEach)
 				task.wait(0.15)
-				if btn and btn.Parent then btn.BackgroundColor3 = C.row end
+				if btn.Parent then btn.BackgroundColor3 = C.row end
 			end)
 		end))
 	end
@@ -3325,7 +2404,7 @@ local function createSliderRow(root, page, label, key)
 	}, row)
 
 	local valLabel = new("TextLabel", {
-		Text = fmt(State.Cfg[key] or minVal),
+		Text = fmt(State.Cfg[key]),
 		Font = Enum.Font.GothamBold,
 		TextSize = 12,
 		TextColor3 = C.text,
@@ -3362,7 +2441,7 @@ local function createSliderRow(root, page, label, key)
 	new("UICorner", { CornerRadius = UDim.new(1, 0) }, knob)
 
 	local function syncVisual()
-		local cur = State.Cfg[key] or minVal
+		local cur = State.Cfg[key]
 		local alpha = clamp((cur - minVal) / math.max(maxVal - minVal, 1e-6), 0, 1)
 		fill.Size = UDim2.new(alpha, 0, 1, 0)
 		knob.Position = UDim2.new(alpha, 0, 0.5, 0)
@@ -3408,66 +2487,9 @@ local function createSliderRow(root, page, label, key)
 	return title
 end
 
-local function createToggleRow(root, page, label, key)
-	local row = new("Frame", { Size = UDim2.new(1, -8, 0, 30), BackgroundColor3 = C.row, BorderSizePixel = 0 }, page)
-	new("UICorner", { CornerRadius = UDim.new(0, 6) }, row)
-	new("TextLabel", {
-		Text = label,
-		Font = Enum.Font.Gotham,
-		TextSize = 12,
-		TextColor3 = C.text,
-		BackgroundTransparency = 1,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		Position = UDim2.fromOffset(8, 0),
-		Size = UDim2.new(1, -76, 1, 0),
-		TextTruncate = Enum.TextTruncate.AtEnd,
-	}, row)
-
-	local b = new("TextButton", {
-		Font = Enum.Font.GothamBold,
-		TextSize = 12,
-		TextColor3 = C.text,
-		Size = UDim2.fromOffset(56, 22),
-		Position = UDim2.new(1, -62, 0, 4),
-	}, row)
-	new("UICorner", { CornerRadius = UDim.new(0, 5) }, b)
-	local function refresh()
-		local on = State:Get(key)
-		b.Text = on and "ON" or "OFF"
-		b.BackgroundColor3 = on and C.on or C.off
-	end
-	refresh()
-	State:Bind("*", function(f)
-		if f == key then refresh() end
-	end)
-	root:Add(b.MouseButton1Click:Connect(function()
-		State:Set(key, not State:Get(key))
-	end))
-end
-
 function UI:Build(root, onClose)
-	local vs = getViewport()
-	local panelW = math.clamp(vs.X - 24, 280, 440)
-	local panelH = math.clamp(vs.Y - 68, 220, 420)
-	local startX = math.clamp(16, 4, math.max(4, vs.X - panelW - 4))
-	local startY = math.clamp(56, 4, math.max(4, vs.Y - panelH - 4))
-
-	local gui = root:Add(new("ScreenGui", {
-		Name = "DbgPanel",
-		ResetOnSpawn = false,
-		DisplayOrder = 999,
-		IgnoreGuiInset = true,
-		Enabled = true,
-		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-	}, getUiParent()))
-	local main = new("Frame", {
-		Size = UDim2.fromOffset(panelW, panelH),
-		Position = UDim2.fromOffset(startX, startY),
-		BackgroundColor3 = C.bg,
-		BorderSizePixel = 0,
-		Active = true,
-		Visible = true,
-	}, gui)
+	local gui = root:Add(new("ScreenGui", { Name = "DbgPanel", ResetOnSpawn = false, DisplayOrder = 100, IgnoreGuiInset = true }, PlayerGui))
+	local main = new("Frame", { Size = UDim2.fromOffset(440, 420), Position = UDim2.fromOffset(16, 60), BackgroundColor3 = C.bg, BorderSizePixel = 0, Active = true }, gui)
 	new("UICorner", { CornerRadius = UDim.new(0, 8) }, main)
 
 	local bar = new("Frame", { Size = UDim2.new(1, 0, 0, 32), BackgroundColor3 = C.bar, BorderSizePixel = 0 }, main)
@@ -3489,7 +2511,7 @@ function UI:Build(root, onClose)
 	}, body)
 	new("UIListLayout", { FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, 3) }, tabBar)
 
-	local dragging, dragStart, startPos = false, nil, nil
+	local dragging, dragStart, startPos
 	root:Add(bar.InputBegan:Connect(function(i)
 		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
 			dragging, dragStart, startPos = true, i.Position, main.Position
@@ -3509,22 +2531,16 @@ function UI:Build(root, onClose)
 	root:Add(btnCollapse.MouseButton1Click:Connect(function()
 		collapsed = not collapsed
 		body.Visible = not collapsed
-		main.Size = collapsed and UDim2.fromOffset(panelW, 32) or UDim2.fromOffset(panelW, panelH)
+		main.Size = collapsed and UDim2.fromOffset(440, 32) or UDim2.fromOffset(440, 420)
 		btnCollapse.Text = collapsed and "+" or "–"
 	end))
-	root:Add(btnClose.MouseButton1Click:Connect(function()
-		if type(onClose) == "function" then
-			onClose()
-		end
-	end))
+	root:Add(btnClose.MouseButton1Click:Connect(onClose))
 
 	local pages, tabs = {}, {}
 	local function showTab(name)
 		for n, p in pairs(pages) do
 			p.Visible = (n == name)
-			if tabs[n] then
-				tabs[n].BackgroundColor3 = (n == name) and C.tabOn or C.tab
-			end
+			tabs[n].BackgroundColor3 = (n == name) and C.tabOn or C.tab
 		end
 	end
 
@@ -3544,12 +2560,6 @@ function UI:Build(root, onClose)
 
 		if name == "Kéo Đồ" then
 			populateBringsItemsPage(root, page)
-		elseif name == "Tele" then
-			populateTeleportPage(root, page)
-		elseif name == "Auto Farm" then
-			populateAutoFarmPage(root, page)
-		elseif name == "Pro" then
-			populateProPage(root, page)
 		elseif name == "Esp Model" or name == "Player" then
 			local colorRow = new("Frame", { Size = UDim2.new(1, -8, 0, 30), BackgroundColor3 = C.row, BorderSizePixel = 0 }, page)
 			new("UICorner", { CornerRadius = UDim.new(0, 6) }, colorRow)
@@ -3600,8 +2610,26 @@ function UI:Build(root, onClose)
 				local kind, label, key = r[1], r[2], r[3]
 				if kind == "s" then
 					createSliderRow(root, page, label, key)
-				elseif kind == "t" then
-					createToggleRow(root, page, label, key)
+				else
+					local row = new("Frame", { Size = UDim2.new(1, -8, 0, 30), BackgroundColor3 = C.row, BorderSizePixel = 0 }, page)
+					new("UICorner", { CornerRadius = UDim.new(0, 6) }, row)
+					new("TextLabel", { Text = label, Font = Enum.Font.Gotham, TextSize = 12, TextColor3 = C.text, BackgroundTransparency = 1, TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.fromOffset(8, 0), Size = UDim2.new(1, -76, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd }, row)
+
+					if kind == "t" then
+						local b = new("TextButton", { Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = C.text, Size = UDim2.fromOffset(56, 22), Position = UDim2.new(1, -62, 0, 4) }, row)
+						new("UICorner", { CornerRadius = UDim.new(0, 5) }, b)
+						local function refresh()
+							local on = State:Get(key)
+							b.Text = on and "ON" or "OFF"
+							b.BackgroundColor3 = on and C.on or C.off
+						end
+						refresh()
+						State:Bind("*", function(f) if f == key then refresh() end end)
+						root:Add(b.MouseButton1Click:Connect(function() State:Set(key, not State:Get(key)) end))
+					else
+						createSliderRow(root, page, label, key)
+						row:Destroy()
+					end
 				end
 			end
 		else
@@ -3609,8 +2637,26 @@ function UI:Build(root, onClose)
 				local kind, label, key = r[1], r[2], r[3]
 				if kind == "s" then
 					createSliderRow(root, page, label, key)
-				elseif kind == "t" then
-					createToggleRow(root, page, label, key)
+				else
+					local row = new("Frame", { Size = UDim2.new(1, -8, 0, 30), BackgroundColor3 = C.row, BorderSizePixel = 0 }, page)
+					new("UICorner", { CornerRadius = UDim.new(0, 6) }, row)
+					new("TextLabel", { Text = label, Font = Enum.Font.Gotham, TextSize = 12, TextColor3 = C.text, BackgroundTransparency = 1, TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.fromOffset(8, 0), Size = UDim2.new(1, -76, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd }, row)
+
+					if kind == "t" then
+						local b = new("TextButton", { Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = C.text, Size = UDim2.fromOffset(56, 22), Position = UDim2.new(1, -62, 0, 4) }, row)
+						new("UICorner", { CornerRadius = UDim.new(0, 5) }, b)
+						local function refresh()
+							local on = State:Get(key)
+							b.Text = on and "ON" or "OFF"
+							b.BackgroundColor3 = on and C.on or C.off
+						end
+						refresh()
+						State:Bind("*", function(f) if f == key then refresh() end end)
+						root:Add(b.MouseButton1Click:Connect(function() State:Set(key, not State:Get(key)) end))
+					else
+						createSliderRow(root, page, label, key)
+						row:Destroy()
+					end
 				end
 			end
 		end
@@ -3641,23 +2687,17 @@ local floatOrder = 0
 local DEFAULT_FLOAT = { AllModIm = true, FlyAir = true, FlyDown = true, NoClip = true }
 
 function UI:Floating(root)
-	floatOrder = 0
-	local gui = root:Add(new("ScreenGui", { Name = "DbgFloat", ResetOnSpawn = false, DisplayOrder = 1000, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Enabled = State:Get("FloatBtns") }, getUiParent()))
-	State:Bind("FloatBtns", function(on)
-		if gui and gui.Parent then
-			gui.Enabled = on
-		end
-	end)
+	local gui = root:Add(new("ScreenGui", { Name = "DbgFloat", ResetOnSpawn = false, DisplayOrder = 110, IgnoreGuiInset = true, Enabled = State:Get("FloatBtns") }, PlayerGui))
+	State:Bind("FloatBtns", function(on) gui.Enabled = on end)
 	local W, H = 76, 46
 
 	local function makeFloatButton(label, flag)
-		local fbFlag = "FB_" .. flag
-		feature(fbFlag, function(m)
+		feature("FB_" .. flag, function(m)
 			local pos = FloatPos[flag]
 			if not pos then
-				local vs = getViewport()
+				local vs = (cam() and cam().ViewportSize) or Vector2.new(800, 600)
 				local col, row = math.floor(floatOrder / 3), floatOrder % 3
-				pos = UDim2.fromOffset(math.max(0, vs.X - W - 16 - col * (W + 8)), 70 + row * (H + 8))
+				pos = UDim2.fromOffset(vs.X - W - 16 - col * (W + 8), 70 + row * (H + 8))
 				floatOrder += 1
 			end
 			local b = m:Add(new("TextButton", {
@@ -3703,11 +2743,7 @@ function UI:Floating(root)
 					end
 				end
 			end))
-			m:Add(function()
-				if b and b.Parent then
-					FloatPos[flag] = b.Position
-				end
-			end)
+			m:Add(function() FloatPos[flag] = b.Position end)
 		end)
 	end
 
@@ -3723,36 +2759,20 @@ end
 local root = Maid.new()
 
 local function shutdown()
-	if _G.DbgPanelActiveToken == INSTANCE_TOKEN then
-		_G.DbgPanelActiveToken = nil
-	end
 	local names = {}
 	for f in pairs(State.Flags) do names[#names + 1] = f end
 	for _, f in ipairs(names) do State:Set(f, false) end
-	ProEngine:ResetAll()
-	for flag, m in pairs(Features) do
-		if m then pcall(function() m:Clean() end) end
-		Features[flag] = nil
-	end
 	Esp:Cleanup()
 	root:Clean()
 end
 
-local function safeRun(name, fn)
-	local ok, err = pcall(fn)
-	if not ok then
-		warn("[DebugPanel] Lỗi ở " .. tostring(name) .. ": " .. tostring(err))
-	end
-end
-
-safeRun("UI:Build", function() UI:Build(root, shutdown) end)
-safeRun("UI:Floating", function() UI:Floating(root) end)
-safeRun("ProEngine:Init", function() ProEngine:Init(root) end)
-safeRun("Scanner:Init", function() Scanner:Init(root) end)
-safeRun("Esp:Init", function() Esp:Init(root) end)
-safeRun("Combat:Init", function() Combat:Init() end)
-safeRun("Combat:InitExtra", function() Combat:InitExtra() end)
-safeRun("AimP:Init", function() AimP:Init() end)
-safeRun("World:Init", function() World:Init(root) end)
+Scanner:Init(root)
+Esp:Init(root)
+Combat:Init()
+Combat:InitExtra()
+AimP:Init()
+World:Init(root)
+UI:Build(root, shutdown)
+UI:Floating(root)
 
 print("[DebugPanel + Brings Items] Sẵn sàng. Phím E/Q hoặc nút ▲▼ để lên/xuống khi bay.")
