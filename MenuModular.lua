@@ -1195,36 +1195,9 @@ task.spawn(function()
 end)
 
 -- =========================================================
--- TAB TIỆN ÍCH (CHỈ SỐ, HIỂN THỊ + ALL MOD IM, FLY AIR, FLY DOWN, SPEED)
+-- TAB TIỆN ÍCH (CHỈ SỐ, HIỂN THỊ + ALL MOD IM, FLY AIR, FLY DOWN, SPEED MODULE)
 -- =========================================================
 safeCall(Tabs.Misc, "Section", { Title = "Chỉ Số & Hiển Thị" })
-
-getgenv().speedEnabled = false
-getgenv().speedValue = 28
-
-safeCall(Tabs.Misc, "Toggle", {
-    Title = "Tăng Tốc Chạy",
-    Default = false,
-    Callback = function(v)
-        getgenv().speedEnabled = v
-        local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid")
-        if hum then hum.WalkSpeed = v and getgenv().speedValue or 16 end
-        refreshAllFloatingButtons()
-    end
-})
-
-safeCall(Tabs.Misc, "Slider", {
-    Title = "Tốc Độ Chạy",
-    Value = {Min = 16, Max = 600, Default = 28},
-    Step = 1,
-    Callback = function(val)
-        getgenv().speedValue = tonumber(val) or 28
-        if getgenv().speedEnabled then
-            local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid")
-            if hum then hum.WalkSpeed = getgenv().speedValue end
-        end
-    end
-})
 
 getgenv().jpEnabled = false
 getgenv().jpValue = 60
@@ -2355,21 +2328,9 @@ local floatDefinitions = {
     { id = "AllModIm", label = "All Mod IM", defaultPos = UDim2.fromOffset(350, 70), getState = function() return modImEnabled end, setState = setModImState },
     { id = "FlyAir", label = "Fly Air", defaultPos = UDim2.fromOffset(350, 120), getState = function() return flyAirEnabled end, setState = setFlyAirState },
     { id = "FlyDown", label = "Fly Down", defaultPos = UDim2.fromOffset(350, 170), getState = function() return flyDownEnabled end, setState = setFlyDownState },
-    { id = "SpeedMod", label = "Speed (32)", defaultPos = UDim2.fromOffset(350, 220), getState = function() return speedModEnabled end, setState = setSpeedModState },
+    { id = "SpeedMod", label = "Speed Module", defaultPos = UDim2.fromOffset(350, 220), getState = function() return speedModEnabled end, setState = setSpeedModState },
 
-    -- Tiện ích gốc
-    {
-        id = "SpeedHack",
-        label = "Tăng Tốc Chạy",
-        defaultPos = UDim2.fromOffset(210, 70),
-        getState = function() return getgenv().speedEnabled end,
-        setState = function(v)
-            getgenv().speedEnabled = v
-            local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid")
-            if hum then hum.WalkSpeed = v and getgenv().speedValue or 16 end
-            refreshAllFloatingButtons()
-        end
-    },
+    -- Tiện ích gốc còn lại
     {
         id = "JumpPower",
         label = "Tăng Lực Nhảy",
