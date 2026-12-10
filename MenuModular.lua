@@ -1,5 +1,5 @@
 --[[
-	DEBUG PANEL + BRINGS ITEMS + HITBOX PLAYER v12 (LocalScript)
+	DEBUG PANEL + BRINGS ITEMS + HITBOX PLAYER v13 (LocalScript)
 	Giữ nguyên toàn bộ chức năng, tab gốc (Main / Model / Aim Player / Esp Model / Player / Khác / Btn sw)
 	và tab "Brings Items", giữ thanh Tab dọc nằm ở bên trái,
 	bổ sung chức năng Hitbox Player tùy chỉnh thanh kéo vào tab Aim Player.
@@ -188,8 +188,8 @@ local function isSameTeam(pl)
 		end
 	end
 
-	-- 4. Kiểm tra Attribute / ValueObject / Hook / Visual Marker
-	local a, b = teamKey(LP, true), teamKey(pl, true)
+	-- 4. Kiểm tra Attribute / ValueObject / Hook / Visual Marker (dùng cache mặc định để tránh quét lại liên tục)
+	local a, b = teamKey(LP, false), teamKey(pl, false)
 	if a ~= nil and b ~= nil then
 		if a:sub(1, 15) == "neutral_player:" or b:sub(1, 15) == "neutral_player:" then
 			return false
@@ -1328,6 +1328,8 @@ function Combat:Init()
 end
 
 -- ===================== MODULE: EspEngine =====================
+local _dmgCache = {}
+
 local function canDamagePlayer(pl, ch, hum)
 	if not ch or not ch.Parent or not hum or not hum.Parent then
 		return false
@@ -1344,31 +1346,46 @@ local function canDamagePlayer(pl, ch, hum)
 	if okFF and ff ~= nil then
 		return false
 	end
+
+	local now = os.clock()
+	local key = pl or ch
+	local cached = _dmgCache[key]
+	if cached and cached.ch == ch and (now - cached.t) < 0.25 then
+		return cached.ok
+	end
+
+	local ok = true
 	for _, d in ipairs(ch:GetDescendants()) do
 		if d:IsA("ForceField") then
-			return false
+			ok = false
+			break
 		end
 		if d:IsA("BoolValue") then
 			local low = string.lower(d.Name)
 			if (low:find("god") or low:find("invuln") or low:find("immortal") or low:find("safe")) and d.Value == true then
-				return false
+				ok = false
+				break
 			end
 		end
 	end
-	local okAttrImm, attrImm = pcall(function()
-		return pl:GetAttribute("Invulnerable") == true
-			or pl:GetAttribute("GodMode") == true
-			or pl:GetAttribute("Immortal") == true
-			or pl:GetAttribute("SafeZone") == true
-			or ch:GetAttribute("Invulnerable") == true
-			or ch:GetAttribute("GodMode") == true
-			or ch:GetAttribute("Immortal") == true
-			or ch:GetAttribute("SafeZone") == true
-	end)
-	if okAttrImm and attrImm then
-		return false
+	if ok then
+		local okAttrImm, attrImm = pcall(function()
+			return pl:GetAttribute("Invulnerable") == true
+				or pl:GetAttribute("GodMode") == true
+				or pl:GetAttribute("Immortal") == true
+				or pl:GetAttribute("SafeZone") == true
+				or ch:GetAttribute("Invulnerable") == true
+				or ch:GetAttribute("GodMode") == true
+				or ch:GetAttribute("Immortal") == true
+				or ch:GetAttribute("SafeZone") == true
+		end)
+		if okAttrImm and attrImm then
+			ok = false
+		end
 	end
-	return true
+
+	_dmgCache[key] = { ch = ch, ok = ok, t = now }
+	return ok
 end
 
 
@@ -1699,34 +1716,50 @@ end
 			end
 		end
 		if anyOn(PLAYER_FL) then
-			local skipTeammates = S:Get("EspTeam") == true
-			local strictEnemyDamage = S:Get("EspEnemyOnly") == true
-			for _, pl in ipairs(Players:GetPlayers()) do
-				if pl ~= LP and pl.Parent then
-					local isTeammate = isSameTeam(pl)
-					if not (skipTeammates and isTeammate) then
-						local ch = pl.Character
-						local hum = ch and ch.Parent and ch:FindFirstChildOfClass("Humanoid")
-						local r = ch and (
-							ch:FindFirstChild("HumanoidRootPart")
-							or ch:FindFirstChild("UpperTorso")
-							or ch:FindFirstChild("Torso")
-							or ch:FindFirstChild("Head")
-							or ch.PrimaryPart
-							or ch:FindFirstChildWhichIsA("BasePart")
-						)
-						local okHp, hp = pcall(function() return hum and hum.Health end)
-						local aliveHp = (hum == nil) or (okHp and type(hp) == "number" and hp > 0)
-						local damageOk = (not strictEnemyDamage) or (hum and canDamagePlayer(pl, ch, hum))
-						if ch and ch.Parent and r and r:IsA("BasePart") and r.Parent and aliveHp and damageOk then
-							local dist = (r.Position - hrp.Position).Magnitude
-							if dist <= S.Cfg.ScanRange then
-								track({ model = ch, hum = hum, root = r, player = pl, isTeammate = isTeammate }, dist, PLAYER_FL, "player")
+			self._pAcc = (self._pAcc or 0) + (dt or 0)
+			self._pCache = self._pCache or {}
+			if self._pAcc >= 0.065 then
+				self._pAcc = 0
+				local skipTeammates = S:Get("EspTeam") == true
+				local strictEnemyDamage = S:Get("EspEnemyOnly") == true
+				local freshList = {}
+				for _, pl in ipairs(Players:GetPlayers()) do
+					if pl ~= LP and pl.Parent then
+						local isTeammate = isSameTeam(pl)
+						if not (skipTeammates and isTeammate) then
+							local ch = pl.Character
+							local hum = ch and ch.Parent and ch:FindFirstChildOfClass("Humanoid")
+							local r = ch and (
+								ch:FindFirstChild("HumanoidRootPart")
+								or ch:FindFirstChild("UpperTorso")
+								or ch:FindFirstChild("Torso")
+								or ch:FindFirstChild("Head")
+								or ch.PrimaryPart
+								or ch:FindFirstChildWhichIsA("BasePart")
+							)
+							local okHp, hp = pcall(function() return hum and hum.Health end)
+							local aliveHp = (hum == nil) or (okHp and type(hp) == "number" and hp > 0)
+							local damageOk = (not strictEnemyDamage) or (hum and canDamagePlayer(pl, ch, hum))
+							if ch and ch.Parent and r and r:IsA("BasePart") and r.Parent and aliveHp and damageOk then
+								freshList[#freshList + 1] = { model = ch, hum = hum, root = r, player = pl, isTeammate = isTeammate }
 							end
 						end
 					end
 				end
+				self._pCache = freshList
 			end
+			for _, entry in ipairs(self._pCache) do
+				local r = entry.root
+				local ch = entry.model
+				if ch and ch.Parent and r and r:IsA("BasePart") and r.Parent then
+					local dist = (r.Position - hrp.Position).Magnitude
+					if dist <= S.Cfg.ScanRange then
+						track(entry, dist, PLAYER_FL, "player")
+					end
+				end
+			end
+		else
+			self._pCache = nil
 		end
 	end
 	for model, rec in pairs(self.recs) do
