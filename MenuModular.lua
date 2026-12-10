@@ -171,22 +171,30 @@ local function isSameTeam(pl)
 	if not pl then return false end
 	if pl == LP then return true end
 
-	-- 1. Kiểm tra Roblox Team chuẩn
+	-- 1. Nếu cả hai đều có Team object chuẩn: so sánh trực tiếp
 	if LP.Team ~= nil and pl.Team ~= nil then
 		return LP.Team == pl.Team
 	end
 
-	-- 2. Kiểm tra TeamColor (khi không ở chế độ Neutral rõ ràng)
+	-- 2. Nếu một bên có Team và bên kia không có Team: khác đội
+	if (LP.Team ~= nil) ~= (pl.Team ~= nil) then
+		return false
+	end
+
+	-- 3. Kiểm tra TeamColor khi không Neutral
 	if LP.TeamColor and pl.TeamColor and not LP.Neutral and not pl.Neutral then
 		if LP.TeamColor == pl.TeamColor then
 			return true
 		end
 	end
 
-	-- 3. Kiểm tra Attribute / ValueObject / Hook / Visual Marker
-	local a, b = teamKey(LP), teamKey(pl)
-	if a ~= nil and b ~= nil and a == b then
-		return true
+	-- 4. Kiểm tra Attribute / ValueObject / Hook / Visual Marker
+	local a, b = teamKey(LP, true), teamKey(pl, true)
+	if a ~= nil and b ~= nil then
+		if a:sub(1, 15) == "neutral_player:" or b:sub(1, 15) == "neutral_player:" then
+			return false
+		end
+		return a == b
 	end
 
 	return false
@@ -1320,6 +1328,50 @@ function Combat:Init()
 end
 
 -- ===================== MODULE: EspEngine =====================
+local function canDamagePlayer(pl, ch, hum)
+	if not ch or not ch.Parent or not hum or not hum.Parent then
+		return false
+	end
+	local okHp, hp = pcall(function() return hum.Health end)
+	if not okHp or type(hp) ~= "number" or hp <= 0 then
+		return false
+	end
+	local okState, st = pcall(function() return hum:GetState() end)
+	if okState and st == Enum.HumanoidStateType.Dead then
+		return false
+	end
+	local okFF, ff = pcall(function() return ch:FindFirstChildOfClass("ForceField") end)
+	if okFF and ff ~= nil then
+		return false
+	end
+	for _, d in ipairs(ch:GetDescendants()) do
+		if d:IsA("ForceField") then
+			return false
+		end
+		if d:IsA("BoolValue") then
+			local low = string.lower(d.Name)
+			if (low:find("god") or low:find("invuln") or low:find("immortal") or low:find("safe")) and d.Value == true then
+				return false
+			end
+		end
+	end
+	local okAttrImm, attrImm = pcall(function()
+		return pl:GetAttribute("Invulnerable") == true
+			or pl:GetAttribute("GodMode") == true
+			or pl:GetAttribute("Immortal") == true
+			or pl:GetAttribute("SafeZone") == true
+			or ch:GetAttribute("Invulnerable") == true
+			or ch:GetAttribute("GodMode") == true
+			or ch:GetAttribute("Immortal") == true
+			or ch:GetAttribute("SafeZone") == true
+	end)
+	if okAttrImm and attrImm then
+		return false
+	end
+	return true
+end
+
+
 local ESP_COLOR_PRESETS = {
 	{ name = "Default", color = nil, hlColor = nil },
 	{ name = "Red", color = Color3.fromRGB(255, 70, 70), hlColor = Color3.fromRGB(255, 95, 95) },
@@ -1458,24 +1510,32 @@ function Esp:Draw(rec, e, dist, c, fl)
 	local x0, y0, x1, y1
 	if needBox and onScreen then
 		local mnx, mny, mxx, mxy = math.huge, math.huge, -math.huge, -math.huge
-		local ok = true
+		local validPts = 0
 		local cf = e.root.CFrame
 		for ix = -1, 1, 2 do
 			for iy = -1, 1, 2 do
 				for iz = -1, 1, 2 do
-					if ok then
-						local sp = c:WorldToViewportPoint(cf * (rec.center + Vector3.new(ix, iy, iz) * rec.size / 2))
-						if sp.Z <= 0 then
-							ok = false
-						else
-							mnx, mny = math.min(mnx, sp.X), math.min(mny, sp.Y)
-							mxx, mxy = math.max(mxx, sp.X), math.max(mxy, sp.Y)
-						end
+					local worldPt = cf * (rec.center + Vector3.new(ix, iy, iz) * rec.size / 2)
+					local sp, inFront = c:WorldToViewportPoint(worldPt)
+					if inFront and sp.Z > 0 then
+						validPts += 1
+						mnx, mny = math.min(mnx, sp.X), math.min(mny, sp.Y)
+						mxx, mxy = math.max(mxx, sp.X), math.max(mxy, sp.Y)
 					end
 				end
 			end
 		end
-		if ok then x0, y0, x1, y1 = mnx, mny, mxx, mxy end
+		if validPts >= 1 then
+			if validPts < 8 then
+				local halfW = math.clamp(450 / math.max(rp.Z, 1), 16, 140)
+				local halfH = math.clamp(750 / math.max(rp.Z, 1), 24, 220)
+				mnx = math.min(mnx, rp.X - halfW)
+				mxx = math.max(mxx, rp.X + halfW)
+				mny = math.min(mny, rp.Y - halfH)
+				mxy = math.max(mxy, rp.Y + halfH)
+			end
+			x0, y0, x1, y1 = mnx, mny, mxx, mxy
+		end
 	end
 
 	local activeColor = self:GetActiveColor(fl.color)
@@ -1553,7 +1613,7 @@ function Esp:Draw(rec, e, dist, c, fl)
 end
 
 local MOB_FL = { line = "EspLine", box = "EspBox", name = "EspName", dist = "EspDistance", hl = "EspHologram", color = RED, hlColor = Color3.fromRGB(80, 255, 200) }
-local PLAYER_FL = { line = "EspLinePlayer", box = "EspBoxPlayer", name = "EspNamePlayer", hl = "HologramPlayer", color = Color3.fromRGB(80, 160, 255), hlColor = Color3.fromRGB(80, 160, 255) }
+local PLAYER_FL = { line = "EspLinePlayer", box = "EspBoxPlayer", name = "EspNamePlayer", dist = "EspDistPlayer", hl = "HologramPlayer", color = Color3.fromRGB(255, 95, 95), hlColor = Color3.fromRGB(255, 95, 95) }
 
 function Esp:Update(dt)
 	local c = cam()
@@ -1567,11 +1627,16 @@ function Esp:Update(dt)
 		return false
 	end
 	local alive = {}
-	local function track(e, dist, fl)
+	local function track(e, dist, fl, kind)
 		alive[e.model] = true
 		local rec = self.recs[e.model]
+		if rec and rec.kind ~= kind then
+			self:Kill(rec)
+			rec = nil
+			self.recs[e.model] = nil
+		end
 		if not rec then
-			rec = { mt = 0, center = Vector3.zero, size = Vector3.new(2, 5, 1) }
+			rec = { mt = 0, center = Vector3.zero, size = Vector3.new(2, 5, 1), kind = kind }
 			self.recs[e.model] = rec
 		end
 		self:Draw(rec, e, dist, c, fl)
@@ -1579,33 +1644,38 @@ function Esp:Update(dt)
 	if hrp then
 		if anyOn(MOB_FL) then
 			for _, e in ipairs(Scanner.List) do
-				if e.root and e.root.Parent and isMobAlive(e) then
+				if e.model and e.model.Parent and not Players:GetPlayerFromCharacter(e.model) and e.root and e.root.Parent and isMobAlive(e) then
 					local dist = (e.root.Position - hrp.Position).Magnitude
 					if dist <= S.Cfg.ScanRange then
-						track(e, dist, MOB_FL)
+						track(e, dist, MOB_FL, "mob")
 					end
 				end
 			end
 		end
 		if anyOn(PLAYER_FL) then
-			local enemyOnlyMode = S:Get("EspTeam") == true
+			local skipTeammates = S:Get("EspTeam") == true
 			local strictEnemyDamage = S:Get("EspEnemyOnly") == true
 			for _, pl in ipairs(Players:GetPlayers()) do
 				if pl ~= LP and pl.Parent then
 					local isTeammate = isSameTeam(pl)
-					-- Khi bật "Chỉ Esp người khác đội" (EspTeam = true):
-					-- Bỏ qua tuyệt đối người cùng đội (isTeammate == true), chỉ ESP người khác đội.
-					local skipTeammate = enemyOnlyMode and isTeammate
-					if not skipTeammate then
+					if not (skipTeammates and isTeammate) then
 						local ch = pl.Character
 						local hum = ch and ch.Parent and ch:FindFirstChildOfClass("Humanoid")
-						local r = ch and (ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("UpperTorso") or ch:FindFirstChild("Torso") or ch:FindFirstChild("Head") or ch.PrimaryPart)
+						local r = ch and (
+							ch:FindFirstChild("HumanoidRootPart")
+							or ch:FindFirstChild("UpperTorso")
+							or ch:FindFirstChild("Torso")
+							or ch:FindFirstChild("Head")
+							or ch.PrimaryPart
+							or ch:FindFirstChildWhichIsA("BasePart")
+						)
 						local okHp, hp = pcall(function() return hum and hum.Health end)
-						local damageOk = not strictEnemyDamage or canDamagePlayer(pl, ch, hum)
-						if hum and r and r:IsA("BasePart") and r.Parent and okHp and type(hp) == "number" and hp > 0 and damageOk then
+						local aliveHp = (hum == nil) or (okHp and type(hp) == "number" and hp > 0)
+						local damageOk = (not strictEnemyDamage) or (hum and canDamagePlayer(pl, ch, hum))
+						if ch and ch.Parent and r and r:IsA("BasePart") and r.Parent and aliveHp and damageOk then
 							local dist = (r.Position - hrp.Position).Magnitude
 							if dist <= S.Cfg.ScanRange then
-								track({ model = ch, hum = hum, root = r, player = pl, isTeammate = isTeammate }, dist, PLAYER_FL)
+								track({ model = ch, hum = hum, root = r, player = pl, isTeammate = isTeammate }, dist, PLAYER_FL, "player")
 							end
 						end
 					end
@@ -1630,49 +1700,6 @@ end
 
 -- ===================== MODULE: AimPlayer =====================
 local AimP = { cur = nil, lock = nil, sil = nil, _lastScan = 0, _candidates = {} }
-
-local function canDamagePlayer(pl, ch, hum)
-	if not ch or not ch.Parent or not hum or not hum.Parent then
-		return false
-	end
-	local okHp, hp = pcall(function() return hum.Health end)
-	if not okHp or type(hp) ~= "number" or hp <= 0 then
-		return false
-	end
-	local okState, st = pcall(function() return hum:GetState() end)
-	if okState and st == Enum.HumanoidStateType.Dead then
-		return false
-	end
-	local okFF, ff = pcall(function() return ch:FindFirstChildOfClass("ForceField") end)
-	if okFF and ff ~= nil then
-		return false
-	end
-	for _, d in ipairs(ch:GetDescendants()) do
-		if d:IsA("ForceField") then
-			return false
-		end
-		if d:IsA("BoolValue") then
-			local low = string.lower(d.Name)
-			if (low:find("god") or low:find("invuln") or low:find("immortal") or low:find("safe")) and d.Value == true then
-				return false
-			end
-		end
-	end
-	local okAttrImm, attrImm = pcall(function()
-		return pl:GetAttribute("Invulnerable") == true
-			or pl:GetAttribute("GodMode") == true
-			or pl:GetAttribute("Immortal") == true
-			or pl:GetAttribute("SafeZone") == true
-			or ch:GetAttribute("Invulnerable") == true
-			or ch:GetAttribute("GodMode") == true
-			or ch:GetAttribute("Immortal") == true
-			or ch:GetAttribute("SafeZone") == true
-	end)
-	if okAttrImm and attrImm then
-		return false
-	end
-	return true
-end
 
 local function isValidAimPlayer(pl, hrp)
 	if not pl or pl == LP or not pl.Parent then
@@ -2271,6 +2298,7 @@ local PAGES = {
 		{ "t", "Esp Line Player", "EspLinePlayer" },
 		{ "t", "Esp Box Player", "EspBoxPlayer" },
 		{ "t", "Esp Name Player", "EspNamePlayer" },
+		{ "t", "Esp Distance Player", "EspDistPlayer" },
 		{ "t", "Hologram Player", "HologramPlayer" },
 		{ "s", "Phạm vi quét (Scan Range)", "ScanRange" },
 	} },
