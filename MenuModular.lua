@@ -105,12 +105,25 @@ local function hasSameParentFolder(pl)
 	return nil
 end
 
-local function findHighlightOrTagTeam(pl)
+local function findVisualTeamMarker(pl)
 	local ch = pl and pl.Character
 	if not ch then return nil end
 	for _, d in ipairs(ch:GetDescendants()) do
 		if d:IsA("Highlight") and d.Enabled then
 			return "hl:" .. string.format("%.2f,%.2f,%.2f", d.FillColor.R, d.FillColor.G, d.FillColor.B)
+		end
+	end
+	local head = ch:FindFirstChild("Head")
+	if head then
+		for _, d in ipairs(head:GetDescendants()) do
+			if d:IsA("TextLabel") and d.Text ~= "" then
+				local low = string.lower(d.Text)
+				if low:find("ally") or low:find("friend") or low:find("team") or low:find("đồng đội") then
+					return "tag:ally"
+				elseif low:find("enemy") or low:find("foe") or low:find("hostile") or low:find("địch") then
+					return "tag:enemy:" .. tostring(pl.Name)
+				end
+			end
 		end
 	end
 	return nil
@@ -120,7 +133,7 @@ local function teamKey(pl, fresh)
 	if not pl then return nil end
 	local c = _teamCache[pl]
 	local now = os.clock()
-	if c and not fresh and now - c.t < 0.25 then return c.k end
+	if c and not fresh and now - c.t < 0.15 then return c.k end
 	local k
 	local ok, hk = pcall(TeamAPI.Hook, pl)
 	if ok and hk ~= nil then
@@ -140,29 +153,47 @@ local function teamKey(pl, fresh)
 		k = hasSameParentFolder(pl)
 	end
 	if k == nil and pl ~= LP then
-		local myHL, theirHL = findHighlightOrTagTeam(LP), findHighlightOrTagTeam(pl)
-		if myHL and theirHL and myHL == theirHL then
-			k = myHL
+		local myMark, theirMark = findVisualTeamMarker(LP), findVisualTeamMarker(pl)
+		if myMark and theirMark and myMark == theirMark then
+			k = myMark
+		elseif theirMark == "tag:ally" then
+			k = "ally_shared"
 		end
+	end
+	if k == nil then
+		k = "neutral_player:" .. tostring(pl.UserId or pl.Name)
 	end
 	_teamCache[pl] = { k = k, t = now }
 	return k
 end
 
-local function sameTeam(pl)
+local function isSameTeam(pl)
 	if not pl then return false end
 	if pl == LP then return true end
+
+	-- 1. Kiểm tra Roblox Team chuẩn
+	if LP.Team ~= nil and pl.Team ~= nil then
+		return LP.Team == pl.Team
+	end
+
+	-- 2. Kiểm tra TeamColor (khi không ở chế độ Neutral rõ ràng)
+	if LP.TeamColor and pl.TeamColor and not LP.Neutral and not pl.Neutral then
+		if LP.TeamColor == pl.TeamColor then
+			return true
+		end
+	end
+
+	-- 3. Kiểm tra Attribute / ValueObject / Hook / Visual Marker
 	local a, b = teamKey(LP), teamKey(pl)
 	if a ~= nil and b ~= nil and a == b then
 		return true
 	end
-	if LP.Team and pl.Team and LP.Team == pl.Team then
-		return true
-	end
-	if LP.TeamColor and pl.TeamColor and LP.TeamColor == pl.TeamColor and not pl.Neutral and not LP.Neutral then
-		return true
-	end
+
 	return false
+end
+
+local function sameTeam(pl)
+	return isSameTeam(pl)
 end
 
 local function dumpTeams()
@@ -1557,17 +1588,21 @@ function Esp:Update(dt)
 			end
 		end
 		if anyOn(PLAYER_FL) then
+			local enemyOnlyMode = S:Get("EspTeam") == true
+			local strictEnemyDamage = S:Get("EspEnemyOnly") == true
 			for _, pl in ipairs(Players:GetPlayers()) do
 				if pl ~= LP and pl.Parent then
-					local isTeammate = sameTeam(pl)
-					local blockTeammate = (S:Get("EspTeam") or S:Get("EspEnemyOnly")) and isTeammate
-					if not blockTeammate then
+					local isTeammate = isSameTeam(pl)
+					-- Khi bật "Chỉ Esp người khác đội" (EspTeam = true):
+					-- Bỏ qua tuyệt đối người cùng đội (isTeammate == true), chỉ ESP người khác đội.
+					local skipTeammate = enemyOnlyMode and isTeammate
+					if not skipTeammate then
 						local ch = pl.Character
 						local hum = ch and ch.Parent and ch:FindFirstChildOfClass("Humanoid")
-						local r = ch and (ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("UpperTorso") or ch:FindFirstChild("Torso") or ch.PrimaryPart)
+						local r = ch and (ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("UpperTorso") or ch:FindFirstChild("Torso") or ch:FindFirstChild("Head") or ch.PrimaryPart)
 						local okHp, hp = pcall(function() return hum and hum.Health end)
-						local enemyDamageOk = not S:Get("EspEnemyOnly") or canDamagePlayer(pl, ch, hum)
-						if hum and r and r:IsA("BasePart") and r.Parent and okHp and type(hp) == "number" and hp > 0 and enemyDamageOk then
+						local damageOk = not strictEnemyDamage or canDamagePlayer(pl, ch, hum)
+						if hum and r and r:IsA("BasePart") and r.Parent and okHp and type(hp) == "number" and hp > 0 and damageOk then
 							local dist = (r.Position - hrp.Position).Magnitude
 							if dist <= S.Cfg.ScanRange then
 								track({ model = ch, hum = hum, root = r, player = pl, isTeammate = isTeammate }, dist, PLAYER_FL)
