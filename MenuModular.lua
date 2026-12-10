@@ -39,24 +39,25 @@ local function clamp(v, a, b) return math.max(a, math.min(b, v)) end
 local RayIgnore = {} -- folder rào kính vô hình, loại khỏi raycast mặt đất của panel
 
 -- Dọn bản cũ nếu chạy lại script
-for _, parent in ipairs({ PlayerGui, getUiParent() }) do
-	if parent then
-		for _, n in ipairs({ "DbgPanel", "DbgEsp", "DbgFloat", "DbgAimFov" }) do
-			local o = parent:FindFirstChild(n)
-			if o then o:Destroy() end
-		end
-		for _, ch in ipairs(parent:GetChildren()) do
-			if ch:IsA("ScreenGui") and (ch.Name == "DbgPanel" or ch.Name == "DbgEsp" or ch.Name == "DbgFloat" or ch.Name == "DbgAimFov") then
-				pcall(function() ch:Destroy() end)
+pcall(function()
+	for _, parent in ipairs({ PlayerGui, getUiParent() }) do
+		if parent then
+			for _, n in ipairs({ "DbgPanel", "DbgEsp", "DbgFloat", "DbgAimFov" }) do
+				local o = parent:FindFirstChild(n)
+				if o then o:Destroy() end
+			end
+			for _, ch in ipairs(parent:GetChildren()) do
+				if ch:IsA("ScreenGui") and (ch.Name == "DbgPanel" or ch.Name == "DbgEsp" or ch.Name == "DbgFloat" or ch.Name == "DbgAimFov") then
+					pcall(function() ch:Destroy() end)
+				end
 			end
 		end
 	end
-end
-for _, n in ipairs({ "DbgEspHL", "DbgNoDame", "DbgBarrier" }) do
-	local o = Workspace:FindFirstChild(n)
-	if o then o:Destroy() end
-end
-
+	for _, n in ipairs({ "DbgEspHL", "DbgNoDame", "DbgBarrier" }) do
+		local o = Workspace:FindFirstChild(n)
+		if o then o:Destroy() end
+	end
+end)
 
 -- ===================== NHẬN DIỆN ĐỘI (dùng chung cho Esp Player và Aim Player) =====================
 local TEAM_NAMES = {
@@ -2950,28 +2951,6 @@ local function populateProPage(root, page)
 		end))
 	end
 
-	local function addProAction(labelText, fn)
-		local btn = new("TextButton", {
-			Text = labelText,
-			Font = Enum.Font.GothamBold,
-			TextSize = 12,
-			TextColor3 = C.text,
-			BackgroundColor3 = C.action,
-			Size = UDim2.new(1, -8, 0, 30),
-			TextTruncate = Enum.TextTruncate.AtEnd,
-		}, page)
-		new("UICorner", { CornerRadius = UDim.new(0, 6) }, btn)
-		root:Add(btn.MouseButton1Click:Connect(function()
-			btn.BackgroundColor3 = C.actionActive
-			task.spawn(function()
-				local ok = pcall(fn)
-				infoLabel.Text = ok and ("Đã chạy: " .. labelText) or ("Lỗi chạy: " .. labelText)
-				task.wait(0.2)
-				if btn.Parent then btn.BackgroundColor3 = C.action end
-			end))
-		end))
-	end
-
 	addProToggle("NPC God Mode (Chặn đòn NPC)", "NpcGod")
 	addProToggle("Pro Kill Aura (Bán kính 100)", "ProKillAura")
 end
@@ -3445,7 +3424,7 @@ function UI:Floating(root)
 		feature("FB_" .. flag, function(m)
 			local pos = FloatPos[flag]
 			if not pos then
-				local vs = (cam() and cam().ViewportSize) or Vector2.new(800, 600)
+				local vs = getViewport()
 				local col, row = math.floor(floatOrder / 3), floatOrder % 3
 				pos = UDim2.fromOffset(vs.X - W - 16 - col * (W + 8), 70 + row * (H + 8))
 				floatOrder += 1
