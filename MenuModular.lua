@@ -1,5 +1,5 @@
 --[[
-	DEBUG PANEL + BRINGS ITEMS + HITBOX PLAYER (LocalScript)
+	DEBUG PANEL + BRINGS ITEMS + HITBOX PLAYER v12 (LocalScript)
 	Giữ nguyên toàn bộ chức năng, tab gốc (Main / Model / Aim Player / Esp Model / Player / Khác / Btn sw)
 	và tab "Brings Items", giữ thanh Tab dọc nằm ở bên trái,
 	bổ sung chức năng Hitbox Player tùy chỉnh thanh kéo vào tab Aim Player.
@@ -1641,10 +1641,56 @@ function Esp:Update(dt)
 		end
 		self:Draw(rec, e, dist, c, fl)
 	end
+local function isAnyPlayerRelatedModel(model)
+	if not model or typeof(model) ~= "Instance" then
+		return false
+	end
+	if Players:GetPlayerFromCharacter(model) ~= nil then
+		return true
+	end
+	for _, pl in ipairs(Players:GetPlayers()) do
+		local ch = pl.Character
+		if ch and (ch == model or model:IsDescendantOf(ch) or ch:IsDescendantOf(model)) then
+			return true
+		end
+	end
+	-- Bắt cả trường hợp model đang nằm bên trong một folder/holder gắn với Player (nhưng không phải Workspace)
+	local anc = model.Parent
+	while anc and anc ~= Workspace do
+		if Players:GetPlayerFromCharacter(anc) ~= nil then
+			return true
+		end
+		for _, pl in ipairs(Players:GetPlayers()) do
+			if anc == pl or (pl.Character and anc == pl.Character) then
+				return true
+			end
+		end
+		anc = anc.Parent
+	end
+	return false
+end
+
+local function isPureMobForEsp(e)
+	if not e or not e.model or not e.model.Parent then
+		return false
+	end
+	if not e.model:IsA("Model") then
+		return false
+	end
+	-- Tuyệt đối loại bỏ mọi model liên quan đến người chơi (kể cả LocalPlayer và mọi Player khác)
+	if e.model == LP.Character or isAnyPlayerRelatedModel(e.model) then
+		return false
+	end
+	if not e.root or not e.root:IsA("BasePart") or not e.root.Parent then
+		return false
+	end
+	return isMobAlive(e)
+end
+
 	if hrp then
 		if anyOn(MOB_FL) then
 			for _, e in ipairs(Scanner.List) do
-				if e.model and e.model.Parent and not Players:GetPlayerFromCharacter(e.model) and e.root and e.root.Parent and isMobAlive(e) then
+				if isPureMobForEsp(e) then
 					local dist = (e.root.Position - hrp.Position).Magnitude
 					if dist <= S.Cfg.ScanRange then
 						track(e, dist, MOB_FL, "mob")
@@ -1684,7 +1730,7 @@ function Esp:Update(dt)
 		end
 	end
 	for model, rec in pairs(self.recs) do
-		if not alive[model] then
+		if not alive[model] or (rec.kind == "mob" and isAnyPlayerRelatedModel(model)) then
 			self:Kill(rec)
 			self.recs[model] = nil
 		end
