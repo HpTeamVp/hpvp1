@@ -31,43 +31,118 @@ local function clamp(v, a, b) return math.max(a, math.min(b, v)) end
 local RayIgnore = {} -- folder rào kính vô hình, loại khỏi raycast mặt đất của panel
 
 -- ===================== NHẬN DIỆN ĐỘI (dùng chung cho Esp Player và Aim Player) =====================
-local TEAM_NAMES = { "Team", "team", "TeamName", "TeamID", "TeamId", "Faction", "Side", "Squad", "Clan" }
+local TEAM_NAMES = {
+	"Team", "team", "TeamName", "TeamID", "TeamId", "TeamColor",
+	"Faction", "Side", "Squad", "Clan", "Group", "Alliance", "Role"
+}
 local TeamAPI = { Hook = function(pl) return nil end }
 local _teamCache = {}
 
+local function normalizeTeamVal(v)
+	if v == nil then return nil end
+	local ty = typeof(v)
+	if ty == "Instance" then
+		return "inst:" .. tostring(v:GetFullName())
+	elseif ty == "BrickColor" then
+		return "bc:" .. tostring(v.Name)
+	elseif ty == "Color3" then
+		return "c3:" .. string.format("%.3f,%.3f,%.3f", v.R, v.G, v.B)
+	elseif ty == "string" then
+		local s = v:match("^%s*(.-)%s*$")
+		if s == "" or string.lower(s) == "none" or string.lower(s) == "neutral" then return nil end
+		return "str:" .. string.lower(s)
+	elseif ty == "number" or ty == "boolean" then
+		return "val:" .. tostring(v)
+	end
+	return "raw:" .. tostring(v)
+end
+
+local function findValueObjectTeam(holder)
+	if not holder then return nil end
+	for _, n in ipairs(TEAM_NAMES) do
+		local o = holder:FindFirstChild(n)
+		if o and o:IsA("ValueBase") and o.Value ~= nil and o.Value ~= "" then
+			local nv = normalizeTeamVal(o.Value)
+			if nv then return nv end
+		end
+	end
+	for _, d in ipairs(holder:GetDescendants()) do
+		if d:IsA("ValueBase") then
+			local low = string.lower(d.Name)
+			if low:find("team") or low:find("faction") or low:find("squad") or low:find("clan") or low:find("side") then
+				local nv = normalizeTeamVal(d.Value)
+				if nv then return nv end
+			end
+		end
+	end
+	return nil
+end
+
+local function findAttributeTeam(inst)
+	if not inst then return nil end
+	for _, n in ipairs(TEAM_NAMES) do
+		local nv = normalizeTeamVal(inst:GetAttribute(n))
+		if nv then return nv end
+	end
+	for k, v in pairs(inst:GetAttributes()) do
+		local low = string.lower(tostring(k))
+		if low:find("team") or low:find("faction") or low:find("squad") or low:find("clan") or low:find("side") then
+			local nv = normalizeTeamVal(v)
+			if nv then return nv end
+		end
+	end
+	return nil
+end
+
+local function hasSameParentFolder(pl)
+	local chA, chB = LP.Character, pl and pl.Character
+	if chA and chB and chA.Parent and chB.Parent then
+		local pA, pB = chA.Parent, chB.Parent
+		if pA ~= Workspace and pA == pB then
+			return "parent:" .. tostring(pA:GetFullName())
+		end
+	end
+	return nil
+end
+
+local function findHighlightOrTagTeam(pl)
+	local ch = pl and pl.Character
+	if not ch then return nil end
+	for _, d in ipairs(ch:GetDescendants()) do
+		if d:IsA("Highlight") and d.Enabled then
+			return "hl:" .. string.format("%.2f,%.2f,%.2f", d.FillColor.R, d.FillColor.G, d.FillColor.B)
+		end
+	end
+	return nil
+end
+
 local function teamKey(pl, fresh)
+	if not pl then return nil end
 	local c = _teamCache[pl]
 	local now = os.clock()
-	if c and not fresh and now - c.t < 0.5 then return c.k end
+	if c and not fresh and now - c.t < 0.25 then return c.k end
 	local k
 	local ok, hk = pcall(TeamAPI.Hook, pl)
 	if ok and hk ~= nil then
-		k = hk
+		k = normalizeTeamVal(hk)
 	elseif pl.Team then
-		k = pl.Team
-	else
-		local ch = pl.Character
-		for _, n in ipairs(TEAM_NAMES) do
-			local v = pl:GetAttribute(n)
-			if v == nil and ch then v = ch:GetAttribute(n) end
-			if v ~= nil then
-				k = v
-				break
-			end
-		end
-		if k == nil then
-			for _, holder in ipairs({ pl, pl:FindFirstChild("leaderstats") }) do
-				if holder then
-					for _, n in ipairs(TEAM_NAMES) do
-						local o = holder:FindFirstChild(n)
-						if o and o:IsA("ValueBase") and o.Value ~= nil and o.Value ~= "" then
-							k = o.Value
-							break
-						end
-					end
-				end
-				if k ~= nil then break end
-			end
+		k = normalizeTeamVal(pl.Team)
+	elseif pl.TeamColor and not pl.Neutral then
+		k = normalizeTeamVal(pl.TeamColor)
+	end
+	if k == nil then
+		k = findAttributeTeam(pl) or findAttributeTeam(pl.Character)
+	end
+	if k == nil then
+		k = findValueObjectTeam(pl) or findValueObjectTeam(pl:FindFirstChild("leaderstats")) or findValueObjectTeam(pl.Character)
+	end
+	if k == nil and pl ~= LP then
+		k = hasSameParentFolder(pl)
+	end
+	if k == nil and pl ~= LP then
+		local myHL, theirHL = findHighlightOrTagTeam(LP), findHighlightOrTagTeam(pl)
+		if myHL and theirHL and myHL == theirHL then
+			k = myHL
 		end
 	end
 	_teamCache[pl] = { k = k, t = now }
@@ -75,9 +150,19 @@ local function teamKey(pl, fresh)
 end
 
 local function sameTeam(pl)
+	if not pl then return false end
 	if pl == LP then return true end
 	local a, b = teamKey(LP), teamKey(pl)
-	return a ~= nil and b ~= nil and a == b
+	if a ~= nil and b ~= nil and a == b then
+		return true
+	end
+	if LP.Team and pl.Team and LP.Team == pl.Team then
+		return true
+	end
+	if LP.TeamColor and pl.TeamColor and LP.TeamColor == pl.TeamColor and not pl.Neutral and not LP.Neutral then
+		return true
+	end
+	return false
 end
 
 local function dumpTeams()
@@ -208,7 +293,7 @@ local BRING_ACTIONS = {
 
 -- ===================== MODULE: StateManager =====================
 local State = {
-	Flags = { PTeam = true, EspTeam = true },
+	Flags = { PTeam = true, EspTeam = true, EspEnemyOnly = false },
 	Snap = {},
 	_l = {},
 	Cfg = {
@@ -1473,13 +1558,22 @@ function Esp:Update(dt)
 		end
 		if anyOn(PLAYER_FL) then
 			for _, pl in ipairs(Players:GetPlayers()) do
-				local ch = pl ~= LP and not (S:Get("EspTeam") and sameTeam(pl)) and pl.Character
-				local hum = ch and ch:FindFirstChildOfClass("Humanoid")
-				local r = ch and (ch:FindFirstChild("HumanoidRootPart") or ch.PrimaryPart)
-				local okHp, hp = pcall(function() return hum and hum.Health end)
-				if hum and r and r.Parent and okHp and type(hp) == "number" and hp > 0 then
-					local dist = (r.Position - hrp.Position).Magnitude
-					if dist <= S.Cfg.ScanRange then track({ model = ch, hum = hum, root = r }, dist, PLAYER_FL) end
+				if pl ~= LP and pl.Parent then
+					local isTeammate = sameTeam(pl)
+					local blockTeammate = (S:Get("EspTeam") or S:Get("EspEnemyOnly")) and isTeammate
+					if not blockTeammate then
+						local ch = pl.Character
+						local hum = ch and ch.Parent and ch:FindFirstChildOfClass("Humanoid")
+						local r = ch and (ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("UpperTorso") or ch:FindFirstChild("Torso") or ch.PrimaryPart)
+						local okHp, hp = pcall(function() return hum and hum.Health end)
+						local enemyDamageOk = not S:Get("EspEnemyOnly") or canDamagePlayer(pl, ch, hum)
+						if hum and r and r:IsA("BasePart") and r.Parent and okHp and type(hp) == "number" and hp > 0 and enemyDamageOk then
+							local dist = (r.Position - hrp.Position).Magnitude
+							if dist <= S.Cfg.ScanRange then
+								track({ model = ch, hum = hum, root = r, player = pl, isTeammate = isTeammate }, dist, PLAYER_FL)
+							end
+						end
+					end
 				end
 			end
 		end
@@ -1500,7 +1594,7 @@ function Esp:Cleanup()
 end
 
 -- ===================== MODULE: AimPlayer =====================
-local AimP = { cur = nil, lock = nil, sil = nil }
+local AimP = { cur = nil, lock = nil, sil = nil, _lastScan = 0, _candidates = {} }
 
 local function canDamagePlayer(pl, ch, hum)
 	if not ch or not ch.Parent or not hum or not hum.Parent then
@@ -1518,12 +1612,25 @@ local function canDamagePlayer(pl, ch, hum)
 	if okFF and ff ~= nil then
 		return false
 	end
+	for _, d in ipairs(ch:GetDescendants()) do
+		if d:IsA("ForceField") then
+			return false
+		end
+		if d:IsA("BoolValue") then
+			local low = string.lower(d.Name)
+			if (low:find("god") or low:find("invuln") or low:find("immortal") or low:find("safe")) and d.Value == true then
+				return false
+			end
+		end
+	end
 	local okAttrImm, attrImm = pcall(function()
 		return pl:GetAttribute("Invulnerable") == true
 			or pl:GetAttribute("GodMode") == true
+			or pl:GetAttribute("Immortal") == true
 			or pl:GetAttribute("SafeZone") == true
 			or ch:GetAttribute("Invulnerable") == true
 			or ch:GetAttribute("GodMode") == true
+			or ch:GetAttribute("Immortal") == true
 			or ch:GetAttribute("SafeZone") == true
 	end)
 	if okAttrImm and attrImm then
@@ -1544,7 +1651,7 @@ local function isValidAimPlayer(pl, hrp)
 	if not canDamagePlayer(pl, ch, hum) then
 		return false, nil
 	end
-	local part = ch:FindFirstChild("Head") or ch:FindFirstChild("HumanoidRootPart")
+	local part = ch:FindFirstChild("Head") or ch:FindFirstChild("HumanoidRootPart") or ch:FindFirstChild("UpperTorso") or ch:FindFirstChild("Torso")
 	if not part or not part:IsA("BasePart") or not part.Parent then
 		return false, nil
 	end
@@ -1555,6 +1662,27 @@ local function isValidAimPlayer(pl, hrp)
 		end
 	end
 	return true, part
+end
+
+function AimP:LocatePlayers(hrp)
+	local now = os.clock()
+	if now - self._lastScan < 0.05 and #self._candidates > 0 then
+		return self._candidates
+	end
+	self._lastScan = now
+	local out = {}
+	for _, pl in ipairs(Players:GetPlayers()) do
+		if pl ~= LP and pl.Parent and not sameTeam(pl) then
+			local ok, part = isValidAimPlayer(pl, hrp)
+			if ok and part then
+				local dist = hrp and (part.Position - hrp.Position).Magnitude or 0
+				out[#out + 1] = { player = pl, part = part, dist = dist }
+			end
+		end
+	end
+	table.sort(out, function(a, b) return a.dist < b.dist end)
+	self._candidates = out
+	return out
 end
 
 local function aimPart(pl, hrp)
@@ -1580,10 +1708,11 @@ end
 
 function AimP:Best(c, hrp)
 	local best, bestScore, bestPart
-	for _, pl in ipairs(Players:GetPlayers()) do
-		local part = aimPart(pl, hrp)
-		if part then
-			local sc = screenScore(c, part, (part.Position - hrp.Position).Magnitude)
+	local located = self:LocatePlayers(hrp)
+	for _, item in ipairs(located) do
+		local pl, part = item.player, item.part
+		if not sameTeam(pl) and part and part.Parent then
+			local sc = screenScore(c, part, item.dist)
 			if sc and (not bestScore or sc < bestScore) then
 				best, bestScore, bestPart = pl, sc, part
 			end
@@ -1595,9 +1724,15 @@ end
 function AimP:Target(c, hrp, slot, checkFov)
 	local pl = self[slot]
 	if pl then
-		local part = aimPart(pl, hrp)
-		if part and (not checkFov or screenScore(c, part, (part.Position - hrp.Position).Magnitude)) then
-			return pl, part
+		if sameTeam(pl) then
+			self[slot] = nil
+			pl = nil
+		else
+			local part = aimPart(pl, hrp)
+			if part and (not checkFov or screenScore(c, part, (part.Position - hrp.Position).Magnitude)) then
+				return pl, part
+			end
+			self[slot] = nil
 		end
 	end
 	local best, part = self:Best(c, hrp)
@@ -2096,6 +2231,7 @@ local PAGES = {
 	} },
 	{ "Player", {
 		{ "t", "Chỉ Esp người khác đội", "EspTeam" },
+		{ "t", "Lọc chặt người khác đội", "EspEnemyOnly" },
 		{ "t", "Debug đội (in Output)", "TeamDebug" },
 		{ "t", "Esp Line Player", "EspLinePlayer" },
 		{ "t", "Esp Box Player", "EspBoxPlayer" },
