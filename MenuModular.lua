@@ -2,7 +2,7 @@
 	DEBUG PANEL + BRINGS ITEMS (LocalScript)
 	Giữ nguyên toàn bộ chức năng, tab gốc (Main / Model / Aim Player / Esp Model / Player / Khác / Btn sw)
 	và tab "Kéo Đồ (Brings)", giữ thanh Tab dọc nằm ở bên trái,
-	đã xoá chức năng Hitbox Player.
+	đã xoá chức năng Hitbox Player và Kill Aura.
 	Đặt vào StarterPlayer > StarterPlayerScripts (hoặc dán vào executor để test).
 ]]
 
@@ -830,92 +830,7 @@ function Morph:Step(kind)
 	end
 end
 
-local function axeArgs(idStr)
-	return function(axe, model, cf) return model, axe, idStr, cf, false end
-end
-local function spearArgs(idStr)
-	return function(axe, model, cf) return model, axe, idStr, cf end
-end
-
-local function classifyWeapon(name)
-	local low = string.lower(name)
-	if low:find("spear") or low:find("trident") then
-		return spearArgs("12_8826274111")
-	elseif low:find("axe") then
-		return axeArgs("58_8826274111")
-	end
-	return nil
-end
-
-Combat.KillAuraNoWeapon = false
-
-Combat.KillAuraHook = function(axe, model)
-	if not axe and not Combat.KillAuraNoWeapon then return end
-	local builder = axe and classifyWeapon(axe.Name) or axeArgs("58_8826274111")
-	if not builder then
-		warn("[KillAura] Không nhận diện được loại vũ khí \"" .. axe.Name .. "\" (tên không chứa Axe/Spear/Trident)")
-		return
-	end
-	local remote = game:GetService("ReplicatedStorage"):FindFirstChild("RemoteEvents")
-	remote = remote and remote:FindFirstChild("ToolDamageObject")
-	if not remote then return end
-	local _, hrp = me()
-	if not hrp then return end
-	local args = table.pack(builder(axe, model, hrp.CFrame))
-	remote:InvokeServer(table.unpack(args, 1, args.n))
-end
-
 function Combat:InitExtra()
-	feature("KillAura", function(m)
-		local function getAxe()
-			local inv = LP:FindFirstChild("Inventory")
-			if not inv then return nil end
-			for _, item in ipairs(inv:GetChildren()) do
-				if classifyWeapon(item.Name) then return item end
-			end
-			return nil
-		end
-		local axe = getAxe()
-		if axe then
-			print("[KillAura] Đã tìm thấy vũ khí:", axe:GetFullName())
-		else
-			local inv = LP:FindFirstChild("Inventory")
-			if not inv then
-				warn("[KillAura] Không thấy LocalPlayer.Inventory - kiểm tra lại đường dẫn trong KillAura")
-			else
-				local names = {}
-				for _, c in ipairs(inv:GetChildren()) do names[#names + 1] = c.Name end
-				warn(("[KillAura] Không có vũ khí nào tên chứa Axe/Spear/Trident. Item hiện có: %s")
-					:format(table.concat(names, ", ")))
-			end
-		end
-		local acc = 1
-		m:Add(RunService.Heartbeat:Connect(function(dt)
-			acc += dt
-			if acc < State.Cfg.AttackInterval then return end
-			acc = 0
-
-			local _, hrp = me()
-			local folder = Workspace:FindFirstChild("Characters")
-			if not hrp or not folder then return end
-			if not axe or not axe.Parent then
-				axe = getAxe()
-			end
-
-			for _, hum in ipairs(folder:GetDescendants()) do
-				if hum:IsA("Humanoid") and hum.Health > 0 then
-					local model = hum.Parent
-					if model and model:IsA("Model") and model ~= LP.Character and not Players:GetPlayerFromCharacter(model) then
-						local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
-						if root and (root.Position - hrp.Position).Magnitude <= State.Cfg.ScanRange then
-							pcall(Combat.KillAuraHook, axe, model)
-						end
-					end
-				end
-			end
-		end))
-	end)
-
 	for flag, kind in pairs({ LongLegs = "legs", LongHead = "head" }) do
 		feature(flag, function(m)
 			local acc = 1
@@ -2203,7 +2118,6 @@ local function fmt(v) return string.format("%g", math.floor(v * 100 + 0.5) / 100
 local PAGES = {
 	{ "Main", {
 		{ "t", "Kích hoạt Nút nổi", "FloatBtns" },
-		{ "t", "Kill Aura", "KillAura" },
 		{ "t", "Tele Dron", "TeleDron" },
 		{ "s", "Tele Dron - Khoảng cách an toàn", "SafeHeight" },
 		{ "t", "Tele Kill", "TeleKill" },
