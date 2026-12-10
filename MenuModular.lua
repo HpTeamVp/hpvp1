@@ -1,5 +1,5 @@
 --[[
-	DEBUG PANEL + BRINGS ITEMS + HITBOX PLAYER v13 (LocalScript)
+	DEBUG PANEL + BRINGS ITEMS + HITBOX PLAYER v14 (LocalScript)
 	Giữ nguyên toàn bộ chức năng, tab gốc (Main / Model / Aim Player / Esp Model / Player / Khác / Btn sw)
 	và tab "Brings Items", giữ thanh Tab dọc nằm ở bên trái,
 	bổ sung chức năng Hitbox Player tùy chỉnh thanh kéo vào tab Aim Player.
@@ -1720,29 +1720,23 @@ end
 			self._pCache = self._pCache or {}
 			if self._pAcc >= 0.065 then
 				self._pAcc = 0
-				local skipTeammates = S:Get("EspTeam") == true
-				local strictEnemyDamage = S:Get("EspEnemyOnly") == true
 				local freshList = {}
 				for _, pl in ipairs(Players:GetPlayers()) do
 					if pl ~= LP and pl.Parent then
-						local isTeammate = isSameTeam(pl)
-						if not (skipTeammates and isTeammate) then
-							local ch = pl.Character
-							local hum = ch and ch.Parent and ch:FindFirstChildOfClass("Humanoid")
-							local r = ch and (
-								ch:FindFirstChild("HumanoidRootPart")
-								or ch:FindFirstChild("UpperTorso")
-								or ch:FindFirstChild("Torso")
-								or ch:FindFirstChild("Head")
-								or ch.PrimaryPart
-								or ch:FindFirstChildWhichIsA("BasePart")
-							)
-							local okHp, hp = pcall(function() return hum and hum.Health end)
-							local aliveHp = (hum == nil) or (okHp and type(hp) == "number" and hp > 0)
-							local damageOk = (not strictEnemyDamage) or (hum and canDamagePlayer(pl, ch, hum))
-							if ch and ch.Parent and r and r:IsA("BasePart") and r.Parent and aliveHp and damageOk then
-								freshList[#freshList + 1] = { model = ch, hum = hum, root = r, player = pl, isTeammate = isTeammate }
-							end
+						local ch = pl.Character
+						local hum = ch and ch.Parent and ch:FindFirstChildOfClass("Humanoid")
+						local r = ch and (
+							ch:FindFirstChild("HumanoidRootPart")
+							or ch:FindFirstChild("UpperTorso")
+							or ch:FindFirstChild("Torso")
+							or ch:FindFirstChild("Head")
+							or ch.PrimaryPart
+							or ch:FindFirstChildWhichIsA("BasePart")
+						)
+						local okHp, hp = pcall(function() return hum and hum.Health end)
+						local aliveHp = (hum == nil) or (okHp and type(hp) == "number" and hp > 0)
+						if ch and ch.Parent and r and r:IsA("BasePart") and r.Parent and aliveHp then
+							freshList[#freshList + 1] = { model = ch, hum = hum, root = r, player = pl, isTeammate = false }
 						end
 					end
 				end
@@ -2371,9 +2365,6 @@ local PAGES = {
 		{ "s", "Phạm vi quét (Scan Range)", "ScanRange" },
 	} },
 	{ "Player", {
-		{ "t", "Chỉ Esp người khác đội", "EspTeam" },
-		{ "t", "Lọc chặt người khác đội", "EspEnemyOnly" },
-		{ "t", "Debug đội (in Output)", "TeamDebug" },
 		{ "t", "Esp Line Player", "EspLinePlayer" },
 		{ "t", "Esp Box Player", "EspBoxPlayer" },
 		{ "t", "Esp Name Player", "EspNamePlayer" },
