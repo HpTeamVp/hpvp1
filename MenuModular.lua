@@ -2281,38 +2281,134 @@ function World:Init(root)
 		end)
 	end)
 
-	-- Auto Câu Cá (tích hợp từ hệ thống câu cá 99 Nights: StartCatchTimer -> ConfirmCatchItem & EndCatching)
+	-- Auto Câu Cá: tự động bật/giữ nếu có cần câu, chờ StartCatchTimer rồi xác nhận bắt & kết thúc câu
 	feature("AutoFish", function(m)
-		local RE = ReplicatedStorage:FindFirstChild("RemoteEvents")
+		local alive = true
+		m:Add(function() alive = false end)
+
+		local function getRemoteEventsFolder()
+			local re = ReplicatedStorage:FindFirstChild("RemoteEvents")
+			if re then return re end
+			for _, d in ipairs(ReplicatedStorage:GetDescendants()) do
+				if d.Name == "RemoteEvents" and (d:IsA("Folder") or d:IsA("Configuration")) then
+					return d
+				end
+			end
+			return nil
+		end
+
+		local function findFishRemote(name)
+			local re = getRemoteEventsFolder()
+			if re then
+				local direct = re:FindFirstChild(name, true)
+				if direct and (direct:IsA("RemoteEvent") or direct:IsA("RemoteFunction")) then
+					return direct
+				end
+			end
+			local found = ReplicatedStorage:FindFirstChild(name, true)
+			if found and (found:IsA("RemoteEvent") or found:IsA("RemoteFunction")) then
+				return found
+			end
+			return nil
+		end
+
 		local function callFishRemote(name, ...)
-			if not RE then return end
-			local r = RE:FindFirstChild(name)
-			if not r then return end
+			local r = findFishRemote(name)
+			if not r then return false end
 			local args = table.pack(...)
-			pcall(function()
+			local ok = pcall(function()
 				if r:IsA("RemoteEvent") then
 					r:FireServer(table.unpack(args, 1, args.n))
 				elseif r:IsA("RemoteFunction") then
 					r:InvokeServer(table.unpack(args, 1, args.n))
 				end
 			end)
+			return ok
 		end
 
-		local startTimer = RE and RE:FindFirstChild("StartCatchTimer")
-		if not startTimer then
-			warn("[Panel] Auto Câu Cá: Không tìm thấy Remote StartCatchTimer!")
-			return
-		end
-
-		m:Add(startTimer.OnClientEvent:Connect(function(...)
-			local args = table.pack(...)
-			task.delay(0.3, function()
-				if State:Get("AutoFish") then
-					callFishRemote("ConfirmCatchItem", table.unpack(args, 1, args.n))
-					callFishRemote("EndCatching", true)
+		local function isFishingTool(inst)
+			if not inst or not inst:IsA("Tool") then return false end
+			local low = string.lower(inst.Name)
+			if low:find("rod") or low:find("fish") or low:find("câu") or low:find("pole") then
+				return true
+			end
+			for _, c in ipairs(inst:GetChildren()) do
+				local clow = string.lower(c.Name)
+				if clow:find("bobber") or clow:find("line") or clow:find("hook") or clow:find("fish") then
+					return true
 				end
-			end)
+			end
+			return false
+		end
+
+		local function findFishingTool()
+			local ch = LP.Character
+			if ch then
+				for _, t in ipairs(ch:GetChildren()) do
+					if isFishingTool(t) then return t end
+				end
+			end
+			local bp = LP:FindFirstChildOfClass("Backpack")
+			if bp then
+				for _, t in ipairs(bp:GetChildren()) do
+					if isFishingTool(t) then return t end
+				end
+			end
+			return nil
+		end
+
+		local hookedSignals = {}
+		local function hookCatchSignal(rem)
+			if not rem or not rem:IsA("RemoteEvent") or hookedSignals[rem] then return end
+			hookedSignals[rem] = true
+			m:Add(rem.OnClientEvent:Connect(function(...)
+				if not alive or not State:Get("AutoFish") then return end
+				local args = table.pack(...)
+				task.delay(0.3, function()
+					if alive and State:Get("AutoFish") then
+						callFishRemote("ConfirmCatchItem", table.unpack(args, 1, args.n))
+						callFishRemote("EndCatching", true)
+					end
+				end)
+			end))
+		end
+
+		local initialTimer = findFishRemote("StartCatchTimer")
+		if initialTimer then
+			hookCatchSignal(initialTimer)
+		else
+			warn("[Panel] Auto Câu Cá: Đang chờ tạo Remote StartCatchTimer (sẽ tự bắt khi xuất hiện).")
+		end
+
+		m:Add(ReplicatedStorage.DescendantAdded:Connect(function(d)
+			if d.Name == "StartCatchTimer" and d:IsA("RemoteEvent") then
+				hookCatchSignal(d)
+			end
 		end))
+
+		task.spawn(function()
+			local lastCast = 0
+			while alive and State:Get("AutoFish") do
+				local _, _, hum = me()
+				local tool = findFishingTool()
+				if tool and hum and hum.Health > 0 then
+					if tool.Parent ~= LP.Character then
+						pcall(function() hum:EquipTool(tool) end)
+						task.wait(0.25)
+					end
+					local now = os.clock()
+					if tool.Parent == LP.Character and (now - lastCast) >= 2.2 then
+						lastCast = now
+						pcall(function() tool:Activate() end)
+					end
+				end
+				task.wait(0.35)
+				if not hookedSignals[findFishRemote("StartCatchTimer")] then
+					local lateTimer = findFishRemote("StartCatchTimer")
+					if lateTimer then hookCatchSignal(lateTimer) end
+				end
+			end
+		end)
 	end)
 
 	local CHAR_FLAGS = { "Speed", "FlyAir", "FlyDron", "FlyDown", "NoClip", "TeleDron", "TeleKill", "JumpingAir", "PlayerBarrier" }
