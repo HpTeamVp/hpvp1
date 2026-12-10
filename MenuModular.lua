@@ -2,7 +2,8 @@
 	DEBUG PANEL + BRINGS ITEMS (LocalScript)
 	Giữ nguyên toàn bộ chức năng, tab gốc (Main / Model / Aim Player / Esp Model / Player / Khác / Btn sw)
 	và tab "Kéo Đồ (Brings)", giữ thanh Tab dọc nằm ở bên trái,
-	đã tích hợp Kill Aura và Godmode Npc vào phần Main (bán kính Kill Aura tối đa 150).
+	đã tích hợp Kill Aura và Godmode Npc vào phần Main (bán kính Kill Aura tối đa 150),
+	và thêm Tab "Auto Farm" đầy đủ tính năng.
 	Đặt vào StarterPlayer > StarterPlayerScripts (hoặc dán vào executor để test).
 ]]
 
@@ -13,6 +14,7 @@ local Workspace = game:GetService("Workspace")
 local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local StarterGui = game:GetService("StarterGui")
+local VirtualInputManager = game:GetService("VirtualInputManager")
 
 local LP = Players.LocalPlayer
 local PlayerGui = LP:WaitForChild("PlayerGui")
@@ -439,6 +441,405 @@ local function feature(flag, enable)
 				task.defer(State.Set, State, flag, false)
 			end
 		end
+	end)
+end
+
+-- ===================== MODULE: AutoFarmEngine =====================
+local AutoFarm = {
+	FuelList = {},
+	CompressList = {},
+	ConsumeList = {},
+}
+
+local CAMPFIRE_FUEL_ITEMS = { "Log", "Coal", "Fuel Canister", "Oil Barrel", "Biofuel" }
+local SCRAP_COMPRESS_ITEMS = {
+	"Bolt",
+	"Sheet Metal",
+	"UFO Junk",
+	"UFO Component",
+	"Broken Fan",
+	"Log",
+	"Broken Radio",
+	"Broken Microwave",
+	"Tyre",
+	"Metal Chair",
+	"Old Car Engine",
+	"Washing Machine",
+	"Cultist Experiment",
+	"Cultist Prototype",
+	"UFO Scrap",
+}
+local AUTO_COOK_ITEMS = { "Morsel", "Steak", "Ribs" }
+local FOOD_CONSUME_LIST = {
+	"Carrot",
+	"Apple",
+	"Berry",
+	"Corn",
+	"Pumpkin",
+	"Chili",
+	"Stew",
+	"Hearty Stew",
+	"Meat? Sandwich",
+}
+
+for _, n in ipairs(FOOD_CONSUME_LIST) do
+	AutoFarm.ConsumeList[n] = false
+end
+
+local function afMoveItemToPos(item, position)
+	if not item or not item.Parent then return end
+	local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
+	local reqStart = remoteEvents and remoteEvents:FindFirstChild("RequestStartDraggingItem")
+	local stopDrag = remoteEvents and remoteEvents:FindFirstChild("StopDraggingItem")
+
+	local part = (item:IsA("Model") and (item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart") or item:FindFirstChild("Handle")))
+		or (item:IsA("BasePart") and item)
+		or item:FindFirstChildWhichIsA("BasePart", true)
+	if not part or not part:IsA("BasePart") then return end
+
+	if not item.PrimaryPart and item:IsA("Model") then
+		pcall(function() item.PrimaryPart = part end)
+	end
+
+	pcall(function()
+		if reqStart then reqStart:FireServer(item) end
+		task.wait(0.05)
+		if item:IsA("Model") and item.PrimaryPart then
+			item:SetPrimaryPartCFrame(CFrame.new(position))
+		else
+			part.CFrame = CFrame.new(position)
+		end
+		task.wait(0.05)
+		if stopDrag then stopDrag:FireServer(item) end
+	end)
+end
+
+local function afTargetPart(target)
+	if not target then return nil end
+	if target:IsA("BasePart") then return target end
+	if target:IsA("Model") then return target.PrimaryPart or target:FindFirstChildWhichIsA("BasePart") end
+	return target:FindFirstChildWhichIsA("BasePart", true)
+end
+
+function AutoFarm:CookAllMeatNow()
+	local itemsFolder = Workspace:FindFirstChild("Items")
+	if not itemsFolder then return end
+	local campfirePos = Vector3.new(1.87, 4.33, -3.67)
+	for _, item in ipairs(itemsFolder:GetChildren()) do
+		if (item:IsA("Model") or item:IsA("BasePart")) and item.Name:lower():find("meat") then
+			local part = item:IsA("Model") and item:FindFirstChildWhichIsA("BasePart") or item
+			if part and part:IsA("BasePart") then
+				part.CFrame = CFrame.new(campfirePos + Vector3.new(math.random(-2, 2), 0.5, math.random(-2, 2)))
+			end
+		end
+	end
+end
+
+function AutoFarm:RunTreesOnce()
+	local url = "https://raw.githubusercontent.com/ewiuy438/treefarm.github.io/refs/heads/main/ere.lua"
+	local ok, err = pcall(function()
+		local source = game:HttpGet(url)
+		local chunk = loadstring(source)
+		if chunk then chunk() end
+	end)
+	if not ok then
+		warn("[AutoFarm] Lỗi chạy Auto Farm Trees:", err)
+		notify("Auto Farm Trees", "Không thể tải hoặc chạy script.")
+	end
+end
+
+function AutoFarm:Init()
+	-- 1. Auto Days
+	feature("AF_AutoDays", function(m)
+		local running = true
+		local traderPos = Vector3.new(-37.08, 6.98, -16.33)
+		m:Add(function()
+			running = false
+			local _, hrp = me()
+			if hrp then
+				hrp.CFrame = CFrame.new(traderPos)
+			end
+		end)
+
+		task.spawn(function()
+			local center = Vector3.new(0.25, 7.82, -0.65)
+			local platformPosition = Vector3.new(-1.88, -40.59, 3.62)
+			local maxRadius = 1500
+			local radiusStep = 50
+			local angleStep = 10
+			local stepDelay = 0.05
+			local carrotIterations = 15
+
+			local function ensurePlatform()
+				if not Workspace:FindFirstChild("SafePlatform") then
+					local platform = Instance.new("Part")
+					platform.Size = Vector3.new(10, 1, 10)
+					platform.Position = platformPosition - Vector3.new(0, 0.5, 0)
+					platform.Anchored = true
+					platform.Name = "SafePlatform"
+					platform.Parent = Workspace
+				end
+			end
+
+			local function lookAt(targetPart)
+				local c = cam()
+				if c and targetPart then
+					c.CFrame = CFrame.new(c.CFrame.Position, targetPart.Position)
+				end
+			end
+
+			local function circleMovement(duration)
+				local startTime = tick()
+				while tick() - startTime < duration and running and State:Get("AF_AutoDays") do
+					local _, root = me()
+					if root then
+						for radius = 0, maxRadius, radiusStep do
+							for angleDeg = 0, 360, angleStep do
+								if not running or not State:Get("AF_AutoDays") then return end
+								local angleRad = math.rad(angleDeg)
+								local x = center.X + radius * math.cos(angleRad)
+								local z = center.Z + radius * math.sin(angleRad)
+								root.CFrame = CFrame.new(x, center.Y, z)
+								task.wait(stepDelay)
+								if tick() - startTime >= duration then return end
+							end
+						end
+					else
+						task.wait(0.2)
+					end
+				end
+			end
+
+			local function collectCarrots(times)
+				for _ = 1, times do
+					if not running or not State:Get("AF_AutoDays") then return end
+					local _, root = me()
+					if root then
+						local targets = {}
+						local itemsF = Workspace:FindFirstChild("Items")
+						local carrot = itemsF and itemsF:FindFirstChild("Carrot")
+						local patch = Workspace:FindFirstChild("Map")
+							and Workspace.Map:FindFirstChild("Foliage")
+							and Workspace.Map.Foliage:FindFirstChild("Carrot Patch")
+						local berry = itemsF and itemsF:FindFirstChild("Berry")
+						if carrot then table.insert(targets, carrot) end
+						if patch then table.insert(targets, patch) end
+						if berry then table.insert(targets, berry) end
+
+						for _, target in ipairs(targets) do
+							if not running or not State:Get("AF_AutoDays") then return end
+							local part = afTargetPart(target)
+							if part then
+								local delta = part.Position - root.Position
+								local direction = delta.Magnitude > 0.001 and delta.Unit or Vector3.new(0, 0, -1)
+								local offsetPos = part.Position - direction * 2
+								root.CFrame = CFrame.new(offsetPos + Vector3.new(0, 2, 0))
+								lookAt(part)
+								pcall(function()
+									VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+									task.wait(0.1)
+									VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+								end)
+								break
+							end
+						end
+					end
+					task.wait(0.2)
+				end
+			end
+
+			ensurePlatform()
+			circleMovement(80)
+			if not running or not State:Get("AF_AutoDays") then return end
+			local _, root = me()
+			if root then root.CFrame = CFrame.new(platformPosition) end
+			task.wait(60)
+			while running and State:Get("AF_AutoDays") do
+				collectCarrots(carrotIterations)
+				if not running or not State:Get("AF_AutoDays") then break end
+				_, root = me()
+				if root then root.CFrame = CFrame.new(platformPosition) end
+				task.wait(60)
+			end
+		end)
+	end)
+
+	-- 2. Auto Fuel Campfire
+	feature("AF_FuelCampfire", function(m)
+		local running = true
+		local campfireDropPos = Vector3.new(0, 19, 0)
+		m:Add(function() running = false end)
+
+		task.spawn(function()
+			local itemsFolder = Workspace:FindFirstChild("Items") or Workspace:WaitForChild("Items", 5)
+			while running and State:Get("AF_FuelCampfire") do
+				if itemsFolder then
+					for itemName, enabled in pairs(AutoFarm.FuelList) do
+						if enabled then
+							for _, item in ipairs(itemsFolder:GetChildren()) do
+								if not running or not State:Get("AF_FuelCampfire") then break end
+								if item.Name == itemName then
+									afMoveItemToPos(item, campfireDropPos)
+								end
+							end
+						end
+					end
+				end
+				task.wait(2)
+			end
+		end)
+	end)
+
+	-- 3. Auto Wood / Scrap Compress
+	feature("AF_ScrapCompress", function(m)
+		local running = true
+		local woodCutterPos = Vector3.new(21.15, 19, -6.12)
+		m:Add(function() running = false end)
+
+		task.spawn(function()
+			local itemsFolder = Workspace:FindFirstChild("Items") or Workspace:WaitForChild("Items", 5)
+			while running and State:Get("AF_ScrapCompress") do
+				if itemsFolder then
+					for itemName, enabled in pairs(AutoFarm.CompressList) do
+						if enabled then
+							for _, item in ipairs(itemsFolder:GetChildren()) do
+								if not running or not State:Get("AF_ScrapCompress") then break end
+								if item.Name == itemName then
+									afMoveItemToPos(item, woodCutterPos)
+								end
+							end
+						end
+					end
+				end
+				task.wait(2)
+			end
+		end)
+	end)
+
+	-- 4. Auto Farm Trees
+	feature("AF_FarmTrees", function()
+		AutoFarm:RunTreesOnce()
+	end)
+
+	-- 5. Auto Cook
+	feature("AF_AutoCook", function(m)
+		local running = true
+		local campfireDropPos = Vector3.new(0, 19, 0)
+		m:Add(function() running = false end)
+
+		task.spawn(function()
+			local itemsFolder = Workspace:FindFirstChild("Items") or Workspace:WaitForChild("Items", 5)
+			while running and State:Get("AF_AutoCook") do
+				if itemsFolder then
+					for _, itemName in ipairs(AUTO_COOK_ITEMS) do
+						for _, item in ipairs(itemsFolder:GetChildren()) do
+							if not running or not State:Get("AF_AutoCook") then break end
+							if item.Name == itemName then
+								afMoveItemToPos(item, campfireDropPos)
+							end
+						end
+					end
+				end
+				task.wait(2.5)
+			end
+		end)
+	end)
+
+	-- 6. Auto Plant Saplings
+	feature("AF_PlantSaplings", function(m)
+		local running = true
+		m:Add(function() running = false end)
+
+		task.spawn(function()
+			local itemsFolder = Workspace:FindFirstChild("Items") or Workspace:WaitForChild("Items", 5)
+			local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents") or ReplicatedStorage:WaitForChild("RemoteEvents", 5)
+			local requestPlant = remoteEvents and remoteEvents:FindFirstChild("RequestPlantItem")
+			local requestStartDraggingItem = remoteEvents and remoteEvents:FindFirstChild("RequestStartDraggingItem")
+
+			while running and State:Get("AF_PlantSaplings") do
+				if itemsFolder and requestPlant then
+					for _, item in ipairs(itemsFolder:GetChildren()) do
+						if not running or not State:Get("AF_PlantSaplings") then break end
+						if item.Name == "Sapling" then
+							local part = item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart")
+							if part then
+								if not item.PrimaryPart then
+									pcall(function() item.PrimaryPart = part end)
+								end
+								pcall(function()
+									if requestStartDraggingItem then requestStartDraggingItem:FireServer(item) end
+									task.wait(0.1)
+									requestPlant:InvokeServer(item, part.Position)
+								end)
+							end
+						end
+					end
+				end
+				task.wait(1)
+			end
+		end)
+	end)
+
+	-- 7. Auto Consume
+	feature("AF_AutoConsume", function(m)
+		local running = true
+		local maxDist = 200
+		m:Add(function() running = false end)
+
+		task.spawn(function()
+			local itemsFolder = Workspace:FindFirstChild("Items") or Workspace:WaitForChild("Items", 5)
+			local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents") or ReplicatedStorage:WaitForChild("RemoteEvents", 5)
+			local reqConsume = remoteEvents and remoteEvents:FindFirstChild("RequestConsumeItem")
+
+			local function consume(item)
+				if reqConsume and item then
+					pcall(function() reqConsume:InvokeServer(item) end)
+				end
+			end
+
+			local function findNearestFoodItem()
+				local _, rootPart = me()
+				if not rootPart or not itemsFolder then return nil end
+				local closestItem, closestDist = nil, math.huge
+				for _, item in ipairs(itemsFolder:GetChildren()) do
+					if AutoFarm.ConsumeList[item.Name] then
+						local part = (item:IsA("Model") and (item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart")))
+							or (item:IsA("BasePart") and item)
+							or nil
+						if part then
+							local d = (rootPart.Position - part.Position).Magnitude
+							if d < closestDist and d <= maxDist then
+								closestItem = item
+								closestDist = d
+							end
+						end
+					end
+				end
+				return closestItem
+			end
+
+			local function consumeInventoryFood()
+				local inv = LP:FindFirstChild("Inventory")
+				if not inv then return end
+				for foodName, enabled in pairs(AutoFarm.ConsumeList) do
+					if enabled then
+						local item = inv:FindFirstChild(foodName)
+						if item and (item:GetAttribute("RestoreHunger") or item:GetAttribute("RestoreHealth")) then
+							consume(item)
+						end
+					end
+				end
+			end
+
+			while running and State:Get("AF_AutoConsume") do
+				consumeInventoryFood()
+				local item = findNearestFoodItem()
+				if item and (item:GetAttribute("RestoreHunger") or item:GetAttribute("RestoreHealth")) then
+					consume(item)
+				end
+				task.wait(0.3)
+			end
+		end)
 	end)
 end
 
@@ -2281,6 +2682,16 @@ local PAGES = {
 		{ "t", "Aimbot", "Aimbot" },
 		{ "s", "Phạm vi quét (Scan Range)", "ScanRange" },
 	} },
+	{ "Auto Farm", {
+		{ "t", "Auto Days", "AF_AutoDays" },
+		{ "t", "Auto Fuel Campfire", "AF_FuelCampfire" },
+		{ "t", "Auto Wood / Scrap Compress", "AF_ScrapCompress" },
+		{ "a", "Auto Farm Trees (Chạy 1 lần)", "RunTreesOnce" },
+		{ "t", "Auto Cook", "AF_AutoCook" },
+		{ "a", "Cook All Meat Now", "CookAllMeatNow" },
+		{ "t", "Auto Plant Saplings", "AF_PlantSaplings" },
+		{ "t", "Auto Consume", "AF_AutoConsume" },
+	} },
 	{ "Model", {
 		{ "t", "Hitbox All Mod", "HitboxAllMod" },
 		{ "s", "Hitbox - Phạm vi", "HitboxSize" },
@@ -2360,6 +2771,117 @@ do
 	local rows = {}
 	for _, t in ipairs(ALL_TOGGLES) do rows[#rows + 1] = { "t", t[1], "FB_" .. t[2] } end
 	table.insert(PAGES, { "Btn sw", rows })
+end
+
+local function createSelectionGroup(root, page, headerText, itemList, stateMap)
+	local header = new("TextLabel", {
+		Text = headerText,
+		Font = Enum.Font.GothamBold,
+		TextSize = 11,
+		TextColor3 = C.muted,
+		BackgroundTransparency = 1,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Position = UDim2.fromOffset(4, 0),
+		Size = UDim2.new(1, -12, 0, 18),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	}, page)
+
+	for _, itemName in ipairs(itemList) do
+		local row = new("Frame", { Size = UDim2.new(1, -8, 0, 26), BackgroundColor3 = C.row, BorderSizePixel = 0 }, page)
+		new("UICorner", { CornerRadius = UDim.new(0, 6) }, row)
+		new("TextLabel", {
+			Text = "  • " .. itemName,
+			Font = Enum.Font.Gotham,
+			TextSize = 11,
+			TextColor3 = C.text,
+			BackgroundTransparency = 1,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			Position = UDim2.fromOffset(6, 0),
+			Size = UDim2.new(1, -70, 1, 0),
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		}, row)
+
+		local btn = new("TextButton", {
+			Font = Enum.Font.GothamBold,
+			TextSize = 11,
+			TextColor3 = C.text,
+			Size = UDim2.fromOffset(52, 20),
+			Position = UDim2.new(1, -58, 0, 3),
+		}, row)
+		new("UICorner", { CornerRadius = UDim.new(0, 5) }, btn)
+
+		local function sync()
+			local on = stateMap[itemName] == true
+			btn.Text = on and "ON" or "OFF"
+			btn.BackgroundColor3 = on and C.on or C.off
+		end
+		sync()
+
+		root:Add(btn.MouseButton1Click:Connect(function()
+			stateMap[itemName] = not (stateMap[itemName] == true)
+			sync()
+		end))
+	end
+	return header
+end
+
+local function populateAutoFarmPage(root, page, rows)
+	for _, r in ipairs(rows) do
+		local kind, label, key = r[1], r[2], r[3]
+		if kind == "a" then
+			local btn = new("TextButton", {
+				Text = label,
+				Font = Enum.Font.GothamBold,
+				TextSize = 12,
+				TextColor3 = C.text,
+				BackgroundColor3 = C.action,
+				Size = UDim2.new(1, -8, 0, 30),
+				TextTruncate = Enum.TextTruncate.AtEnd,
+			}, page)
+			new("UICorner", { CornerRadius = UDim.new(0, 6) }, btn)
+			root:Add(btn.MouseButton1Click:Connect(function()
+				btn.BackgroundColor3 = C.actionActive
+				task.spawn(function()
+					if key == "RunTreesOnce" then
+						AutoFarm:RunTreesOnce()
+					elseif key == "CookAllMeatNow" then
+						AutoFarm:CookAllMeatNow()
+					end
+					task.wait(0.15)
+					if btn.Parent then btn.BackgroundColor3 = C.action end
+				end)
+			end))
+		elseif kind == "t" then
+			local row = new("Frame", { Size = UDim2.new(1, -8, 0, 30), BackgroundColor3 = C.row, BorderSizePixel = 0 }, page)
+			new("UICorner", { CornerRadius = UDim.new(0, 6) }, row)
+			new("TextLabel", {
+				Text = label,
+				Font = Enum.Font.Gotham,
+				TextSize = 12,
+				TextColor3 = C.text,
+				BackgroundTransparency = 1,
+				TextXAlignment = Enum.TextXAlignment.Left,
+				Position = UDim2.fromOffset(8, 0),
+				Size = UDim2.new(1, -76, 1, 0),
+				TextTruncate = Enum.TextTruncate.AtEnd,
+			}, row)
+
+			local b = new("TextButton", { Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = C.text, Size = UDim2.fromOffset(56, 22), Position = UDim2.new(1, -62, 0, 4) }, row)
+			new("UICorner", { CornerRadius = UDim.new(0, 5) }, b)
+			local function refresh()
+				local on = State:Get(key)
+				b.Text = on and "ON" or "OFF"
+				b.BackgroundColor3 = on and C.on or C.off
+			end
+			refresh()
+			State:Bind("*", function(f) if f == key then refresh() end end)
+			root:Add(b.MouseButton1Click:Connect(function() State:Set(key, not State:Get(key)) end))
+		end
+	end
+
+	createSelectionGroup(root, page, "Chọn nhiên liệu Campfire:", CAMPFIRE_FUEL_ITEMS, AutoFarm.FuelList)
+	createSelectionGroup(root, page, "Chọn đồ nén Gỗ / Phế liệu:", SCRAP_COMPRESS_ITEMS, AutoFarm.CompressList)
+	createSelectionGroup(root, page, "Chọn thức ăn Auto Consume:", FOOD_CONSUME_LIST, AutoFarm.ConsumeList)
 end
 
 local function populateBringsItemsPage(root, page)
@@ -2628,7 +3150,9 @@ function UI:Build(root, onClose)
 		pages[name] = page
 		root:Add(tb.MouseButton1Click:Connect(function() showTab(name) end))
 
-		if name == "Kéo Đồ" then
+		if name == "Auto Farm" then
+			populateAutoFarmPage(root, page, rows)
+		elseif name == "Kéo Đồ" then
 			populateBringsItemsPage(root, page)
 		elseif name == "Esp Model" or name == "Player" then
 			local colorRow = new("Frame", { Size = UDim2.new(1, -8, 0, 30), BackgroundColor3 = C.row, BorderSizePixel = 0 }, page)
@@ -2840,9 +3364,10 @@ Scanner:Init(root)
 Esp:Init(root)
 Combat:Init()
 Combat:InitExtra()
+AutoFarm:Init()
 AimP:Init()
 World:Init(root)
 UI:Build(root, shutdown)
 UI:Floating(root)
 
-print("[DebugPanel + Brings Items] Sẵn sàng. Phím E/Q hoặc nút ▲▼ để lên/xuống khi bay.")
+print("[DebugPanel + Brings Items + Auto Farm] Sẵn sàng. Phím E/Q hoặc nút ▲▼ để lên/xuống khi bay.")
