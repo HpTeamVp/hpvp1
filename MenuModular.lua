@@ -314,12 +314,26 @@ local Scanner = { Cand = {}, List = {}, _acc = 0 }
 
 function Scanner:Check(hum)
 	if not hum or not hum.Parent then return nil end
+	local okHealth, hp = pcall(function() return hum.Health end)
+	if not okHealth or type(hp) ~= "number" or hp <= 0 then return nil end
 	local m = hum.Parent
-	if not m:IsA("Model") or hum.Health <= 0 then return nil end
+	if not m:IsA("Model") then return nil end
 	if m == LP.Character or Players:GetPlayerFromCharacter(m) then return nil end
 	local r = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart
 	if not r or not r:IsA("BasePart") then return nil end
 	return m, r
+end
+
+local function isMobAlive(e)
+	if not e or not e.model or not e.model.Parent then return false end
+	local hum = e.hum
+	if not hum or not hum.Parent then
+		hum = e.model:FindFirstChildOfClass("Humanoid")
+	end
+	if not hum or not hum.Parent then return false end
+	local okHealth, hp = pcall(function() return hum.Health end)
+	if not okHealth or type(hp) ~= "number" or hp <= 0 then return false end
+	return true
 end
 
 function Scanner:Refresh()
@@ -1449,8 +1463,12 @@ function Esp:Update(dt)
 	if hrp then
 		if anyOn(MOB_FL) then
 			for _, e in ipairs(Scanner.List) do
-				local dist = (e.root.Position - hrp.Position).Magnitude
-				if dist <= S.Cfg.ScanRange and Scanner:Check(e.hum) then track(e, dist, MOB_FL) end
+				if e.root and e.root.Parent and isMobAlive(e) then
+					local dist = (e.root.Position - hrp.Position).Magnitude
+					if dist <= S.Cfg.ScanRange then
+						track(e, dist, MOB_FL)
+					end
+				end
 			end
 		end
 		if anyOn(PLAYER_FL) then
@@ -1458,7 +1476,8 @@ function Esp:Update(dt)
 				local ch = pl ~= LP and not (S:Get("EspTeam") and sameTeam(pl)) and pl.Character
 				local hum = ch and ch:FindFirstChildOfClass("Humanoid")
 				local r = ch and (ch:FindFirstChild("HumanoidRootPart") or ch.PrimaryPart)
-				if hum and r and hum.Health > 0 then
+				local okHp, hp = pcall(function() return hum and hum.Health end)
+				if hum and r and r.Parent and okHp and type(hp) == "number" and hp > 0 then
 					local dist = (r.Position - hrp.Position).Magnitude
 					if dist <= S.Cfg.ScanRange then track({ model = ch, hum = hum, root = r }, dist, PLAYER_FL) end
 				end
