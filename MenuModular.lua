@@ -2,7 +2,7 @@
 	DEBUG PANEL + BRINGS ITEMS (LocalScript)
 	Giữ nguyên toàn bộ chức năng, tab gốc (Main / Model / Aim Player / Esp Model / Player / Khác / Btn sw)
 	và tab "Kéo Đồ (Brings)", giữ thanh Tab dọc nằm ở bên trái,
-	đã tích hợp Kill Aura và Godmode Npc vào phần Main.
+	đã tích hợp Kill Aura và Godmode Npc vào phần Main (bán kính Kill Aura tối đa 150).
 	Đặt vào StarterPlayer > StarterPlayerScripts (hoặc dán vào executor để test).
 ]]
 
@@ -362,7 +362,7 @@ local State = {
 		BarrierSize = { 6, 60, 1 }, LegLength = { 2, 100, 1 }, NeckLength = { 2, 100, 1 },
 		CagePad = { 1, 30, 0.5 }, FallSpeed = { 10, 300, 1 }, WeakBury = { 0.2, 0.9, 0.05 }, WeakReach = { 5, 60, 1 },
 		AimFov = { 20, 800, 1 }, AimRange = { 20, 2000, 5 }, AttackInterval = { 0.02, 2, 0.01 }, AimSmooth = { 0.02, 1, 0.01 },
-		KillAuraRadius = { 10, 500, 5 },
+		KillAuraRadius = { 10, 150, 5 },
 	},
 }
 local GROUPS = {
@@ -934,7 +934,7 @@ function Combat:InitExtra()
 					local tool, damageID = kaGetTool()
 					if tool and damageID then
 						kaEquip(tool, equipItemHandle)
-						local radius = tonumber(State.Cfg.KillAuraRadius) or 100
+						local radius = clamp(tonumber(State.Cfg.KillAuraRadius) or 100, 10, 150)
 						for _, mob in ipairs(charactersFolder:GetChildren()) do
 							if not running or not State:Get("KillAura") then break end
 							if mob:IsA("Model") then
