@@ -2326,7 +2326,7 @@ ReopenGui.Parent = PlayerGui
 
 local FlyAltPanel = Instance.new("Frame")
 FlyAltPanel.Name = "HKM_FlyAir_AltPanel"
-FlyAltPanel.Size = UDim2.fromOffset(108, 92)
+FlyAltPanel.Size = UDim2.fromOffset(72, 92)
 FlyAltPanel.Position = UDim2.fromOffset(14, 155)
 FlyAltPanel.BackgroundColor3 = Color3.fromRGB(22, 25, 35)
 FlyAltPanel.BackgroundTransparency = 0.12
@@ -2345,13 +2345,13 @@ flyPanelStroke.Parent = FlyAltPanel
 
 local BtnUpAlt = Instance.new("TextButton")
 BtnUpAlt.Name = "HKM_FlyAir_Up"
-BtnUpAlt.Size = UDim2.fromOffset(92, 34)
+BtnUpAlt.Size = UDim2.fromOffset(56, 34)
 BtnUpAlt.Position = UDim2.fromOffset(8, 8)
 BtnUpAlt.BackgroundColor3 = Color3.fromRGB(38, 125, 210)
 BtnUpAlt.Font = Enum.Font.GothamBold
-BtnUpAlt.TextSize = 11
+BtnUpAlt.TextSize = 14
 BtnUpAlt.TextColor3 = Color3.fromRGB(255, 255, 255)
-BtnUpAlt.Text = "TĂNG CAO ▲"
+BtnUpAlt.Text = "▲"
 BtnUpAlt.Visible = false
 BtnUpAlt.Active = true
 BtnUpAlt.Parent = FlyAltPanel
@@ -2367,13 +2367,13 @@ upStroke.Parent = BtnUpAlt
 
 local BtnDownAlt = Instance.new("TextButton")
 BtnDownAlt.Name = "HKM_FlyAir_Down"
-BtnDownAlt.Size = UDim2.fromOffset(92, 34)
+BtnDownAlt.Size = UDim2.fromOffset(56, 34)
 BtnDownAlt.Position = UDim2.fromOffset(8, 50)
 BtnDownAlt.BackgroundColor3 = Color3.fromRGB(205, 82, 52)
 BtnDownAlt.Font = Enum.Font.GothamBold
-BtnDownAlt.TextSize = 11
+BtnDownAlt.TextSize = 14
 BtnDownAlt.TextColor3 = Color3.fromRGB(255, 255, 255)
-BtnDownAlt.Text = "GIẢM CAO ▼"
+BtnDownAlt.Text = "▼"
 BtnDownAlt.Visible = false
 BtnDownAlt.Active = true
 BtnDownAlt.Parent = FlyAltPanel
@@ -2398,7 +2398,7 @@ local function refreshFlyAirHud()
     BtnDownAlt.Visible = active
 end
 
-local flyStepSpeed = 65
+local flyStepSpeed = 32
 local function applyInstantFlyVertical(dir)
     if not KhacState:Get("FlyAir") then
         KhacMove.btnUp = false
@@ -2415,13 +2415,13 @@ local function applyInstantFlyVertical(dir)
     KhacMove.btnDown = (dir < 0)
     local _, hrp, hum = khacMe()
     if hrp and hum and hum.Health > 0 then
-        local sp = math.max(KhacState.Cfg.FlySpeed or 50, flyStepSpeed)
+        local sp = math.min(KhacState.Cfg.FlySpeed or 32, flyStepSpeed)
         local bv = hrp:FindFirstChildOfClass("BodyVelocity")
         if bv then
             bv.Velocity = Vector3.new(bv.Velocity.X, dir * sp, bv.Velocity.Z)
         end
         pcall(function()
-            hrp.CFrame = hrp.CFrame + Vector3.new(0, dir * 1.15, 0)
+            hrp.CFrame = hrp.CFrame + Vector3.new(0, dir * 0.65, 0)
         end)
     end
     refreshFlyAirHud()
@@ -2442,7 +2442,7 @@ BtnUpAlt.MouseButton1Click:Connect(function()
     local _, hrp = khacMe()
     if hrp then
         pcall(function()
-            hrp.CFrame = hrp.CFrame + Vector3.new(0, 4, 0)
+            hrp.CFrame = hrp.CFrame + Vector3.new(0, 1.8, 0)
         end)
     end
     refreshFlyAirHud()
@@ -2463,7 +2463,7 @@ BtnDownAlt.MouseButton1Click:Connect(function()
     local _, hrp = khacMe()
     if hrp then
         pcall(function()
-            hrp.CFrame = hrp.CFrame - Vector3.new(0, 4, 0)
+            hrp.CFrame = hrp.CFrame - Vector3.new(0, 1.8, 0)
         end)
     end
     refreshFlyAirHud()
@@ -2481,13 +2481,13 @@ RunService.Heartbeat:Connect(function(dt)
     if v ~= 0 and KhacState:Get("FlyAir") then
         local _, hrp, hum = khacMe()
         if hrp and hum and hum.Health > 0 then
-            local sp = math.max(KhacState.Cfg.FlySpeed or 50, flyStepSpeed)
+            local sp = math.min(KhacState.Cfg.FlySpeed or 32, flyStepSpeed)
             local bv = hrp:FindFirstChildOfClass("BodyVelocity")
             if bv then
                 bv.Velocity = Vector3.new(bv.Velocity.X, v * sp, bv.Velocity.Z)
             end
             pcall(function()
-                hrp.CFrame = hrp.CFrame + Vector3.new(0, v * sp * dt * 0.45, 0)
+                hrp.CFrame = hrp.CFrame + Vector3.new(0, v * sp * dt * 0.25, 0)
             end)
         end
     end
