@@ -1,65 +1,74 @@
-local WindUI = loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
+local okHttp, WindUI = pcall(function()
+	return loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
+end)
+
+if not okHttp or not WindUI then
+	warn("[Auto Fish] Không tải được WindUI. Kiểm tra lại kết nối hoặc bật HttpGet trong executor.")
+	return
+end
+
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 local LocalPlayer = Players.LocalPlayer
 
--- Remote Events
 local confirmCatchEvent = ReplicatedStorage:WaitForChild("RemoteEvents"):WaitForChild("ConfirmCatchItem")
 
--- States and settings
 local instantCatchToggle = false
 local instantCatchRadius = 50
 
--- Instant Catch Fish loop
 local function autoCatchFish()
-    while instantCatchToggle do
-        local character = LocalPlayer.Character
-        if character then
-            local hrp = character:FindFirstChild("HumanoidRootPart")
-            if hrp then
-                for _, fish in ipairs(Workspace.Items:GetChildren()) do
-                    if fish.Name == "Fish" then
-                        local part = fish:FindFirstChildWhichIsA("BasePart")
-                        if part and (part.Position - hrp.Position).Magnitude <= instantCatchRadius then
-                            pcall(function()
-                                confirmCatchEvent:FireServer(fish)
-                            end)
-                        end
-                    end
-                end
-            end
-        end
-        task.wait(0.3)
-    end
+	while instantCatchToggle do
+		local character = LocalPlayer.Character
+		local hrp = character and character:FindFirstChild("HumanoidRootPart")
+		if hrp then
+			local itemsFolder = Workspace:FindFirstChild("Items")
+			if itemsFolder then
+				for _, fish in ipairs(itemsFolder:GetChildren()) do
+					if fish.Name == "Fish" then
+						local part = fish:IsA("BasePart") and fish or fish:FindFirstChildWhichIsA("BasePart")
+						if part and (part.Position - hrp.Position).Magnitude <= instantCatchRadius then
+							pcall(function()
+								confirmCatchEvent:FireServer(fish)
+							end)
+						end
+					end
+				end
+			end
+		end
+		task.wait(0.3)
+	end
 end
 
-local Window = WindUI:CreateWindow({
-    Title = "Rumz Hub - Auto Fish",
-    Icon = "fish",
-    IconThemed = true,
-    Author = "nunz",
-    Folder = "99Nights",
-    Size = UDim2.fromOffset(420, 260),
-    Transparent = true,
-    Theme = "Dark",
-    SideBarWidth = 150,
-    ScrollBarEnabled = true,
-})
+local okWin, Window = pcall(function()
+	return WindUI:CreateWindow({
+		Title = "Auto Catch Fish",
+		Icon = "fish",
+		Folder = "99Nights_AutoFish",
+		Size = UDim2.fromOffset(420, 260),
+		Theme = "Dark",
+		SideBarWidth = 150,
+		ScrollBarEnabled = true,
+	})
+end)
 
-Window:EditOpenButton({
-    Title = "Open Auto Fish",
-    Icon = "fish",
-    CornerRadius = UDim.new(0, 6),
-    StrokeThickness = 2,
-    Color = ColorSequence.new(Color3.fromRGB(138, 43, 226), Color3.fromRGB(173, 216, 230)),
-    Draggable = true,
-})
+if not okWin or not Window then
+	warn("[Auto Fish] Lỗi tạo Window:", Window)
+	return
+end
+
+pcall(function()
+	Window:EditOpenButton({
+		Title = "Open Auto Fish",
+		Icon = "fish",
+		Draggable = true,
+	})
+end)
 
 local AutoTab = Window:Tab({
-    Title = "Auto Fish",
-    Icon = "fish",
-    Desc = "Instant Catch Fish"
+	Title = "Auto Fish",
+	Icon = "fish",
+	Desc = "Instant Catch Fish",
 })
 
 Window:SelectTab(1)
@@ -67,20 +76,20 @@ Window:SelectTab(1)
 AutoTab:Section({ Title = "Instant Catch Fish", Icon = "fish" })
 
 AutoTab:Toggle({
-    Title = "Enable Instant Catch",
-    Value = false,
-    Callback = function(state)
-        instantCatchToggle = state
-        if state then
-            task.spawn(autoCatchFish)
-        end
-    end
+	Title = "Enable Instant Catch",
+	Value = false,
+	Callback = function(state)
+		instantCatchToggle = state
+		if state then
+			task.spawn(autoCatchFish)
+		end
+	end,
 })
 
 AutoTab:Slider({
-    Title = "Catch Radius",
-    Value = { Min = 10, Max = 200, Default = instantCatchRadius },
-    Callback = function(value)
-        instantCatchRadius = math.clamp(value, 10, 200)
-    end
+	Title = "Catch Radius",
+	Value = { Min = 10, Max = 200, Default = instantCatchRadius },
+	Callback = function(value)
+		instantCatchRadius = math.clamp(value, 10, 200)
+	end,
 })
