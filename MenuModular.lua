@@ -1784,23 +1784,142 @@ function KhacTab:Init(root)
 
 	khacFeature("FixLag", function(m)
 		local log, alive = {}, true
+		local snap = {
+			camSens = nil,
+			mouseDelta = nil,
+			touchSens = nil,
+			terrainWaterWaveSize = nil,
+			terrainWaterWaveSpeed = nil,
+			terrainWaterReflectance = nil,
+			terrainWaterTransparency = nil,
+			terrainDecoration = nil,
+			meshPartDetailLevel = nil,
+			lightingTech = nil,
+			physicsThrottle = nil,
+		}
+		local function applyFixLagVipConfig()
+			pcall(function()
+				local uis = game:GetService("UserInputService")
+				if snap.mouseDelta == nil then snap.mouseDelta = uis.MouseDeltaSensitivity end
+				uis.MouseDeltaSensitivity = math.clamp((snap.mouseDelta or 1) * 1.15, 0.2, 5)
+			end)
+			pcall(function()
+				local r = settings().Rendering
+				if snap.meshPartDetailLevel == nil and Enum.MeshPartDetailLevel then
+					snap.meshPartDetailLevel = r.MeshPartDetailLevel
+				end
+				if Enum.MeshPartDetailLevel and Enum.MeshPartDetailLevel.Level01 then
+					r.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
+				elseif Enum.MeshPartDetailLevel and Enum.MeshPartDetailLevel.Disabled then
+					r.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Disabled
+				end
+			end)
+			pcall(function()
+				local ws = Workspace
+				if snap.physicsThrottle == nil and Enum.PhysicsSteppingMethod then
+					snap.physicsThrottle = ws.PhysicsSteppingMethod
+				end
+				if Enum.PhysicsSteppingMethod and Enum.PhysicsSteppingMethod.Adaptive then
+					ws.PhysicsSteppingMethod = Enum.PhysicsSteppingMethod.Adaptive
+				end
+				local terrain = ws:FindFirstChildOfClass("Terrain")
+				if terrain then
+					if snap.terrainWaterWaveSize == nil then snap.terrainWaterWaveSize = terrain.WaterWaveSize end
+					if snap.terrainWaterWaveSpeed == nil then snap.terrainWaterWaveSpeed = terrain.WaterWaveSpeed end
+					if snap.terrainWaterReflectance == nil then snap.terrainWaterReflectance = terrain.WaterReflectance end
+					if snap.terrainWaterTransparency == nil then snap.terrainWaterTransparency = terrain.WaterTransparency end
+					if snap.terrainDecoration == nil then snap.terrainDecoration = terrain.Decoration end
+					terrain.WaterWaveSize = 0
+					terrain.WaterWaveSpeed = 0
+					terrain.WaterReflectance = 0
+					terrain.WaterTransparency = 1
+					pcall(function() terrain.Decoration = false end)
+				end
+			end)
+			pcall(function()
+				Lighting.GlobalShadows = false
+				if Lighting:FindFirstChild("Blur") or Lighting:FindFirstChildOfClass("BlurEffect") then
+					for _, eff in ipairs(Lighting:GetDescendants()) do
+						if eff:IsA("PostEffect") and eff.Enabled then
+							log[#log + 1] = { eff, "Enabled", true }
+							eff.Enabled = false
+						end
+					end
+				end
+			end)
+		end
+
+		local function disableAnimationTracks(rootObj)
+			if not rootObj then return end
+			for _, desc in ipairs(rootObj:GetDescendants()) do
+				if desc:IsA("Animator") then
+					for _, track in ipairs(desc:GetPlayingAnimationTracks()) do
+						pcall(function() track:Stop(0) end)
+					end
+				elseif desc:IsA("AnimationController") then
+					local anim = desc:FindFirstChildOfClass("Animator")
+					if anim then
+						for _, track in ipairs(anim:GetPlayingAnimationTracks()) do
+							pcall(function() track:Stop(0) end)
+						end
+					end
+				elseif desc:IsA("Animation") or desc:IsA("AnimationTrack") then
+					pcall(function()
+						if desc.Stop then desc:Stop(0) end
+					end)
+				end
+			end
+		end
+
 		local function trim(o)
+			if not alive then return end
 			if o:IsA("ParticleEmitter") or o:IsA("Trail") or o:IsA("Beam") or o:IsA("Smoke")
-				or o:IsA("Fire") or o:IsA("Sparkles") or o:IsA("PostEffect") then
+				or o:IsA("Fire") or o:IsA("Sparkles") or o:IsA("PostEffect")
+				or o:IsA("Explosion") or o:IsA("Highlight") then
 				if o.Enabled then
 					log[#log + 1] = { o, "Enabled", true }
 					o.Enabled = false
 				end
-			elseif o:IsA("BasePart") and o.CastShadow then
-				log[#log + 1] = { o, "CastShadow", true }
-				o.CastShadow = false
+			elseif o:IsA("BasePart") then
+				if o.CastShadow then
+					log[#log + 1] = { o, "CastShadow", true }
+					o.CastShadow = false
+				end
+				if o:IsA("MeshPart") then
+					pcall(function()
+						if o.TextureID ~= "" then
+							log[#log + 1] = { o, "TextureID", o.TextureID }
+							o.TextureID = ""
+						end
+					end)
+				elseif o:IsA("UnionOperation") then
+					pcall(function()
+						if o.UsePartColor == false then
+							log[#log + 1] = { o, "UsePartColor", false }
+							o.UsePartColor = true
+						end
+					end)
+				end
+			elseif o:IsA("Decal") or o:IsA("Texture") then
+				if o.Transparency ~= 1 then
+					log[#log + 1] = { o, "Transparency", o.Transparency }
+					o.Transparency = 1
+				end
+			elseif o:IsA("Animator") then
+				for _, track in ipairs(o:GetPlayingAnimationTracks()) do
+					pcall(function() track:Stop(0) end)
+				end
 			end
 		end
+
 		local q
 		pcall(function()
 			q = settings().Rendering.QualityLevel
 			settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
 		end)
+		applyFixLagVipConfig()
+		disableAnimationTracks(Workspace)
+
 		task.spawn(function()
 			local n = 0
 			for _, r in ipairs({ Workspace, Lighting }) do
@@ -1808,18 +1927,60 @@ function KhacTab:Init(root)
 					if not alive then return end
 					trim(o)
 					n += 1
-					if n % 500 == 0 then task.wait() end
+					if n % 400 == 0 then task.wait() end
 				end
 			end
 		end)
+
+		local animAcc = 0
+		m:Add(RunService.Heartbeat:Connect(function(dt)
+			if not alive then return end
+			animAcc += dt
+			if animAcc >= 0.4 then
+				animAcc = 0
+				pcall(function()
+					for _, plr in ipairs(Players:GetPlayers()) do
+						if plr.Character then
+							disableAnimationTracks(plr.Character)
+						end
+					end
+					local chars = Workspace:FindFirstChild("Characters")
+					if chars then
+						disableAnimationTracks(chars)
+					end
+				end)
+			end
+		end))
+
 		m:Add(Workspace.DescendantAdded:Connect(trim))
 		m:Add(Lighting.DescendantAdded:Connect(trim))
 		m:Add(function()
 			alive = false
 			for _, r in ipairs(log) do
-				if r[1].Parent then pcall(function() r[1][r[2]] = r[3] end) end
+				if r[1] and r[1].Parent then pcall(function() r[1][r[2]] = r[3] end) end
 			end
 			if q then pcall(function() settings().Rendering.QualityLevel = q end) end
+			pcall(function()
+				if snap.mouseDelta ~= nil then
+					game:GetService("UserInputService").MouseDeltaSensitivity = snap.mouseDelta
+				end
+			end)
+			pcall(function()
+				local r = settings().Rendering
+				if snap.meshPartDetailLevel ~= nil then r.MeshPartDetailLevel = snap.meshPartDetailLevel end
+			end)
+			pcall(function()
+				local ws = Workspace
+				if snap.physicsThrottle ~= nil then ws.PhysicsSteppingMethod = snap.physicsThrottle end
+				local terrain = ws:FindFirstChildOfClass("Terrain")
+				if terrain then
+					if snap.terrainWaterWaveSize ~= nil then terrain.WaterWaveSize = snap.terrainWaterWaveSize end
+					if snap.terrainWaterWaveSpeed ~= nil then terrain.WaterWaveSpeed = snap.terrainWaterWaveSpeed end
+					if snap.terrainWaterReflectance ~= nil then terrain.WaterReflectance = snap.terrainWaterReflectance end
+					if snap.terrainWaterTransparency ~= nil then terrain.WaterTransparency = snap.terrainWaterTransparency end
+					if snap.terrainDecoration ~= nil then pcall(function() terrain.Decoration = snap.terrainDecoration end) end
+				end
+			end)
 		end)
 	end)
 
@@ -2329,7 +2490,7 @@ BtnUpAlt.Name = "HKM_FlyAir_Up"
 BtnUpAlt.Size = UDim2.fromOffset(46, 46)
 BtnUpAlt.AnchorPoint = Vector2.new(1, 0.5)
 BtnUpAlt.Position = UDim2.new(1, -18, 0.5, -26)
-BtnUpAlt.BackgroundColor3 = Color3.fromRGB(38, 125, 210)
+BtnUpAlt.BackgroundColor3 = Color3.fromRGB(18, 18, 20)
 BtnUpAlt.BackgroundTransparency = 0.08
 BtnUpAlt.Font = Enum.Font.GothamBold
 BtnUpAlt.TextSize = 16
@@ -2345,7 +2506,7 @@ upCorner.Parent = BtnUpAlt
 
 local upStroke = Instance.new("UIStroke")
 upStroke.Thickness = 1.6
-upStroke.Color = Color3.fromRGB(0, 0, 0)
+upStroke.Color = Color3.fromRGB(255, 255, 255)
 upStroke.Parent = BtnUpAlt
 
 local BtnDownAlt = Instance.new("TextButton")
@@ -2353,11 +2514,11 @@ BtnDownAlt.Name = "HKM_FlyAir_Down"
 BtnDownAlt.Size = UDim2.fromOffset(46, 46)
 BtnDownAlt.AnchorPoint = Vector2.new(1, 0.5)
 BtnDownAlt.Position = UDim2.new(1, -18, 0.5, 26)
-BtnDownAlt.BackgroundColor3 = Color3.fromRGB(205, 82, 52)
+BtnDownAlt.BackgroundColor3 = Color3.fromRGB(245, 245, 245)
 BtnDownAlt.BackgroundTransparency = 0.08
 BtnDownAlt.Font = Enum.Font.GothamBold
 BtnDownAlt.TextSize = 16
-BtnDownAlt.TextColor3 = Color3.fromRGB(255, 255, 255)
+BtnDownAlt.TextColor3 = Color3.fromRGB(15, 15, 15)
 BtnDownAlt.Text = "▼"
 BtnDownAlt.Visible = false
 BtnDownAlt.Active = true
