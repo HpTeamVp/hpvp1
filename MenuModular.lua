@@ -1,25 +1,29 @@
+--!strict
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
-local VirtualInputManager = game:GetService("VirtualInputManager")
-local GuiService = game:GetService("GuiService")
-local LocalPlayer = Players.LocalPlayer
 
-local autoReelEnabled = true
-local isHoldingReel = false
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
 
--- Tìm nút có chữ "Cuộn" trên màn hình
-local function findCuonButton()
-	local pg = LocalPlayer:FindFirstChild("PlayerGui")
-	if not pg then return nil end
+local Config = {
+	Enabled = false,
+	WidthMultiplier = 1.8, -- Hệ số nới rộng vùng canh nhịp (ví dụ trục X)
+	HeightMultiplier = 1.0, -- Hệ số nới rộng trục còn lại nếu cần
+	ScanInterval = 0.25,
+}
 
-	for _, obj in ipairs(pg:GetDescendants()) do
-		if obj:IsA("TextButton") or obj:IsA("ImageButton") then
-			if obj.Visible and obj.AbsoluteSize.X > 10 and obj.AbsoluteSize.Y > 10 then
-				if obj.Name:lower():find("cuon") or obj.Name:lower():find("reel") then
-					return obj
-				end
-				if obj:IsA("TextButton") and obj.Text:lower():find("cuộn") then
-					return obj
+-- Lưu kích thước gốc theo từng GuiObject để trả lại khi tắt
+local originalSizes: { [GuiObject]: UDim2 } = {}
+
+-- Hàm tìm vùng xanh (thay logic khớp tên/cấu trúc UI thực tế của game)
+local function findGreenZone(): GuiObject?
+	for _, gui in ipairs(playerGui:GetDescendants()) do
+		if gui:IsA("GuiObject") then
+			local lowerName = string.lower(gui.Name)
+			if string.find(lowerName, "green") or string.find(lowerName, "zone") or string.find(lowerName, "hit") then
+				-- Kiểm tra có đang hiển thị trong nhánh GUI đang mở không
+				if gui.Visible then
+					return gui
 				end
 			end
 		end
@@ -27,89 +31,53 @@ local function findCuonButton()
 	return nil
 end
 
--- Ép giữ hoặc nhả nút Cuộn
-local function setReelHold(hold)
-	if isHoldingReel == hold then return end
-	isHoldingReel = hold
-
-	local btn = findCuonButton()
-	local cam = workspace.CurrentCamera
-	local vp = cam and cam.ViewportSize or Vector2.new(800, 600)
-
-	local x, y = vp.X * 0.56, vp.Y * 0.68
-	if btn then
-		local inset = GuiService:GetGuiInset()
-		x = btn.AbsolutePosition.X + btn.AbsoluteSize.X * 0.5
-		y = btn.AbsolutePosition.Y + btn.AbsoluteSize.Y * 0.5 + inset.Y
+local function applyZoneScale(zone: GuiObject, multX: number, multY: number)
+	if not originalSizes[zone] then
+		originalSizes[zone] = zone.Size
 	end
 
-	if VirtualInputManager then
-		pcall(function()
-			VirtualInputManager:SendMouseButtonEvent(x, y, 0, hold, game, 1)
-		end)
+	local base = originalSizes[zone]
+	local newXScale = math.clamp(base.X.Scale * multX, 0.05, 1.0)
+	local newXOffset = math.round(base.X.Offset * multX)
+	local newYScale = math.clamp(base.Y.Scale * multY, 0.05, 1.0)
+	local newYOffset = math.round(base.Y.Offset * multY)
+
+	zone.Size = UDim2.new(newXScale, newXOffset, newYScale, newYOffset)
+end
+
+local function restoreAllZones()
+	for zone, baseSize in pairs(originalSizes) do
+		if zone and zone.Parent then
+			zone.Size = baseSize
+		end
 	end
 end
 
--- Dò vùng sáng (vùng kéo) và vạch mục tiêu trên thanh dọc bên trái
-local function getBarPositions()
-	local pg = LocalPlayer:FindFirstChild("PlayerGui")
-	if not pg then return nil, nil end
-
-	local candidates = {}
-	for _, gui in ipairs(pg:GetDescendants()) do
-		if gui:IsA("GuiObject") and gui.Visible then
-			-- Thanh dọc thường cao hơn rộng rõ rệt
-			if gui.AbsoluteSize.Y > gui.AbsoluteSize.X * 1.6 and gui.AbsoluteSize.Y > 80 then
-				table.insert(candidates, gui)
-			end
-		end
+-- Vòng lặp theo dõi khi bật tính năng
+local elapsed = 0
+RunService.Heartbeat:Connect(function(dt: number)
+	if not Config.Enabled then
+		return
 	end
 
-	-- Sắp xếp từ trái sang phải, lấy thanh dọc đầu tiên (thanh điều khiển vùng sáng)
-	table.sort(candidates, function(a, b)
-		return a.AbsolutePosition.X < b.AbsolutePosition.X
-	end)
-
-	local leftBar = candidates[1]
-	if not leftBar then return nil, nil end
-
-	local zoneCenterY = nil
-	local targetCenterY = nil
-
-	for _, child in ipairs(leftBar:GetDescendants()) do
-		if child:IsA("GuiObject") and child.Visible and child.AbsoluteSize.Y > 4 then
-			local cy = child.AbsolutePosition.Y + child.AbsoluteSize.Y * 0.5
-			local n = child.Name:lower()
-			-- Vùng sáng/vùng bắt thường có kích thước vừa hoặc tên zone/bar/green/safe
-			if n:find("zone") or n:find("safe") or n:find("catch") or n:find("bar") then
-				zoneCenterY = cy
-			elseif n:find("fish") or n:find("target") or n:find("marker") or n:find("icon") then
-				targetCenterY = cy
-			elseif child.AbsoluteSize.Y >= 20 and not zoneCenterY then
-				zoneCenterY = cy
-			elseif child.AbsoluteSize.Y < 20 and not targetCenterY then
-				targetCenterY = cy
-			end
-		end
+	elapsed += dt
+	if elapsed < Config.ScanInterval then
+		return
 	end
+	elapsed = 0
 
-	return zoneCenterY, targetCenterY
-end
-
-task.spawn(function()
-	while autoReelEnabled do
-		local zoneY, targetY = getBarPositions()
-		if zoneY and targetY then
-			-- Lưu ý: trục Y trên màn hình tính từ trên xuống dưới (Y nhỏ = ở trên, Y lớn = ở dưới)
-			if targetY < zoneY - 6 then
-				setReelHold(true)  -- Đưa vùng sáng lên trên
-			elseif targetY > zoneY + 6 then
-				setReelHold(false) -- Thả cho vùng sáng rơi xuống dưới
-			end
-		else
-			setReelHold(false)
-		end
-		RunService.RenderStepped:Wait()
+	local zone = findGreenZone()
+	if zone then
+		applyZoneScale(zone, Config.WidthMultiplier, Config.HeightMultiplier)
 	end
-	setReelHold(false)
 end)
+
+-- Ví dụ hàm bật / tắt để gắn vào nút bấm trên menu UI của bạn
+local function setExpandGreenZone(state: boolean)
+	Config.Enabled = state
+	if not state then
+		restoreAllZones()
+	end
+end
+
+-- Bật thử: setExpandGreenZone(true)
