@@ -45,57 +45,64 @@ end
 
 syncIdPattern(baseIdInput)
 
-local function getToolDamageObject()
+local function getRemotes()
 	local remotes = ReplicatedStorage:FindFirstChild("RemoteEvents")
 	if not remotes then
-		return nil
+		return nil, nil
 	end
-	local obj = remotes:FindFirstChild("ToolDamageObject")
-	if obj and obj:IsA("RemoteFunction") then
-		return obj
+	local dmgObj = remotes:FindFirstChild("ToolDamageObject")
+	local equipObj = remotes:FindFirstChild("EquipItemHandle")
+	if dmgObj and dmgObj:IsA("RemoteFunction") then
+		return dmgObj, equipObj
 	end
-	return nil
+	return nil, equipObj
 end
 
 local function isAxeName(name)
 	return tostring(name or ""):lower():find("axe", 1, true) ~= nil
 end
 
-local function getEquippedAxe()
-	local char = LocalPlayer.Character
-	if not char then
-		return nil
-	end
-	for _, item in ipairs(char:GetChildren()) do
-		if isAxeName(item.Name) then
-			return item
-		end
-	end
-	return nil
-end
-
-local function tryEquipBackpackAxe()
-	local equipped = getEquippedAxe()
-	if equipped then
-		return equipped
-	end
-
-	local char = LocalPlayer.Character
-	local humanoid = char and char:FindFirstChildOfClass("Humanoid")
-	local backpack = LocalPlayer:FindFirstChild("Backpack")
-
-	if char and humanoid and backpack then
-		for _, item in ipairs(backpack:GetChildren()) do
-			if item:IsA("Tool") and isAxeName(item.Name) then
-				pcall(function()
-					humanoid:EquipTool(item)
-				end)
-				break
+local function findAxeObj()
+	local inventory = LocalPlayer:FindFirstChild("Inventory")
+	if inventory then
+		for _, item in ipairs(inventory:GetChildren()) do
+			if isAxeName(item.Name) then
+				return item
 			end
 		end
 	end
 
-	return getEquippedAxe()
+	local backpack = LocalPlayer:FindFirstChild("Backpack")
+	if backpack then
+		for _, item in ipairs(backpack:GetChildren()) do
+			if isAxeName(item.Name) then
+				return item
+			end
+		end
+	end
+
+	local char = LocalPlayer.Character
+	if char then
+		for _, item in ipairs(char:GetChildren()) do
+			if isAxeName(item.Name) then
+				return item
+			end
+		end
+	end
+
+	return nil
+end
+
+local function fakeEquipAxe(equipRemote, axeObj)
+	if equipRemote and axeObj then
+		pcall(function()
+			if equipRemote:IsA("RemoteEvent") then
+				equipRemote:FireServer("FireAllClients", axeObj)
+			elseif equipRemote:IsA("RemoteFunction") then
+				equipRemote:InvokeServer("FireAllClients", axeObj)
+			end
+		end)
+	end
 end
 
 local function getTreeHealthInfo(treeModel)
@@ -411,7 +418,7 @@ StatusLabel.Font = Enum.Font.GothamBold
 StatusLabel.TextSize = 11
 StatusLabel.TextColor3 = Color3.fromRGB(130, 235, 175)
 StatusLabel.TextTruncate = Enum.TextTruncate.AtEnd
-StatusLabel.Text = "Cầm Axe trên tay để Kill"
+StatusLabel.Text = "EquipItemHandle Ready"
 StatusLabel.Parent = BodyFrame
 
 local StatusCorner = Instance.new("UICorner")
@@ -495,28 +502,23 @@ local function setTreeKillAura(state)
 					cleanupInvalidBillboards()
 					local char = LocalPlayer.Character
 					local hrp = char and char:FindFirstChild("HumanoidRootPart")
-					local remoteFn = getToolDamageObject()
-					if hrp and hrp:IsA("BasePart") and remoteFn then
-						local equippedAxe = tryEquipBackpackAxe()
+					local dmgRemote, equipRemote = getRemotes()
+					if hrp and hrp:IsA("BasePart") and dmgRemote then
+						local axeObj = findAxeObj()
+						if axeObj then
+							fakeEquipAxe(equipRemote, axeObj)
+						end
 						local targets = getNearestTrees(hrp.Position, TREE_MAX_RANGE, TREE_MAX_TARGETS)
-
-						if not equippedAxe then
-							StatusLabel.TextColor3 = Color3.fromRGB(255, 195, 90)
-							StatusLabel.Text = "HÃY CẦM AXE TRÊN TAY ĐỂ KILL!"
-						else
-							StatusLabel.TextColor3 = Color3.fromRGB(130, 235, 175)
-							if #targets > 0 then
-								StatusLabel.Text = string.format("%s | %.0fm", equippedAxe.Name, targets[1].dist)
-							else
-								StatusLabel.Text = string.format("%s | Không có cây", equippedAxe.Name)
+						if #targets > 0 then
+							StatusLabel.Text = string.format("%s | %.0fm", tostring(axeObj or "None"), targets[1].dist)
+							for _, entry in ipairs(targets) do
+								updateTrunkHpBillboard(entry)
 							end
+						else
+							StatusLabel.Text = string.format("%s | Không có cây", tostring(axeObj or "None"))
 						end
 
-						for _, entry in ipairs(targets) do
-							updateTrunkHpBillboard(entry)
-						end
-
-						if equippedAxe then
+						if axeObj then
 							for _, entry in ipairs(targets) do
 								if not TreeKillAuraEnabled then
 									break
@@ -526,9 +528,9 @@ local function setTreeKillAura(state)
 									local hitCf = buildNearHitCFrame(entry.cf, hrp)
 									task.spawn(function()
 										pcall(function()
-											remoteFn:InvokeServer(
+											dmgRemote:InvokeServer(
 												entry.model,
-												equippedAxe,
+												axeObj,
 												dmgId,
 												hitCf,
 												false
