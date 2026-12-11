@@ -454,7 +454,7 @@ local KILL_AURA_MIN_RADIUS = 0
 local KILL_AURA_MAX_RADIUS = 150
 local KILL_AURA_DEFAULT_RADIUS = 100
 
-getgenv().KillAuraActive = false
+getgenv().KillAuraActive = true
 getgenv().KillAuraRadius = KILL_AURA_DEFAULT_RADIUS
 
 local killAuraToolsDamageIDs = {
@@ -546,7 +546,7 @@ safeCall(Tabs.Main, "Section", { Title = "Kill Aura (Tối Đa 150)" })
 
 safeCall(Tabs.Main, "Toggle", {
     Title = "Bật Kill Aura",
-    Default = false,
+    Default = true,
     Callback = function(state)
         setKillAura(state)
     end
@@ -566,7 +566,7 @@ safeCall(Tabs.Main, "Section", { Title = "NPC God Mode" })
 
 safeCall(Tabs.Main, "Toggle", {
     Title = "Bật Godmode NPC",
-    Default = false,
+    Default = true,
     Callback = function(state)
         setNpcGodMode(state, true)
     end
@@ -1515,7 +1515,7 @@ local KhacState = {
 		DownDepth = 8,
 		DroneHeight = 6,
 		FlySpeed = 50,
-		WalkSpeed = 32,
+		WalkSpeed = 50,
 	},
 	Range = {
 		BarrierSize = { 6, 60, 1 },
@@ -2104,6 +2104,11 @@ KhacTab.PageDef = {
 local khacRootMaid = KhacMaid.new()
 KhacTab:Init(khacRootMaid)
 
+-- Kích hoạt mặc định các chức năng yêu cầu sau khi đã đăng ký xong mọi listener/hook
+KhacState:Set("Speed", true)
+KhacState:Set("FixLag", true)
+setNpcGodMode(true, false)
+
 safeCall(Tabs.Khac, "Section", { Title = "Tiện Ích & Di Chuyển (Độc Lập)" })
 
 for _, item in ipairs(KhacTab.PageDef[2]) do
@@ -2401,6 +2406,9 @@ for _, def in ipairs(floatDefinitions) do
         end
     })
 end
+
+-- Đồng bộ giao diện nút nổi theo trạng thái mặc định ban đầu của các chức năng
+refreshAllFloatingButtons()
 
 -- =========================================================
 -- TỰ ĐỘNG TẮT TẤT CẢ CHỨC NĂNG KHI ẤN THOÁT MENU (KHÔNG BÁO KHI THU NHỎ -)
