@@ -13,7 +13,7 @@ end
 local TreeKillAuraEnabled = false
 local TreeKillAuraRunning = false
 local isMinimized = false
-local fastSpeed = true
+local maxSpeed = true
 
 local TREE_MAX_RANGE = 120
 local TREE_MAX_TARGETS = 5
@@ -57,26 +57,65 @@ local function getToolDamageObject()
 	return nil
 end
 
-local function findAxeInInventory()
-	local inventory = LocalPlayer:FindFirstChild("Inventory")
-	if inventory then
-		for _, item in ipairs(inventory:GetChildren()) do
-			if tostring(item.Name):lower():find("axe", 1, true) then
+local function isAxeName(name)
+	return tostring(name or ""):lower():find("axe", 1, true) ~= nil
+end
+
+local function getEquippedAxe()
+	local char = LocalPlayer.Character
+	if not char then
+		return nil
+	end
+	for _, item in ipairs(char:GetChildren()) do
+		if isAxeName(item.Name) then
+			return item
+		end
+	end
+	return nil
+end
+
+local function findAxeInContainers()
+	local backpack = LocalPlayer:FindFirstChild("Backpack")
+	if backpack then
+		for _, item in ipairs(backpack:GetChildren()) do
+			if isAxeName(item.Name) then
 				return item
 			end
 		end
 	end
 
-	local backpack = LocalPlayer:FindFirstChild("Backpack")
-	if backpack then
-		for _, item in ipairs(backpack:GetChildren()) do
-			if item:IsA("Tool") and tostring(item.Name):lower():find("axe", 1, true) then
+	local inventory = LocalPlayer:FindFirstChild("Inventory")
+	if inventory then
+		for _, item in ipairs(inventory:GetChildren()) do
+			if isAxeName(item.Name) then
 				return item
 			end
 		end
 	end
 
 	return nil
+end
+
+local function forceEquipAxe()
+	local equipped = getEquippedAxe()
+	if equipped then
+		return equipped
+	end
+
+	local char = LocalPlayer.Character
+	local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+	local axe = findAxeInContainers()
+	if not axe then
+		return nil
+	end
+
+	if char and axe.Parent ~= char and humanoid and axe:IsA("Tool") then
+		pcall(function()
+			humanoid:EquipTool(axe)
+		end)
+	end
+
+	return getEquippedAxe() or axe
 end
 
 local function getTreeHealthInfo(treeModel)
@@ -392,7 +431,7 @@ StatusLabel.Font = Enum.Font.GothamBold
 StatusLabel.TextSize = 11
 StatusLabel.TextColor3 = Color3.fromRGB(130, 235, 175)
 StatusLabel.TextTruncate = Enum.TextTruncate.AtEnd
-StatusLabel.Text = "HP hiện ngay trên thân cây"
+StatusLabel.Text = "Auto-Equip Axe: Ready"
 StatusLabel.Parent = BodyFrame
 
 local StatusCorner = Instance.new("UICorner")
@@ -431,7 +470,7 @@ SpeedBtn.BackgroundColor3 = Color3.fromRGB(52, 58, 76)
 SpeedBtn.Font = Enum.Font.GothamBold
 SpeedBtn.TextSize = 11
 SpeedBtn.TextColor3 = Color3.fromRGB(230, 235, 245)
-SpeedBtn.Text = "Speed: Turbo (0.04s)"
+SpeedBtn.Text = "Speed: MAX (0.01s)"
 SpeedBtn.Parent = BodyFrame
 
 local SpeedCorner = Instance.new("UICorner")
@@ -439,11 +478,11 @@ SpeedCorner.CornerRadius = UDim.new(0, 6)
 SpeedCorner.Parent = SpeedBtn
 
 SpeedBtn.MouseButton1Click:Connect(function()
-	fastSpeed = not fastSpeed
-	if fastSpeed then
-		SpeedBtn.Text = "Speed: Turbo (0.04s)"
+	maxSpeed = not maxSpeed
+	if maxSpeed then
+		SpeedBtn.Text = "Speed: MAX (0.01s)"
 	else
-		SpeedBtn.Text = "Speed: Vừa (0.15s)"
+		SpeedBtn.Text = "Speed: Nhanh (0.04s)"
 	end
 end)
 
@@ -471,46 +510,46 @@ local function setTreeKillAura(state)
 		TreeKillAuraRunning = true
 		task.spawn(function()
 			while TreeKillAuraEnabled do
-				local tickDelay = fastSpeed and 0.04 or 0.15
-				local stepDelay = fastSpeed and 0.008 or 0.025
+				local tickDelay = maxSpeed and 0.01 or 0.04
 				pcall(function()
 					cleanupInvalidBillboards()
 					local char = LocalPlayer.Character
 					local hrp = char and char:FindFirstChild("HumanoidRootPart")
 					local remoteFn = getToolDamageObject()
 					if hrp and hrp:IsA("BasePart") and remoteFn then
-						local axeObj = findAxeInInventory()
+						local axeObj = forceEquipAxe()
 						local targets = getNearestTrees(hrp.Position, TREE_MAX_RANGE, TREE_MAX_TARGETS)
 						if #targets > 0 then
-							StatusLabel.Text = string.format("Mục tiêu: %s (%.0fm)", targets[1].model.Name, targets[1].dist)
+							StatusLabel.Text = string.format("Axe: %s | %.0fm", tostring(axeObj or "None"), targets[1].dist)
 							for _, entry in ipairs(targets) do
 								updateTrunkHpBillboard(entry)
 							end
 						else
-							StatusLabel.Text = "Không có cây trong tầm 120"
+							StatusLabel.Text = string.format("Axe: %s | Không có cây", tostring(axeObj or "None"))
 						end
 
-						for _, entry in ipairs(targets) do
-							if not TreeKillAuraEnabled then
-								break
-							end
-							if entry.model and entry.model.Parent then
-								local dmgId = nextDamageId()
-								local hitCf = buildNearHitCFrame(entry.cf, hrp)
-								pcall(function()
-									remoteFn:InvokeServer(
-										entry.model,
-										axeObj,
-										dmgId,
-										hitCf,
-										false
-									)
-								end)
-								if entry.model and entry.model.Parent then
-									updateTrunkHpBillboard(entry)
+						if axeObj then
+							for _, entry in ipairs(targets) do
+								if not TreeKillAuraEnabled then
+									break
 								end
-								if stepDelay > 0 then
-									task.wait(stepDelay)
+								if entry.model and entry.model.Parent then
+									local dmgId = nextDamageId()
+									local hitCf = buildNearHitCFrame(entry.cf, hrp)
+									task.spawn(function()
+										pcall(function()
+											remoteFn:InvokeServer(
+												entry.model,
+												axeObj,
+												dmgId,
+												hitCf,
+												false
+											)
+										end)
+										if entry.model and entry.model.Parent then
+											updateTrunkHpBillboard(entry)
+										end
+									end)
 								end
 							end
 						end
