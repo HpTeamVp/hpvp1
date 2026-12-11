@@ -74,29 +74,7 @@ local function getEquippedAxe()
 	return nil
 end
 
-local function findAxeInContainers()
-	local backpack = LocalPlayer:FindFirstChild("Backpack")
-	if backpack then
-		for _, item in ipairs(backpack:GetChildren()) do
-			if isAxeName(item.Name) then
-				return item
-			end
-		end
-	end
-
-	local inventory = LocalPlayer:FindFirstChild("Inventory")
-	if inventory then
-		for _, item in ipairs(inventory:GetChildren()) do
-			if isAxeName(item.Name) then
-				return item
-			end
-		end
-	end
-
-	return nil
-end
-
-local function forceEquipAxe()
+local function tryEquipBackpackAxe()
 	local equipped = getEquippedAxe()
 	if equipped then
 		return equipped
@@ -104,18 +82,20 @@ local function forceEquipAxe()
 
 	local char = LocalPlayer.Character
 	local humanoid = char and char:FindFirstChildOfClass("Humanoid")
-	local axe = findAxeInContainers()
-	if not axe then
-		return nil
+	local backpack = LocalPlayer:FindFirstChild("Backpack")
+
+	if char and humanoid and backpack then
+		for _, item in ipairs(backpack:GetChildren()) do
+			if item:IsA("Tool") and isAxeName(item.Name) then
+				pcall(function()
+					humanoid:EquipTool(item)
+				end)
+				break
+			end
+		end
 	end
 
-	if char and axe.Parent ~= char and humanoid and axe:IsA("Tool") then
-		pcall(function()
-			humanoid:EquipTool(axe)
-		end)
-	end
-
-	return getEquippedAxe() or axe
+	return getEquippedAxe()
 end
 
 local function getTreeHealthInfo(treeModel)
@@ -431,7 +411,7 @@ StatusLabel.Font = Enum.Font.GothamBold
 StatusLabel.TextSize = 11
 StatusLabel.TextColor3 = Color3.fromRGB(130, 235, 175)
 StatusLabel.TextTruncate = Enum.TextTruncate.AtEnd
-StatusLabel.Text = "Auto-Equip Axe: Ready"
+StatusLabel.Text = "Cầm Axe trên tay để Kill"
 StatusLabel.Parent = BodyFrame
 
 local StatusCorner = Instance.new("UICorner")
@@ -517,18 +497,26 @@ local function setTreeKillAura(state)
 					local hrp = char and char:FindFirstChild("HumanoidRootPart")
 					local remoteFn = getToolDamageObject()
 					if hrp and hrp:IsA("BasePart") and remoteFn then
-						local axeObj = forceEquipAxe()
+						local equippedAxe = tryEquipBackpackAxe()
 						local targets = getNearestTrees(hrp.Position, TREE_MAX_RANGE, TREE_MAX_TARGETS)
-						if #targets > 0 then
-							StatusLabel.Text = string.format("Axe: %s | %.0fm", tostring(axeObj or "None"), targets[1].dist)
-							for _, entry in ipairs(targets) do
-								updateTrunkHpBillboard(entry)
-							end
+
+						if not equippedAxe then
+							StatusLabel.TextColor3 = Color3.fromRGB(255, 195, 90)
+							StatusLabel.Text = "HÃY CẦM AXE TRÊN TAY ĐỂ KILL!"
 						else
-							StatusLabel.Text = string.format("Axe: %s | Không có cây", tostring(axeObj or "None"))
+							StatusLabel.TextColor3 = Color3.fromRGB(130, 235, 175)
+							if #targets > 0 then
+								StatusLabel.Text = string.format("%s | %.0fm", equippedAxe.Name, targets[1].dist)
+							else
+								StatusLabel.Text = string.format("%s | Không có cây", equippedAxe.Name)
+							end
 						end
 
-						if axeObj then
+						for _, entry in ipairs(targets) do
+							updateTrunkHpBillboard(entry)
+						end
+
+						if equippedAxe then
 							for _, entry in ipairs(targets) do
 								if not TreeKillAuraEnabled then
 									break
@@ -540,7 +528,7 @@ local function setTreeKillAura(state)
 										pcall(function()
 											remoteFn:InvokeServer(
 												entry.model,
-												axeObj,
+												equippedAxe,
 												dmgId,
 												hitCf,
 												false
