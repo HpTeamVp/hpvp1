@@ -21,6 +21,17 @@ local Window = WindUI:CreateWindow({
     HasOutline = true,
 })
 
+pcall(function()
+    Window:EditOpenButton({
+        Title = "Moder",
+        Icon = "pointer",
+        CornerRadius = UDim.new(0, 6),
+        StrokeThickness = 2,
+        Color = ColorSequence.new(Color3.fromRGB(0, 0, 0), Color3.fromRGB(0, 0, 0)),
+        Draggable = true,
+    })
+end)
+
 local function applyBlackBorderRecursively(rootInstance)
     if not rootInstance then return end
     for _, obj in ipairs(rootInstance:GetDescendants()) do
@@ -2209,10 +2220,477 @@ local function turnOffAllFeaturesOnExit()
     if FloatingGui then
         pcall(function() FloatingGui:Destroy() end)
     end
+    if ReopenGui then
+        pcall(function() ReopenGui:Destroy() end)
+    end
 end
+
+-- =========================================================
+-- HỆ THỐNG MỞ MENU KHI THU NHỎ (-) & NÚT TĂNG/GIẢM CHIỀU CAO FLY AIR KHÔNG DELAY
+-- =========================================================
+local ReopenGui = Instance.new("ScreenGui")
+ReopenGui.Name = "HoangKimReopenGui"
+ReopenGui.ResetOnSpawn = false
+ReopenGui.IgnoreGuiInset = true
+ReopenGui.DisplayOrder = 300
+ReopenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ReopenGui.Parent = PlayerGui
+
+-- Nút mở lại menu khi thu nhỏ (-)
+local ReopenBtn = Instance.new("TextButton")
+ReopenBtn.Name = "HKM_Menu_Toggle"
+ReopenBtn.Size = UDim2.fromOffset(84, 34)
+ReopenBtn.Position = UDim2.fromOffset(14, 110)
+ReopenBtn.BackgroundColor3 = Color3.fromRGB(24, 27, 38)
+ReopenBtn.BackgroundTransparency = 0.06
+ReopenBtn.Font = Enum.Font.GothamBold
+ReopenBtn.TextSize = 12
+ReopenBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ReopenBtn.Text = "Mở Menu"
+ReopenBtn.Visible = false
+ReopenBtn.Active = true
+ReopenBtn.Parent = ReopenGui
+
+local reopenCorner = Instance.new("UICorner")
+reopenCorner.CornerRadius = UDim.new(0, 9)
+reopenCorner.Parent = ReopenBtn
+
+local reopenStroke = Instance.new("UIStroke")
+reopenStroke.Thickness = 1.6
+reopenStroke.Color = Color3.fromRGB(0, 0, 0)
+reopenStroke.Parent = ReopenBtn
+
+-- Cụm nút điều khiển Fly Air trực tiếp trên màn hình: Tăng Cao / Bay Air / Giảm Cao (không delay)
+local FlyAltPanel = Instance.new("Frame")
+FlyAltPanel.Name = "HKM_FlyAir_AltPanel"
+FlyAltPanel.Size = UDim2.fromOffset(108, 134)
+FlyAltPanel.Position = UDim2.fromOffset(14, 155)
+FlyAltPanel.BackgroundColor3 = Color3.fromRGB(22, 25, 35)
+FlyAltPanel.BackgroundTransparency = 0.12
+FlyAltPanel.Visible = true
+FlyAltPanel.Active = true
+FlyAltPanel.Parent = ReopenGui
+
+local flyPanelCorner = Instance.new("UICorner")
+flyPanelCorner.CornerRadius = UDim.new(0, 10)
+flyPanelCorner.Parent = FlyAltPanel
+
+local flyPanelStroke = Instance.new("UIStroke")
+flyPanelStroke.Thickness = 1.6
+flyPanelStroke.Color = Color3.fromRGB(0, 0, 0)
+flyPanelStroke.Parent = FlyAltPanel
+
+local BtnUpAlt = Instance.new("TextButton")
+BtnUpAlt.Name = "HKM_FlyAir_Up"
+BtnUpAlt.Size = UDim2.fromOffset(92, 34)
+BtnUpAlt.Position = UDim2.fromOffset(8, 8)
+BtnUpAlt.BackgroundColor3 = Color3.fromRGB(38, 125, 210)
+BtnUpAlt.Font = Enum.Font.GothamBold
+BtnUpAlt.TextSize = 11
+BtnUpAlt.TextColor3 = Color3.fromRGB(255, 255, 255)
+BtnUpAlt.Text = "TĂNG CAO ▲"
+BtnUpAlt.Active = true
+BtnUpAlt.Parent = FlyAltPanel
+
+local upCorner = Instance.new("UICorner")
+upCorner.CornerRadius = UDim.new(0, 7)
+upCorner.Parent = BtnUpAlt
+
+local upStroke = Instance.new("UIStroke")
+upStroke.Thickness = 1.4
+upStroke.Color = Color3.fromRGB(0, 0, 0)
+upStroke.Parent = BtnUpAlt
+
+local BtnToggleFlyAir = Instance.new("TextButton")
+BtnToggleFlyAir.Name = "HKM_FlyAir_Toggle"
+BtnToggleFlyAir.Size = UDim2.fromOffset(92, 28)
+BtnToggleFlyAir.Position = UDim2.fromOffset(8, 48)
+BtnToggleFlyAir.BackgroundColor3 = Color3.fromRGB(40, 44, 58)
+BtnToggleFlyAir.Font = Enum.Font.GothamBold
+BtnToggleFlyAir.TextSize = 11
+BtnToggleFlyAir.TextColor3 = Color3.fromRGB(245, 247, 255)
+BtnToggleFlyAir.Text = "Fly Air [OFF]"
+BtnToggleFlyAir.Active = true
+BtnToggleFlyAir.Parent = FlyAltPanel
+
+local toggleFlyCorner = Instance.new("UICorner")
+toggleFlyCorner.CornerRadius = UDim.new(0, 7)
+toggleFlyCorner.Parent = BtnToggleFlyAir
+
+local toggleFlyStroke = Instance.new("UIStroke")
+toggleFlyStroke.Thickness = 1.4
+toggleFlyStroke.Color = Color3.fromRGB(0, 0, 0)
+toggleFlyStroke.Parent = BtnToggleFlyAir
+
+local BtnDownAlt = Instance.new("TextButton")
+BtnDownAlt.Name = "HKM_FlyAir_Down"
+BtnDownAlt.Size = UDim2.fromOffset(92, 34)
+BtnDownAlt.Position = UDim2.fromOffset(8, 82)
+BtnDownAlt.BackgroundColor3 = Color3.fromRGB(205, 82, 52)
+BtnDownAlt.Font = Enum.Font.GothamBold
+BtnDownAlt.TextSize = 11
+BtnDownAlt.TextColor3 = Color3.fromRGB(255, 255, 255)
+BtnDownAlt.Text = "GIẢM CAO ▼"
+BtnDownAlt.Active = true
+BtnDownAlt.Parent = FlyAltPanel
+
+local downCorner = Instance.new("UICorner")
+downCorner.CornerRadius = UDim.new(0, 7)
+downCorner.Parent = BtnDownAlt
+
+local downStroke = Instance.new("UIStroke")
+downStroke.Thickness = 1.4
+downStroke.Color = Color3.fromRGB(0, 0, 0)
+downStroke.Parent = BtnDownAlt
+
+local function refreshFlyAirHud()
+    local active = KhacState:Get("FlyAir")
+    BtnToggleFlyAir.Text = active and "Fly Air [ON]" or "Fly Air [OFF]"
+    BtnToggleFlyAir.BackgroundColor3 = active and Color3.fromRGB(34, 132, 78) or Color3.fromRGB(40, 44, 58)
+end
+
+-- Áp dụng tăng/giảm độ cao ngay lập tức mỗi frame (Heartbeat) không qua task.wait / delay
+local flyStepSpeed = 65
+local function applyInstantFlyVertical(dir)
+    if dir == 0 then
+        KhacMove.btnUp = false
+        KhacMove.btnDown = false
+        return
+    end
+    if not KhacState:Get("FlyAir") then
+        KhacState:Set("FlyAir", true)
+        refreshAllFloatingButtons()
+    end
+    KhacMove.btnUp = (dir > 0)
+    KhacMove.btnDown = (dir < 0)
+    local _, hrp, hum = khacMe()
+    if hrp and hum and hum.Health > 0 then
+        local sp = math.max(KhacState.Cfg.FlySpeed or 50, flyStepSpeed)
+        local bv = hrp:FindFirstChildOfClass("BodyVelocity")
+        if bv then
+            local curVel = bv.Velocity
+            bv.Velocity = Vector3.new(curVel.X, dir * sp, curVel.Z)
+        end
+        pcall(function()
+            hrp.CFrame = hrp.CFrame + Vector3.new(0, dir * 1.15, 0)
+        end)
+    end
+    refreshFlyAirHud()
+end
+
+-- Giữ nút để tăng/giảm liên tục không delay theo từng khung hình
+BtnUpAlt.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        applyInstantFlyVertical(1)
+    end
+end)
+BtnUpAlt.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        KhacMove.btnUp = false
+    end
+end)
+BtnUpAlt.MouseButton1Click:Connect(function()
+    -- Nhấn nhanh 1 cái cũng nhích độ cao ngay lập tức không delay
+    if not KhacState:Get("FlyAir") then
+        KhacState:Set("FlyAir", true)
+        refreshAllFloatingButtons()
+    end
+    local _, hrp = khacMe()
+    if hrp then
+        pcall(function()
+            hrp.CFrame = hrp.CFrame + Vector3.new(0, 4, 0)
+        end)
+    end
+    refreshFlyAirHud()
+end)
+
+BtnDownAlt.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        applyInstantFlyVertical(-1)
+    end
+end)
+BtnDownAlt.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        KhacMove.btnDown = false
+    end
+end)
+BtnDownAlt.MouseButton1Click:Connect(function()
+    if not KhacState:Get("FlyAir") then
+        KhacState:Set("FlyAir", true)
+        refreshAllFloatingButtons()
+    end
+    local _, hrp = khacMe()
+    if hrp then
+        pcall(function()
+            hrp.CFrame = hrp.CFrame - Vector3.new(0, 4, 0)
+        end)
+    end
+    refreshFlyAirHud()
+end)
+
+BtnToggleFlyAir.MouseButton1Click:Connect(function()
+    local nextState = not KhacState:Get("FlyAir")
+    KhacState:Set("FlyAir", nextState)
+    if not nextState then
+        KhacMove.btnUp = false
+        KhacMove.btnDown = false
+    end
+    refreshAllFloatingButtons()
+    refreshFlyAirHud()
+end)
+
+RunService.Heartbeat:Connect(function(dt)
+    if isShuttingDownMenu then return end
+    refreshFlyAirHud()
+    local v = KhacMove:Vert()
+    if v ~= 0 and KhacState:Get("FlyAir") then
+        local _, hrp, hum = khacMe()
+        if hrp and hum and hum.Health > 0 then
+            local sp = math.max(KhacState.Cfg.FlySpeed or 50, flyStepSpeed)
+            local bv = hrp:FindFirstChildOfClass("BodyVelocity")
+            if bv then
+                bv.Velocity = Vector3.new(bv.Velocity.X, v * sp, bv.Velocity.Z)
+            end
+            pcall(function()
+                hrp.CFrame = hrp.CFrame + Vector3.new(0, v * sp * dt * 0.45, 0)
+            end)
+        end
+    end
+end)
+
+-- Kéo thả cụm nút Fly Air tự do
+makeFreeDraggable(FlyAltPanel, function() end)
+
+-- Dọn dẹp cụm nút Fly Air khi thoát hẳn menu
+local oldTurnOffFn = turnOffAllFeaturesOnExit
+turnOffAllFeaturesOnExit = function()
+    KhacMove.btnUp = false
+    KhacMove.btnDown = false
+    if FlyAltPanel then
+        pcall(function() FlyAltPanel:Destroy() end)
+    end
+    oldTurnOffFn()
+end
+
+local function getMenuGuiContainers()
+    local results = {}
+    for _, guiParent in ipairs({PlayerGui, CoreGui}) do
+        pcall(function()
+            for _, g in ipairs(guiParent:GetChildren()) do
+                if g:IsA("ScreenGui") and g ~= FloatingGui and g ~= ReopenGui then
+                    local gName = g.Name:lower()
+                    if gName:find("windui") or gName:find("hoangkim") or g:FindFirstChild("Window", true) then
+                        table.insert(results, g)
+                    end
+                end
+            end
+        end)
+    end
+    return results
+end
+
+local function findMainWindowObject()
+    for _, g in ipairs(getMenuGuiContainers()) do
+        for _, desc in ipairs(g:GetDescendants()) do
+            if desc:IsA("GuiObject") then
+                local n = desc.Name:lower()
+                if n == "window" or n == "main" or n == "windowframe" or n:find("window") then
+                    if desc.AbsoluteSize.X >= 160 and desc.AbsoluteSize.Y >= 100 then
+                        return desc, g
+                    end
+                end
+            end
+        end
+    end
+    return nil, nil
+end
+
+local function setAnyExistingOpenButtonsVisible(vis)
+    for _, g in ipairs(getMenuGuiContainers()) do
+        pcall(function()
+            for _, desc in ipairs(g:GetDescendants()) do
+                if desc:IsA("TextButton") or desc:IsA("ImageButton") then
+                    local txt = (desc:IsA("TextButton") and desc.Text:lower()) or ""
+                    local nm = desc.Name:lower()
+                    if txt:find("moder") or txt:find("open") or nm:find("open") or nm:find("toggle") then
+                        if desc ~= ReopenBtn and desc.AbsoluteSize.X >= 28 and desc.AbsoluteSize.Y >= 20 then
+                            desc.Visible = vis
+                        end
+                    end
+                end
+            end
+        end)
+    end
+end
+
+local function isMenuCurrentlyVisible()
+    local winObj, rootGui = findMainWindowObject()
+    if rootGui and rootGui.Enabled == false then
+        return false
+    end
+    if winObj then
+        if not winObj.Visible then
+            return false
+        end
+        if winObj.AbsoluteSize.X < 140 or winObj.AbsoluteSize.Y < 90 then
+            return false
+        end
+        local cur = winObj.Parent
+        while cur and cur ~= rootGui do
+            if cur:IsA("GuiObject") and not cur.Visible then
+                return false
+            end
+            cur = cur.Parent
+        end
+        return true
+    end
+    return false
+end
+
+local function openMenuFromMinimized()
+    if isShuttingDownMenu then return end
+
+    for _, g in ipairs(getMenuGuiContainers()) do
+        pcall(function()
+            g.Enabled = true
+        end)
+    end
+
+    local winObj, rootGui = findMainWindowObject()
+    if winObj then
+        pcall(function()
+            winObj.Visible = true
+            local cur = winObj.Parent
+            while cur and cur ~= rootGui do
+                if cur:IsA("GuiObject") then
+                    cur.Visible = true
+                end
+                cur = cur.Parent
+            end
+        end)
+    end
+
+    pcall(function()
+        if Window then
+            if type(Window.Open) == "function" then
+                Window:Open()
+            elseif type(Window.Toggle) == "function" then
+                if not isMenuCurrentlyVisible() then
+                    Window:Toggle()
+                end
+            end
+        end
+    end)
+
+    for _, g in ipairs(getMenuGuiContainers()) do
+        pcall(function()
+            for _, desc in ipairs(g:GetDescendants()) do
+                if (desc:IsA("TextButton") or desc:IsA("ImageButton")) and desc ~= ReopenBtn then
+                    local txt = (desc:IsA("TextButton") and desc.Text:lower()) or ""
+                    local nm = desc.Name:lower()
+                    if txt:find("moder") or nm:find("open") or nm:find("toggle") then
+                        if desc.AbsoluteSize.X >= 28 and desc.AbsoluteSize.Y >= 20 then
+                            desc.Visible = true
+                            if firesignal then
+                                pcall(firesignal, desc.MouseButton1Click)
+                                pcall(firesignal, desc.Activated)
+                            end
+                        end
+                    end
+                end
+            end
+        end)
+    end
+
+    setAnyExistingOpenButtonsVisible(true)
+    task.wait(0.05)
+    ReopenBtn.Visible = not isMenuCurrentlyVisible()
+end
+
+local blockReopenClick = false
+makeFreeDraggable(ReopenBtn, function(wasMoved)
+    if wasMoved then
+        blockReopenClick = true
+        task.delay(0.06, function()
+            blockReopenClick = false
+        end)
+    end
+end)
+
+ReopenBtn.MouseButton1Click:Connect(function()
+    if blockReopenClick then return end
+    openMenuFromMinimized()
+end)
+
+task.spawn(function()
+    while true do
+        if isShuttingDownMenu then
+            ReopenBtn.Visible = false
+            break
+        end
+        pcall(function()
+            ReopenBtn.Visible = not isMenuCurrentlyVisible()
+        end)
+        task.wait(0.15)
+    end
+end)
 
 local exitHooked = false
 local function hookMenuExitSignal()
+    if exitHooked then return end
+    exitHooked = true
+
+    pcall(function()
+        if Window.OnDestroy then
+            Window.OnDestroy:Connect(turnOffAllFeaturesOnExit)
+        end
+    end)
+
+    pcall(function()
+        if Window.Destroyed then
+            Window.Destroyed:Connect(turnOffAllFeaturesOnExit)
+        end
+    end)
+
+    pcall(function()
+        if Window.Destroy and type(Window.Destroy) == "function" then
+            local origDestroy = Window.Destroy
+            Window.Destroy = function(self, ...)
+                turnOffAllFeaturesOnExit()
+                return origDestroy(self, ...)
+            end
+        end
+    end)
+end
+
+hookMenuExitSignal()
+    if exitHooked then return end
+    exitHooked = true
+
+    pcall(function()
+        if Window.OnDestroy then
+            Window.OnDestroy:Connect(turnOffAllFeaturesOnExit)
+        end
+    end)
+
+    pcall(function()
+        if Window.Destroyed then
+            Window.Destroyed:Connect(turnOffAllFeaturesOnExit)
+        end
+    end)
+
+    pcall(function()
+        if Window.Destroy and type(Window.Destroy) == "function" then
+            local origDestroy = Window.Destroy
+            Window.Destroy = function(self, ...)
+                turnOffAllFeaturesOnExit()
+                return origDestroy(self, ...)
+            end
+        end
+    end)
+end
+
+hookMenuExitSignal()
     if exitHooked then return end
     exitHooked = true
 
