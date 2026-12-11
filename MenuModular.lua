@@ -36,6 +36,24 @@ local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UIS = game:GetService("UserInputService")
 
+local function getSafeGuiParents()
+    local parents = { PlayerGui }
+    pcall(function()
+        if type(gethui) == "function" then
+            local hui = gethui()
+            if hui and hui ~= PlayerGui then
+                table.insert(parents, hui)
+            end
+        end
+    end)
+    pcall(function()
+        if CoreGui and CoreGui ~= PlayerGui then
+            table.insert(parents, CoreGui)
+        end
+    end)
+    return parents
+end
+
 local Window = nil
 if WindUI and type(WindUI.CreateWindow) == "function" then
     local okWin, winRes = pcall(function()
@@ -67,7 +85,7 @@ end
 
 task.spawn(function()
     task.wait(0.25)
-    for _, guiParent in ipairs({PlayerGui, CoreGui}) do
+    for _, guiParent in ipairs(getSafeGuiParents()) do
         pcall(function()
             for _, g in ipairs(guiParent:GetChildren()) do
                 local gName = g.Name:lower()
@@ -2262,10 +2280,42 @@ end
 
 local exitHooked = false
 local function hookMenuExitSignal()
+    if exitHooked or not Window then return end
+    exitHooked = true
+
+    pcall(function()
+        if Window.OnDestroy and type(Window.OnDestroy.Connect) == "function" then
+            Window.OnDestroy:Connect(turnOffAllFeaturesOnExit)
+        end
+    end)
+
+    pcall(function()
+        if Window.Destroyed and type(Window.Destroyed.Connect) == "function" then
+            Window.Destroyed:Connect(turnOffAllFeaturesOnExit)
+        end
+    end)
+
+    pcall(function()
+        if type(Window.Destroy) == "function" then
+            local origDestroy = Window.Destroy
+            Window.Destroy = function(self, ...)
+                turnOffAllFeaturesOnExit()
+                return origDestroy(self, ...)
+            end
+        end
+    end)
+end
+
+hookMenuExitSignal()
 
 -- =========================================================
 -- NÚT TĂNG/GIẢM CHIỀU CAO FLY AIR KHÔNG DELAY & ĐẢM BẢO MENU LUÔN HIỆN
 -- =========================================================
+local existingReopenGui = PlayerGui:FindFirstChild("HoangKimReopenGui")
+if existingReopenGui then
+    existingReopenGui:Destroy()
+end
+
 local ReopenGui = Instance.new("ScreenGui")
 ReopenGui.Name = "HoangKimReopenGui"
 ReopenGui.ResetOnSpawn = false
@@ -2494,7 +2544,7 @@ makeFreeDraggable(FlyAltPanel, function() end)
 
 local function getMenuGuiContainers()
     local results = {}
-    for _, guiParent in ipairs({PlayerGui, CoreGui}) do
+    for _, guiParent in ipairs(getSafeGuiParents()) do
         pcall(function()
             for _, g in ipairs(guiParent:GetChildren()) do
                 if g:IsA("ScreenGui") and g ~= FloatingGui and g ~= ReopenGui then
@@ -2583,6 +2633,9 @@ end
 
 -- Tự động mở cửa sổ menu ngay khi khởi chạy nếu bị ẩn
 task.delay(0.35, function()
+    forceShowMenu()
+end)
+task.delay(1.1, function()
     forceShowMenu()
 end)
 
