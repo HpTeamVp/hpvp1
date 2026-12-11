@@ -64,27 +64,20 @@ task.spawn(function()
     end
 end)
 
-local function createTabHolder()
-    local elements = {}
-    local holder = {
-        _elements = elements,
-    }
-
-    local function attachToRealTab(realTab)
-        if not realTab then return end
-        for _, item in ipairs(elements) do
-            pcall(function()
-                realTab[item.method](realTab, item.opts)
-            end)
-        end
+local function makeRealTab(def)
+    local ok, tab = pcall(function()
+        return Window:Tab({ Title = def.title, Icon = def.icon })
+    end)
+    if ok and tab then
+        return tab
     end
-
-    function holder:Add(method, opts)
-        table.insert(elements, { method = method, opts = opts })
+    local okFallback, fallbackTab = pcall(function()
+        return Window:Tab({ Title = def.title })
+    end)
+    if okFallback and fallbackTab then
+        return fallbackTab
     end
-
-    holder._attach = attachToRealTab
-    return holder
+    return nil
 end
 
 local tabDefs = {
@@ -102,49 +95,67 @@ local tabDefs = {
 
 local Tabs = {}
 for _, def in ipairs(tabDefs) do
-    Tabs[def.key] = createTabHolder()
+    Tabs[def.key] = makeRealTab(def)
 end
 
-task.spawn(function()
-    for _, def in ipairs(tabDefs) do
-        local createdTab = nil
-        for attempt = 1, 5 do
-            local ok, tab = pcall(function()
-                return Window:Tab({ Title = def.title, Icon = def.icon })
-            end)
-            if ok and tab then
-                createdTab = tab
-                break
-            end
-            local okFallback, fallbackTab = pcall(function()
-                return Window:Tab({ Title = def.title })
-            end)
-            if okFallback and fallbackTab then
-                createdTab = fallbackTab
-                break
-            end
-            task.wait(0.15)
+local activeSectionByTab = {}
+
+local function callElementMethod(target, method, opts)
+    if not target then return nil end
+    local fn = target[method]
+    if type(fn) ~= "function" then return nil end
+
+    local ok, res = pcall(function()
+        return fn(target, opts)
+    end)
+    if ok and res ~= nil then
+        return res
+    end
+
+    if method == "Section" and type(opts) == "table" and opts.Title then
+        local ok2, res2 = pcall(function()
+            return fn(target, opts.Title)
+        end)
+        if ok2 then return res2 end
+    end
+
+    return ok and res or nil
+end
+
+local function safeCall(tabObj, method, opts)
+    if not tabObj then return nil end
+
+    if method == "Section" then
+        local sec = callElementMethod(tabObj, "Section", opts)
+        if sec and type(sec) == "table" and (sec.Toggle or sec.Button or sec.Slider or sec.Dropdown or sec.Paragraph) then
+            activeSectionByTab[tabObj] = sec
+        else
+            activeSectionByTab[tabObj] = nil
         end
-        if createdTab and Tabs[def.key] and Tabs[def.key]._attach then
-            Tabs[def.key]._attach(createdTab)
+        return sec
+    end
+
+    local currentSec = activeSectionByTab[tabObj]
+    if currentSec and type(currentSec[method]) == "function" then
+        local res = callElementMethod(currentSec, method, opts)
+        if res ~= nil then return res end
+    end
+
+    return callElementMethod(tabObj, method, opts)
+end
+
+
+task.spawn(function()
+    task.wait(0.5)
+    for _, def in ipairs(tabDefs) do
+        if not Tabs[def.key] then
+            local created = makeRealTab(def)
+            if created then
+                Tabs[def.key] = created
+            end
         end
     end
 end)
-
-local function safeCall(obj, method, opts)
-    if not obj then return nil end
-    if type(obj) == "table" and type(obj.Add) == "function" then
-        obj:Add(method, opts)
-        return nil
-    end
-    local ok, res = pcall(function()
-        return obj[method](obj, opts)
-    end)
-    if ok then
-        return res
-    end
-    return nil
-end
 
 local traderPos = Vector3.new(-37.08, 6.98, -16.33)
 
