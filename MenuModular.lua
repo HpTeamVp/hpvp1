@@ -454,7 +454,7 @@ local KILL_AURA_MIN_RADIUS = 0
 local KILL_AURA_MAX_RADIUS = 150
 local KILL_AURA_DEFAULT_RADIUS = 100
 
-getgenv().KillAuraActive = true
+getgenv().KillAuraActive = false
 getgenv().KillAuraRadius = KILL_AURA_DEFAULT_RADIUS
 
 local killAuraToolsDamageIDs = {
@@ -546,7 +546,7 @@ safeCall(Tabs.Main, "Section", { Title = "Kill Aura (Tối Đa 150)" })
 
 safeCall(Tabs.Main, "Toggle", {
     Title = "Bật Kill Aura",
-    Default = true,
+    Default = false,
     Callback = function(state)
         setKillAura(state)
     end
@@ -566,7 +566,7 @@ safeCall(Tabs.Main, "Section", { Title = "NPC God Mode" })
 
 safeCall(Tabs.Main, "Toggle", {
     Title = "Bật Godmode NPC",
-    Default = true,
+    Default = false,
     Callback = function(state)
         setNpcGodMode(state, true)
     end
@@ -2103,11 +2103,6 @@ KhacTab.PageDef = {
 
 local khacRootMaid = KhacMaid.new()
 KhacTab:Init(khacRootMaid)
-
--- Kích hoạt mặc định các chức năng yêu cầu sau khi đã đăng ký xong mọi listener/hook
-KhacState:Set("Speed", true)
-KhacState:Set("FixLag", true)
-setNpcGodMode(true, false)
 
 safeCall(Tabs.Khac, "Section", { Title = "Tiện Ích & Di Chuyển (Độc Lập)" })
 
