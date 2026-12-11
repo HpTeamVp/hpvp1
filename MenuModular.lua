@@ -1,5 +1,30 @@
 -- Script Việt Hoá bởi Hoàng Kim Moder
-local WindUI = loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
+local function loadWindUI()
+    local urls = {
+        "https://github.com/Footagesus/WindUI/releases/latest/download/main.lua",
+        "https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua",
+        "https://raw.githubusercontent.com/Footagesus/WindUI/main/main.lua",
+    }
+    for _, url in ipairs(urls) do
+        local ok, raw = pcall(function()
+            return game:HttpGet(url)
+        end)
+        if ok and type(raw) == "string" and #raw > 500 then
+            local fn, loadErr = loadstring(raw)
+            if type(fn) == "function" then
+                local runOk, lib = pcall(fn)
+                if runOk and lib then
+                    return lib
+                end
+            else
+                warn("[WindUI] loadstring err:", loadErr)
+            end
+        end
+    end
+    return nil
+end
+
+local WindUI = loadWindUI()
 local Players = game:GetService("Players")
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
@@ -11,26 +36,23 @@ local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UIS = game:GetService("UserInputService")
 
-local Window = WindUI:CreateWindow({
-    Folder = "HoangKimModer",
-    Title = "HOÀNG KIM MODER",
-    Icon = "star",
-    Author = "Hoàng Kim Moder",
-    Theme = "Dark",
-    Size = UDim2.fromOffset(500, 350),
-    HasOutline = true,
-})
-
-pcall(function()
-    Window:EditOpenButton({
-        Title = "Moder",
-        Icon = "pointer",
-        CornerRadius = UDim.new(0, 6),
-        StrokeThickness = 2,
-        Color = ColorSequence.new(Color3.fromRGB(0, 0, 0), Color3.fromRGB(0, 0, 0)),
-        Draggable = true,
-    })
-end)
+local Window = nil
+if WindUI and type(WindUI.CreateWindow) == "function" then
+    local okWin, winRes = pcall(function()
+        return WindUI:CreateWindow({
+            Folder = "HoangKimModer",
+            Title = "HOÀNG KIM MODER",
+            Icon = "star",
+            Author = "Hoàng Kim Moder",
+            Theme = "Dark",
+            Size = UDim2.fromOffset(500, 350),
+            HasOutline = true,
+        })
+    end)
+    if okWin and winRes then
+        Window = winRes
+    end
+end
 
 local function applyBlackBorderRecursively(rootInstance)
     if not rootInstance then return end
@@ -64,14 +86,30 @@ task.spawn(function()
     end
 end)
 
+local dummyTab = {}
+setmetatable(dummyTab, {
+    __index = function(_, k)
+        return function() return dummyTab end
+    end
+})
+
 local function safeCreateTab(title, icon)
+    if not Window or type(Window.Tab) ~= "function" then
+        return dummyTab
+    end
     local ok, tab = pcall(function()
         return Window:Tab({ Title = title, Icon = icon })
     end)
     if ok and tab then
         return tab
     end
-    return Window:Tab({ Title = title })
+    local ok2, tab2 = pcall(function()
+        return Window:Tab({ Title = title })
+    end)
+    if ok2 and tab2 then
+        return tab2
+    end
+    return dummyTab
 end
 
 local Tabs = {
@@ -2220,13 +2258,13 @@ local function turnOffAllFeaturesOnExit()
     if FloatingGui then
         pcall(function() FloatingGui:Destroy() end)
     end
-    if ReopenGui then
-        pcall(function() ReopenGui:Destroy() end)
-    end
 end
 
+local exitHooked = false
+local function hookMenuExitSignal()
+
 -- =========================================================
--- HỆ THỐNG MỞ MENU KHI THU NHỎ (-) & NÚT TĂNG/GIẢM CHIỀU CAO FLY AIR KHÔNG DELAY
+-- NÚT TĂNG/GIẢM CHIỀU CAO FLY AIR KHÔNG DELAY & ĐẢM BẢO MENU LUÔN HIỆN
 -- =========================================================
 local ReopenGui = Instance.new("ScreenGui")
 ReopenGui.Name = "HoangKimReopenGui"
@@ -2236,10 +2274,9 @@ ReopenGui.DisplayOrder = 300
 ReopenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ReopenGui.Parent = PlayerGui
 
--- Nút mở lại menu khi thu nhỏ (-)
 local ReopenBtn = Instance.new("TextButton")
 ReopenBtn.Name = "HKM_Menu_Toggle"
-ReopenBtn.Size = UDim2.fromOffset(84, 34)
+ReopenBtn.Size = UDim2.fromOffset(88, 34)
 ReopenBtn.Position = UDim2.fromOffset(14, 110)
 ReopenBtn.BackgroundColor3 = Color3.fromRGB(24, 27, 38)
 ReopenBtn.BackgroundTransparency = 0.06
@@ -2260,7 +2297,6 @@ reopenStroke.Thickness = 1.6
 reopenStroke.Color = Color3.fromRGB(0, 0, 0)
 reopenStroke.Parent = ReopenBtn
 
--- Cụm nút điều khiển Fly Air trực tiếp trên màn hình: Tăng Cao / Bay Air / Giảm Cao (không delay)
 local FlyAltPanel = Instance.new("Frame")
 FlyAltPanel.Name = "HKM_FlyAir_AltPanel"
 FlyAltPanel.Size = UDim2.fromOffset(108, 134)
@@ -2349,7 +2385,6 @@ local function refreshFlyAirHud()
     BtnToggleFlyAir.BackgroundColor3 = active and Color3.fromRGB(34, 132, 78) or Color3.fromRGB(40, 44, 58)
 end
 
--- Áp dụng tăng/giảm độ cao ngay lập tức mỗi frame (Heartbeat) không qua task.wait / delay
 local flyStepSpeed = 65
 local function applyInstantFlyVertical(dir)
     if dir == 0 then
@@ -2368,8 +2403,7 @@ local function applyInstantFlyVertical(dir)
         local sp = math.max(KhacState.Cfg.FlySpeed or 50, flyStepSpeed)
         local bv = hrp:FindFirstChildOfClass("BodyVelocity")
         if bv then
-            local curVel = bv.Velocity
-            bv.Velocity = Vector3.new(curVel.X, dir * sp, curVel.Z)
+            bv.Velocity = Vector3.new(bv.Velocity.X, dir * sp, bv.Velocity.Z)
         end
         pcall(function()
             hrp.CFrame = hrp.CFrame + Vector3.new(0, dir * 1.15, 0)
@@ -2378,7 +2412,6 @@ local function applyInstantFlyVertical(dir)
     refreshFlyAirHud()
 end
 
--- Giữ nút để tăng/giảm liên tục không delay theo từng khung hình
 BtnUpAlt.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         applyInstantFlyVertical(1)
@@ -2390,7 +2423,6 @@ BtnUpAlt.InputEnded:Connect(function(input)
     end
 end)
 BtnUpAlt.MouseButton1Click:Connect(function()
-    -- Nhấn nhanh 1 cái cũng nhích độ cao ngay lập tức không delay
     if not KhacState:Get("FlyAir") then
         KhacState:Set("FlyAir", true)
         refreshAllFloatingButtons()
@@ -2458,19 +2490,7 @@ RunService.Heartbeat:Connect(function(dt)
     end
 end)
 
--- Kéo thả cụm nút Fly Air tự do
 makeFreeDraggable(FlyAltPanel, function() end)
-
--- Dọn dẹp cụm nút Fly Air khi thoát hẳn menu
-local oldTurnOffFn = turnOffAllFeaturesOnExit
-turnOffAllFeaturesOnExit = function()
-    KhacMove.btnUp = false
-    KhacMove.btnDown = false
-    if FlyAltPanel then
-        pcall(function() FlyAltPanel:Destroy() end)
-    end
-    oldTurnOffFn()
-end
 
 local function getMenuGuiContainers()
     local results = {}
@@ -2505,24 +2525,6 @@ local function findMainWindowObject()
     return nil, nil
 end
 
-local function setAnyExistingOpenButtonsVisible(vis)
-    for _, g in ipairs(getMenuGuiContainers()) do
-        pcall(function()
-            for _, desc in ipairs(g:GetDescendants()) do
-                if desc:IsA("TextButton") or desc:IsA("ImageButton") then
-                    local txt = (desc:IsA("TextButton") and desc.Text:lower()) or ""
-                    local nm = desc.Name:lower()
-                    if txt:find("moder") or txt:find("open") or nm:find("open") or nm:find("toggle") then
-                        if desc ~= ReopenBtn and desc.AbsoluteSize.X >= 28 and desc.AbsoluteSize.Y >= 20 then
-                            desc.Visible = vis
-                        end
-                    end
-                end
-            end
-        end)
-    end
-end
-
 local function isMenuCurrentlyVisible()
     local winObj, rootGui = findMainWindowObject()
     if rootGui and rootGui.Enabled == false then
@@ -2547,15 +2549,13 @@ local function isMenuCurrentlyVisible()
     return false
 end
 
-local function openMenuFromMinimized()
+local function forceShowMenu()
     if isShuttingDownMenu then return end
-
     for _, g in ipairs(getMenuGuiContainers()) do
         pcall(function()
             g.Enabled = true
         end)
     end
-
     local winObj, rootGui = findMainWindowObject()
     if winObj then
         pcall(function()
@@ -2569,43 +2569,22 @@ local function openMenuFromMinimized()
             end
         end)
     end
-
     pcall(function()
         if Window then
             if type(Window.Open) == "function" then
                 Window:Open()
-            elseif type(Window.Toggle) == "function" then
-                if not isMenuCurrentlyVisible() then
-                    Window:Toggle()
-                end
+            elseif type(Window.Toggle) == "function" and not isMenuCurrentlyVisible() then
+                Window:Toggle()
             end
         end
     end)
-
-    for _, g in ipairs(getMenuGuiContainers()) do
-        pcall(function()
-            for _, desc in ipairs(g:GetDescendants()) do
-                if (desc:IsA("TextButton") or desc:IsA("ImageButton")) and desc ~= ReopenBtn then
-                    local txt = (desc:IsA("TextButton") and desc.Text:lower()) or ""
-                    local nm = desc.Name:lower()
-                    if txt:find("moder") or nm:find("open") or nm:find("toggle") then
-                        if desc.AbsoluteSize.X >= 28 and desc.AbsoluteSize.Y >= 20 then
-                            desc.Visible = true
-                            if firesignal then
-                                pcall(firesignal, desc.MouseButton1Click)
-                                pcall(firesignal, desc.Activated)
-                            end
-                        end
-                    end
-                end
-            end
-        end)
-    end
-
-    setAnyExistingOpenButtonsVisible(true)
-    task.wait(0.05)
     ReopenBtn.Visible = not isMenuCurrentlyVisible()
 end
+
+-- Tự động mở cửa sổ menu ngay khi khởi chạy nếu bị ẩn
+task.delay(0.35, function()
+    forceShowMenu()
+end)
 
 local blockReopenClick = false
 makeFreeDraggable(ReopenBtn, function(wasMoved)
@@ -2619,7 +2598,7 @@ end)
 
 ReopenBtn.MouseButton1Click:Connect(function()
     if blockReopenClick then return end
-    openMenuFromMinimized()
+    forceShowMenu()
 end)
 
 task.spawn(function()
@@ -2631,90 +2610,16 @@ task.spawn(function()
         pcall(function()
             ReopenBtn.Visible = not isMenuCurrentlyVisible()
         end)
-        task.wait(0.15)
+        task.wait(0.2)
     end
 end)
 
-local exitHooked = false
-local function hookMenuExitSignal()
-    if exitHooked then return end
-    exitHooked = true
-
-    pcall(function()
-        if Window.OnDestroy then
-            Window.OnDestroy:Connect(turnOffAllFeaturesOnExit)
-        end
-    end)
-
-    pcall(function()
-        if Window.Destroyed then
-            Window.Destroyed:Connect(turnOffAllFeaturesOnExit)
-        end
-    end)
-
-    pcall(function()
-        if Window.Destroy and type(Window.Destroy) == "function" then
-            local origDestroy = Window.Destroy
-            Window.Destroy = function(self, ...)
-                turnOffAllFeaturesOnExit()
-                return origDestroy(self, ...)
-            end
-        end
-    end)
+local oldTurnOff = turnOffAllFeaturesOnExit
+turnOffAllFeaturesOnExit = function()
+    KhacMove.btnUp = false
+    KhacMove.btnDown = false
+    if FlyAltPanel then
+        pcall(function() FlyAltPanel:Destroy() end)
+    end
+    oldTurnOff()
 end
-
-hookMenuExitSignal()
-    if exitHooked then return end
-    exitHooked = true
-
-    pcall(function()
-        if Window.OnDestroy then
-            Window.OnDestroy:Connect(turnOffAllFeaturesOnExit)
-        end
-    end)
-
-    pcall(function()
-        if Window.Destroyed then
-            Window.Destroyed:Connect(turnOffAllFeaturesOnExit)
-        end
-    end)
-
-    pcall(function()
-        if Window.Destroy and type(Window.Destroy) == "function" then
-            local origDestroy = Window.Destroy
-            Window.Destroy = function(self, ...)
-                turnOffAllFeaturesOnExit()
-                return origDestroy(self, ...)
-            end
-        end
-    end)
-end
-
-hookMenuExitSignal()
-    if exitHooked then return end
-    exitHooked = true
-
-    pcall(function()
-        if Window.OnDestroy then
-            Window.OnDestroy:Connect(turnOffAllFeaturesOnExit)
-        end
-    end)
-
-    pcall(function()
-        if Window.Destroyed then
-            Window.Destroyed:Connect(turnOffAllFeaturesOnExit)
-        end
-    end)
-
-    pcall(function()
-        if Window.Destroy and type(Window.Destroy) == "function" then
-            local origDestroy = Window.Destroy
-            Window.Destroy = function(self, ...)
-                turnOffAllFeaturesOnExit()
-                return origDestroy(self, ...)
-            end
-        end
-    end)
-end
-
-hookMenuExitSignal()
