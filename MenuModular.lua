@@ -2225,31 +2225,33 @@ local function turnOffAllFeaturesOnExit()
     end
 end
 
--- Nút dự phòng mở lại menu khi nút mở mặc định của WindUI bị ẩn hoặc mất khi thu nhỏ (-)
+-- =========================================================
+-- HỆ THỐNG MỞ / THU GỌN MENU LUÔN KHẢ DỤNG KHI ẤN THU NHỎ (-)
+-- =========================================================
 local ReopenGui = Instance.new("ScreenGui")
 ReopenGui.Name = "HoangKimReopenGui"
 ReopenGui.ResetOnSpawn = false
 ReopenGui.IgnoreGuiInset = true
-ReopenGui.DisplayOrder = 260
+ReopenGui.DisplayOrder = 300
 ReopenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ReopenGui.Parent = PlayerGui
 
 local ReopenBtn = Instance.new("TextButton")
-ReopenBtn.Name = "HKM_Reopen_Moder"
-ReopenBtn.Size = UDim2.fromOffset(78, 32)
-ReopenBtn.Position = UDim2.fromOffset(16, 120)
-ReopenBtn.BackgroundColor3 = Color3.fromRGB(24, 26, 36)
-ReopenBtn.BackgroundTransparency = 0.1
+ReopenBtn.Name = "HKM_Menu_Toggle"
+ReopenBtn.Size = UDim2.fromOffset(84, 34)
+ReopenBtn.Position = UDim2.fromOffset(14, 110)
+ReopenBtn.BackgroundColor3 = Color3.fromRGB(24, 27, 38)
+ReopenBtn.BackgroundTransparency = 0.06
 ReopenBtn.Font = Enum.Font.GothamBold
 ReopenBtn.TextSize = 12
 ReopenBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-ReopenBtn.Text = "Moder"
+ReopenBtn.Text = "Mở Menu"
 ReopenBtn.Visible = false
 ReopenBtn.Active = true
 ReopenBtn.Parent = ReopenGui
 
-local reopenCorner = Instance.new("UICorner")
-reopenCorner.CornerRadius = UDim.new(0, 8)
+local reopenCorner = Instance.new("UICner" if false else "UICorner")
+reopenCorner.CornerRadius = UDim.new(0, 9)
 reopenCorner.Parent = ReopenBtn
 
 local reopenStroke = Instance.new("UIStroke")
@@ -2257,43 +2259,49 @@ reopenStroke.Thickness = 1.6
 reopenStroke.Color = Color3.fromRGB(0, 0, 0)
 reopenStroke.Parent = ReopenBtn
 
-makeFreeDraggable(ReopenBtn, function() end)
+local function getMenuGuiContainers()
+    local results = {}
+    for _, guiParent in ipairs({PlayerGui, CoreGui}) do
+        pcall(function()
+            for _, g in ipairs(guiParent:GetChildren()) do
+                if g:IsA("ScreenGui") and g ~= FloatingGui and g ~= ReopenGui then
+                    local gName = g.Name:lower()
+                    if gName:find("windui") or gName:find("hoangkim") or g:FindFirstChild("Window", true) then
+                        table.insert(results, g)
+                    end
+                end
+            end
+        end)
+    end
+    return results
+end
 
-local function findWindUiFrame(rootGui)
-    if not rootGui then return nil end
-    for _, desc in ipairs(rootGui:GetDescendants()) do
-        if desc:IsA("Frame") or desc:IsA("CanvasGroup") then
-            local n = desc.Name:lower()
-            if n == "window" or n == "main" or n:find("window") then
-                if desc.AbsoluteSize.X >= 180 and desc.AbsoluteSize.Y >= 120 then
-                    return desc
+local function findMainWindowObject()
+    for _, g in ipairs(getMenuGuiContainers()) do
+        for _, desc in ipairs(g:GetDescendants()) do
+            if desc:IsA("GuiObject") then
+                local n = desc.Name:lower()
+                if n == "window" or n == "main" or n == "windowframe" or n:find("window") then
+                    if desc.AbsoluteSize.X >= 160 and desc.AbsoluteSize.Y >= 100 then
+                        return desc, g
+                    end
                 end
             end
         end
     end
-    return nil
+    return nil, nil
 end
 
-local function restoreMenuVisibility()
-    pcall(function()
-        if Window.Open then
-            Window:Open()
-        end
-    end)
-    for _, guiParent in ipairs({PlayerGui, CoreGui}) do
+local function setAnyExistingOpenButtonsVisible(vis)
+    for _, g in ipairs(getMenuGuiContainers()) do
         pcall(function()
-            for _, g in ipairs(guiParent:GetChildren()) do
-                local gName = g.Name:lower()
-                if gName:find("windui") or gName:find("hoangkim") then
-                    if g ~= FloatingGui and g ~= ReopenGui then
-                        g.Enabled = true
-                        for _, desc in ipairs(g:GetDescendants()) do
-                            if desc:IsA("GuiObject") then
-                                local dn = desc.Name:lower()
-                                if dn:find("open") or dn:find("toggle") or dn:find("window") or dn:find("main") then
-                                    desc.Visible = true
-                                end
-                            end
+            for _, desc in ipairs(g:GetDescendants()) do
+                if desc:IsA("TextButton") or desc:IsA("ImageButton") then
+                    local txt = (desc:IsA("TextButton") and desc.Text:lower()) or ""
+                    local nm = desc.Name:lower()
+                    if txt:find("moder") or txt:find("open") or nm:find("open") or nm:find("toggle") then
+                        if desc ~= ReopenBtn and desc.AbsoluteSize.X >= 28 and desc.AbsoluteSize.Y >= 20 then
+                            desc.Visible = vis
                         end
                     end
                 end
@@ -2302,10 +2310,109 @@ local function restoreMenuVisibility()
     end
 end
 
-ReopenBtn.MouseButton1Click:Connect(function()
-    restoreMenuVisibility()
+local function isMenuCurrentlyVisible()
+    local winObj, rootGui = findMainWindowObject()
+    if rootGui and rootGui.Enabled == false then
+        return false
+    end
+    if winObj then
+        if not winObj.Visible then
+            return false
+        end
+        if winObj.AbsoluteSize.X < 140 or winObj.AbsoluteSize.Y < 90 then
+            return false
+        end
+        -- Kiểm tra nếu toàn bộ ancestor của winObj bị ẩn
+        local cur = winObj.Parent
+        while cur and cur ~= rootGui do
+            if cur:IsA("GuiObject") and not cur.Visible then
+                return false
+            end
+            cur = cur.Parent
+        end
+        return true
+    end
+    return false
+end
+
+local function openMenuFromMinimized()
+    if isShuttingDownMenu then return end
+
+    for _, g in ipairs(getMenuGuiContainers()) do
+        pcall(function()
+            g.Enabled = true
+        end)
+    end
+
+    local winObj, rootGui = findMainWindowObject()
+    if winObj then
+        pcall(function()
+            winObj.Visible = true
+            local cur = winObj.Parent
+            while cur and cur ~= rootGui do
+                if cur:IsA("GuiObject") then
+                    cur.Visible = true
+                end
+                cur = cur.Parent
+            end
+        end)
+    end
+
+    -- Gọi API mở của WindUI nếu có
+    pcall(function()
+        if Window then
+            if type(Window.Open) == "function" then
+                Window:Open()
+            elseif type(Window.Toggle) == "function" then
+                if not isMenuCurrentlyVisible() then
+                    Window:Toggle()
+                end
+            end
+        end
+    end)
+
+    -- Thử kích hoạt nút mở mặc định của WindUI nếu tồn tại
+    for _, g in ipairs(getMenuGuiContainers()) do
+        pcall(function()
+            for _, desc in ipairs(g:GetDescendants()) do
+                if (desc:IsA("TextButton") or desc:IsA("ImageButton")) and desc ~= ReopenBtn then
+                    local txt = (desc:IsA("TextButton") and desc.Text:lower()) or ""
+                    local nm = desc.Name:lower()
+                    if txt:find("moder") or nm:find("open") or nm:find("toggle") then
+                        if desc.AbsoluteSize.X >= 28 and desc.AbsoluteSize.Y >= 20 then
+                            desc.Visible = true
+                            if firesignal then
+                                pcall(firesignal, desc.MouseButton1Click)
+                                pcall(firesignal, desc.Activated)
+                            end
+                        end
+                    end
+                end
+            end
+        end)
+    end
+
+    setAnyExistingOpenButtonsVisible(true)
+    task.wait(0.05)
+    ReopenBtn.Visible = not isMenuCurrentlyVisible()
+end
+
+local blockReopenClick = false
+makeFreeDraggable(ReopenBtn, function(wasMoved)
+    if wasMoved then
+        blockReopenClick = true
+        task.delay(0.06, function()
+            blockReopenClick = false
+        end)
+    end
 end)
 
+ReopenBtn.MouseButton1Click:Connect(function()
+    if blockReopenClick then return end
+    openMenuFromMinimized()
+end)
+
+-- Theo dõi liên tục: khi ấn thu nhỏ (-) làm menu bị ẩn/thu gọn thì luôn hiện nút "Mở Menu" để mở lại
 task.spawn(function()
     while true do
         if isShuttingDownMenu then
@@ -2313,42 +2420,46 @@ task.spawn(function()
             break
         end
         pcall(function()
-            local foundWin = nil
-            local hasVisibleOpenBtn = false
-            for _, guiParent in ipairs({PlayerGui, CoreGui}) do
-                for _, g in ipairs(guiParent:GetChildren()) do
-                    if g ~= FloatingGui and g ~= ReopenGui then
-                        local gName = g.Name:lower()
-                        if gName:find("windui") or gName:find("hoangkim") or g:FindFirstChild("Window", true) then
-                            local winFrame = findWindUiFrame(g)
-                            if winFrame then
-                                foundWin = winFrame
-                            end
-                            for _, desc in ipairs(g:GetDescendants()) do
-                                if (desc:IsA("TextButton") or desc:IsA("ImageButton")) and desc.Visible then
-                                    local txt = (desc:IsA("TextButton") and desc.Text:lower()) or ""
-                                    local nm = desc.Name:lower()
-                                    if txt:find("moder") or nm:find("open") then
-                                        if desc.AbsoluteSize.X >= 36 and desc.AbsoluteSize.Y >= 24 then
-                                            hasVisibleOpenBtn = true
-                                        end
-                                    end
-                                end
-                            end
-                        end
-                    end
-                end
+            local visible = isMenuCurrentlyVisible()
+            if visible then
+                ReopenBtn.Visible = false
+            else
+                ReopenBtn.Visible = true
             end
-
-            local isMinimizedOrHidden = (foundWin == nil) or (not foundWin.Visible) or (foundWin.AbsoluteSize.Y < 80)
-            ReopenBtn.Visible = isMinimizedOrHidden and (not hasVisibleOpenBtn)
         end)
-        task.wait(0.25)
+        task.wait(0.15)
     end
 end)
 
 local exitHooked = false
 local function hookMenuExitSignal()
+    if exitHooked then return end
+    exitHooked = true
+
+    pcall(function()
+        if Window.OnDestroy then
+            Window.OnDestroy:Connect(turnOffAllFeaturesOnExit)
+        end
+    end)
+
+    pcall(function()
+        if Window.Destroyed then
+            Window.Destroyed:Connect(turnOffAllFeaturesOnExit)
+        end
+    end)
+
+    pcall(function()
+        if Window.Destroy and type(Window.Destroy) == "function" then
+            local origDestroy = Window.Destroy
+            Window.Destroy = function(self, ...)
+                turnOffAllFeaturesOnExit()
+                return origDestroy(self, ...)
+            end
+        end
+    end)
+end
+
+hookMenuExitSignal()
     if exitHooked then return end
     exitHooked = true
 
