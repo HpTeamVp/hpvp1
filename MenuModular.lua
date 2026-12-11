@@ -64,98 +64,39 @@ task.spawn(function()
     end
 end)
 
-local function makeRealTab(def)
+local function safeCreateTab(title, icon)
     local ok, tab = pcall(function()
-        return Window:Tab({ Title = def.title, Icon = def.icon })
+        return Window:Tab({ Title = title, Icon = icon })
     end)
     if ok and tab then
         return tab
     end
-    local okFallback, fallbackTab = pcall(function()
-        return Window:Tab({ Title = def.title })
+    return Window:Tab({ Title = title })
+end
+
+local Tabs = {
+    Main = safeCreateTab("Chính", "star"),
+    Teleport = safeCreateTab("Dịch Chuyển", "rocket"),
+    Bring = safeCreateTab("Kéo Vật Phẩm", "package"),
+    Hitbox = safeCreateTab("Vùng Đánh", "target"),
+    AutoDays = safeCreateTab("Tự Động Farm", "sun"),
+    KillAll = safeCreateTab("Tiêu Diệt Quái", "skull"),
+    Misc = safeCreateTab("Tiện Ích", "gift"),
+    OnOff = safeCreateTab("ON/OFF", "toggle-right"),
+    Esp = safeCreateTab("Định Vị", "eye"),
+    Credits = safeCreateTab("Thông Tin", "award")
+}
+
+local function safeCall(obj, method, opts)
+    if not obj then return nil end
+    local ok, res = pcall(function()
+        return obj[method](obj, opts)
     end)
-    if okFallback and fallbackTab then
-        return fallbackTab
+    if ok then
+        return res
     end
     return nil
 end
-
-local tabDefs = {
-    { key = "Main", title = "Chính", icon = "star" },
-    { key = "Teleport", title = "Dịch Chuyển", icon = "rocket" },
-    { key = "Bring", title = "Kéo Vật Phẩm", icon = "package" },
-    { key = "Hitbox", title = "Vùng Đánh", icon = "target" },
-    { key = "AutoDays", title = "Tự Động Farm", icon = "sun" },
-    { key = "KillAll", title = "Tiêu Diệt Quái", icon = "skull" },
-    { key = "Misc", title = "Tiện Ích", icon = "gift" },
-    { key = "OnOff", title = "ON/OFF", icon = "toggle-right" },
-    { key = "Esp", title = "Định Vị", icon = "eye" },
-    { key = "Credits", title = "Thông Tin", icon = "award" },
-}
-
-local Tabs = {}
-for _, def in ipairs(tabDefs) do
-    Tabs[def.key] = makeRealTab(def)
-end
-
-local activeSectionByTab = {}
-
-local function callElementMethod(target, method, opts)
-    if not target then return nil end
-    local fn = target[method]
-    if type(fn) ~= "function" then return nil end
-
-    local ok, res = pcall(function()
-        return fn(target, opts)
-    end)
-    if ok and res ~= nil then
-        return res
-    end
-
-    if method == "Section" and type(opts) == "table" and opts.Title then
-        local ok2, res2 = pcall(function()
-            return fn(target, opts.Title)
-        end)
-        if ok2 then return res2 end
-    end
-
-    return ok and res or nil
-end
-
-local function safeCall(tabObj, method, opts)
-    if not tabObj then return nil end
-
-    if method == "Section" then
-        local sec = callElementMethod(tabObj, "Section", opts)
-        if sec and type(sec) == "table" and (sec.Toggle or sec.Button or sec.Slider or sec.Dropdown or sec.Paragraph) then
-            activeSectionByTab[tabObj] = sec
-        else
-            activeSectionByTab[tabObj] = nil
-        end
-        return sec
-    end
-
-    local currentSec = activeSectionByTab[tabObj]
-    if currentSec and type(currentSec[method]) == "function" then
-        local res = callElementMethod(currentSec, method, opts)
-        if res ~= nil then return res end
-    end
-
-    return callElementMethod(tabObj, method, opts)
-end
-
-
-task.spawn(function()
-    task.wait(0.5)
-    for _, def in ipairs(tabDefs) do
-        if not Tabs[def.key] then
-            local created = makeRealTab(def)
-            if created then
-                Tabs[def.key] = created
-            end
-        end
-    end
-end)
 
 local traderPos = Vector3.new(-37.08, 6.98, -16.33)
 
@@ -333,55 +274,6 @@ local function refreshAllFloatingButtons()
     for _, entry in pairs(FloatingRegistry) do
         entry.refreshBtn()
     end
-end
-
--- =========================================================
--- MODULE: AUTO CATCH FISH (TỰ ĐỘNG BẮT CÁ)
--- =========================================================
-local instantCatchToggle = false
-local instantCatchRadius = 50
-local autoCatchFishName = "Fish"
-
-local function getConfirmCatchRemote()
-    local remotes = ReplicatedStorage:FindFirstChild("RemoteEvents")
-    return remotes and remotes:FindFirstChild("ConfirmCatchItem")
-end
-
-local function autoCatchFishLoop()
-    while instantCatchToggle do
-        local character = LocalPlayer.Character
-        local hrp = character and character:FindFirstChild("HumanoidRootPart")
-        local itemsFolder = Workspace:FindFirstChild("Items")
-        local confirmCatchEvent = getConfirmCatchRemote()
-
-        if hrp and itemsFolder and confirmCatchEvent then
-            for _, fish in ipairs(itemsFolder:GetChildren()) do
-                if fish.Name == autoCatchFishName then
-                    local part = fish:IsA("BasePart") and fish or fish:FindFirstChildWhichIsA("BasePart")
-                    if part and (part.Position - hrp.Position).Magnitude <= instantCatchRadius then
-                        pcall(function()
-                            confirmCatchEvent:FireServer(fish)
-                        end)
-                    end
-                end
-            end
-        end
-
-        task.wait(0.3)
-    end
-end
-
-local function setAutoCatchFishState(state)
-    local targetState = (state == true)
-    if instantCatchToggle == targetState then
-        refreshAllFloatingButtons()
-        return
-    end
-    instantCatchToggle = targetState
-    if instantCatchToggle then
-        task.spawn(autoCatchFishLoop)
-    end
-    refreshAllFloatingButtons()
 end
 
 -- =========================================================
@@ -1374,25 +1266,6 @@ task.spawn(function()
         task.wait(2.5)
     end
 end)
-
-safeCall(Tabs.AutoDays, "Section", { Title = "Tự Động Bắt Cá (Auto Catch Fish)" })
-
-safeCall(Tabs.AutoDays, "Toggle", {
-    Title = "Bật Tự Động Bắt Cá",
-    Default = false,
-    Callback = function(state)
-        setAutoCatchFishState(state)
-    end
-})
-
-safeCall(Tabs.AutoDays, "Slider", {
-    Title = "Phạm Vi Bắt Cá",
-    Value = { Min = 10, Max = 200, Default = instantCatchRadius },
-    Step = 5,
-    Callback = function(val)
-        instantCatchRadius = clampNum(tonumber(val) or instantCatchRadius, 10, 200)
-    end
-})
 
 -- =========================================================
 -- MODULE ALL MOD IM (ĐẶT Ở TAB TIÊU DIỆT QUÁI - DƯỚI PHẠM VI KILL AURA)
@@ -2672,13 +2545,6 @@ local floatDefinitions = {
         setState = function(state) getgenv().AutoDaysAutoCookEnabled = (state == true); refreshAllFloatingButtons() end
     },
     {
-        id = "AutoCatchFish",
-        label = "Bắt Cá",
-        defaultPos = UDim2.fromOffset(485, 320),
-        getState = function() return instantCatchToggle end,
-        setState = setAutoCatchFishState
-    },
-    {
         id = "AutoOpenChest",
         label = "Mở Rương",
         defaultPos = UDim2.fromOffset(485, 220),
@@ -2763,7 +2629,6 @@ local function turnOffAllFeaturesOnExit()
     setJumpPowerState(false)
     setFullbrightState(false)
     setNoclipState(false)
-    setAutoCatchFishState(false)
 
     getgenv().AutoPlantSaplings = false
     getgenv().AutoFuelCampfireOn = false
