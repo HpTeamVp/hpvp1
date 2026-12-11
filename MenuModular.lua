@@ -2181,6 +2181,45 @@ for _, def in ipairs(floatDefinitions) do
 end
 
 -- =========================================================
+-- HỆ THỐNG MỞ / THU GỌN MENU LUÔN KHẢ DỤNG KHI ẤN THU NHỎ (-)
+-- =========================================================
+local existingReopenGui = PlayerGui:FindFirstChild("HoangKimReopenGui")
+if existingReopenGui then
+    existingReopenGui:Destroy()
+end
+
+local ReopenGui = Instance.new("ScreenGui")
+ReopenGui.Name = "HoangKimReopenGui"
+ReopenGui.ResetOnSpawn = false
+ReopenGui.IgnoreGuiInset = true
+ReopenGui.DisplayOrder = 300
+ReopenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ReopenGui.Parent = PlayerGui
+
+local ReopenBtn = Instance.new("TextButton")
+ReopenBtn.Name = "HKM_Menu_Toggle"
+ReopenBtn.Size = UDim2.fromOffset(84, 34)
+ReopenBtn.Position = UDim2.fromOffset(14, 110)
+ReopenBtn.BackgroundColor3 = Color3.fromRGB(24, 27, 38)
+ReopenBtn.BackgroundTransparency = 0.06
+ReopenBtn.Font = Enum.Font.GothamBold
+ReopenBtn.TextSize = 12
+ReopenBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ReopenBtn.Text = "Mở Menu"
+ReopenBtn.Visible = false
+ReopenBtn.Active = true
+ReopenBtn.Parent = ReopenGui
+
+local reopenCorner = Instance.new("UICorner")
+reopenCorner.CornerRadius = UDim.new(0, 9)
+reopenCorner.Parent = ReopenBtn
+
+local reopenStroke = Instance.new("UIStroke")
+reopenStroke.Thickness = 1.6
+reopenStroke.Color = Color3.fromRGB(0, 0, 0)
+reopenStroke.Parent = ReopenBtn
+
+-- =========================================================
 -- TỰ ĐỘNG TẮT TẤT CẢ CHỨC NĂNG KHI ẤN THOÁT MENU (KHÔNG BÁO KHI THU NHỎ -)
 -- =========================================================
 local isShuttingDownMenu = false
@@ -2224,40 +2263,6 @@ local function turnOffAllFeaturesOnExit()
         pcall(function() ReopenGui:Destroy() end)
     end
 end
-
--- =========================================================
--- HỆ THỐNG MỞ / THU GỌN MENU LUÔN KHẢ DỤNG KHI ẤN THU NHỎ (-)
--- =========================================================
-local ReopenGui = Instance.new("ScreenGui")
-ReopenGui.Name = "HoangKimReopenGui"
-ReopenGui.ResetOnSpawn = false
-ReopenGui.IgnoreGuiInset = true
-ReopenGui.DisplayOrder = 300
-ReopenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-ReopenGui.Parent = PlayerGui
-
-local ReopenBtn = Instance.new("TextButton")
-ReopenBtn.Name = "HKM_Menu_Toggle"
-ReopenBtn.Size = UDim2.fromOffset(84, 34)
-ReopenBtn.Position = UDim2.fromOffset(14, 110)
-ReopenBtn.BackgroundColor3 = Color3.fromRGB(24, 27, 38)
-ReopenBtn.BackgroundTransparency = 0.06
-ReopenBtn.Font = Enum.Font.GothamBold
-ReopenBtn.TextSize = 12
-ReopenBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-ReopenBtn.Text = "Mở Menu"
-ReopenBtn.Visible = false
-ReopenBtn.Active = true
-ReopenBtn.Parent = ReopenGui
-
-local reopenCorner = Instance.new("UICner" if false else "UICorner")
-reopenCorner.CornerRadius = UDim.new(0, 9)
-reopenCorner.Parent = ReopenBtn
-
-local reopenStroke = Instance.new("UIStroke")
-reopenStroke.Thickness = 1.6
-reopenStroke.Color = Color3.fromRGB(0, 0, 0)
-reopenStroke.Parent = ReopenBtn
 
 local function getMenuGuiContainers()
     local results = {}
@@ -2433,33 +2438,6 @@ end)
 
 local exitHooked = false
 local function hookMenuExitSignal()
-    if exitHooked then return end
-    exitHooked = true
-
-    pcall(function()
-        if Window.OnDestroy then
-            Window.OnDestroy:Connect(turnOffAllFeaturesOnExit)
-        end
-    end)
-
-    pcall(function()
-        if Window.Destroyed then
-            Window.Destroyed:Connect(turnOffAllFeaturesOnExit)
-        end
-    end)
-
-    pcall(function()
-        if Window.Destroy and type(Window.Destroy) == "function" then
-            local origDestroy = Window.Destroy
-            Window.Destroy = function(self, ...)
-                turnOffAllFeaturesOnExit()
-                return origDestroy(self, ...)
-            end
-        end
-    end)
-end
-
-hookMenuExitSignal()
     if exitHooked then return end
     exitHooked = true
 
