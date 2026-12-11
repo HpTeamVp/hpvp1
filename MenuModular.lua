@@ -16,14 +16,14 @@ local TreeKillAuraRunning = false
 local TREE_MAX_RANGE = 120
 local TREE_MAX_TARGETS = 4
 local LOOP_DELAY = 0.06
-local CACHE_REFRESH_INTERVAL = 0.75
+local CACHE_INTERVAL = 0.75
 
 local hitCounter = 1
-local idSuffix = "_8826274111"
+local idSuffix = "_8982038982"
 
 local cachedTrees = {}
 local lastCacheTime = 0
-local lastEquippedAxe = nil
+local lastEquippedTool = nil
 local lastEquipTime = 0
 
 local TREE_KEYWORDS = {
@@ -67,51 +67,38 @@ local function isAxeName(name)
 end
 
 local function findAxeObj()
-	local inventory = LocalPlayer:FindFirstChild("Inventory")
-	if inventory then
-		for _, item in ipairs(inventory:GetChildren()) do
-			if isAxeName(item.Name) then
-				return item
+	local containers = {
+		LocalPlayer:FindFirstChild("Inventory"),
+		LocalPlayer:FindFirstChild("Backpack"),
+		LocalPlayer.Character,
+	}
+	for _, container in ipairs(containers) do
+		if container then
+			for _, item in ipairs(container:GetChildren()) do
+				if isAxeName(item.Name) then
+					return item
+				end
 			end
 		end
 	end
-
-	local backpack = LocalPlayer:FindFirstChild("Backpack")
-	if backpack then
-		for _, item in ipairs(backpack:GetChildren()) do
-			if isAxeName(item.Name) then
-				return item
-			end
-		end
-	end
-
-	local char = LocalPlayer.Character
-	if char then
-		for _, item in ipairs(char:GetChildren()) do
-			if isAxeName(item.Name) then
-				return item
-			end
-		end
-	end
-
 	return nil
 end
 
-local function fakeEquipAxe(equipRemote, axeObj)
-	if not equipRemote or not axeObj then
+local function fakeEquipTool(equipRemote, toolObj)
+	if not equipRemote or not toolObj then
 		return
 	end
 	local now = os.clock()
-	if axeObj == lastEquippedAxe and (now - lastEquipTime) < 2.0 then
+	if toolObj == lastEquippedTool and (now - lastEquipTime) < 1.5 then
 		return
 	end
-	lastEquippedAxe = axeObj
+	lastEquippedTool = toolObj
 	lastEquipTime = now
 	pcall(function()
 		if equipRemote:IsA("RemoteEvent") then
-			equipRemote:FireServer("FireAllClients", axeObj)
+			equipRemote:FireServer("FireAllClients", toolObj)
 		elseif equipRemote:IsA("RemoteFunction") then
-			equipRemote:InvokeServer("FireAllClients", axeObj)
+			equipRemote:InvokeServer("FireAllClients", toolObj)
 		end
 	end)
 end
@@ -120,16 +107,13 @@ local function isTreeCandidate(obj)
 	if not obj or not obj:IsA("Model") then
 		return false
 	end
-	if Players:GetPlayerFromCharacter(obj) then
-		return false
-	end
-	if obj:FindFirstChildOfClass("Humanoid") then
+	if Players:GetPlayerFromCharacter(obj) or obj:FindFirstChildOfClass("Humanoid") then
 		return false
 	end
 
 	local n = tostring(obj.Name):lower()
 	for _, kw in ipairs(TREE_KEYWORDS) do
-		if n:find(kw, 1, true) ~= nil then
+		if n:find(kw, 1, true) then
 			return true
 		end
 	end
@@ -176,7 +160,7 @@ end
 
 local function refreshTreeCache(force)
 	local now = os.clock()
-	if not force and (now - lastCacheTime) < CACHE_REFRESH_INTERVAL and #cachedTrees > 0 then
+	if not force and (now - lastCacheTime) < CACHE_INTERVAL and #cachedTrees > 0 then
 		return cachedTrees
 	end
 	lastCacheTime = now
@@ -184,24 +168,24 @@ local function refreshTreeCache(force)
 	local list = {}
 	local seen = {}
 	local map = Workspace:FindFirstChild("Map")
-	local searchContainers = {}
+	local roots = {}
 
 	if map then
-		for _, folderName in ipairs({ "Foliage", "Landmarks" }) do
-			local f = map:FindFirstChild(folderName)
+		for _, fName in ipairs({ "Foliage", "Landmarks" }) do
+			local f = map:FindFirstChild(fName)
 			if f then
-				table.insert(searchContainers, f)
+				table.insert(roots, f)
 			end
 		end
-		if #searchContainers == 0 then
-			table.insert(searchContainers, map)
+		if #roots == 0 then
+			table.insert(roots, map)
 		end
 	else
-		table.insert(searchContainers, Workspace)
+		table.insert(roots, Workspace)
 	end
 
-	for _, container in ipairs(searchContainers) do
-		for _, desc in ipairs(container:GetDescendants()) do
+	for _, root in ipairs(roots) do
+		for _, desc in ipairs(root:GetDescendants()) do
 			if not seen[desc] and isTreeCandidate(desc) then
 				seen[desc] = true
 				table.insert(list, desc)
@@ -223,11 +207,7 @@ local function getNearestTrees(originPos, maxDist, maxCount)
 			if cf then
 				local dist = (cf.Position - originPos).Magnitude
 				if dist <= maxDist then
-					table.insert(found, {
-						model = model,
-						cf = cf,
-						dist = dist,
-					})
+					table.insert(found, { model = model, cf = cf, dist = dist })
 				end
 			end
 		end
@@ -241,11 +221,7 @@ local function getNearestTrees(originPos, maxDist, maxCount)
 				if cf then
 					local dist = (cf.Position - originPos).Magnitude
 					if dist <= maxDist then
-						table.insert(found, {
-							model = model,
-							cf = cf,
-							dist = dist,
-						})
+						table.insert(found, { model = model, cf = cf, dist = dist })
 					end
 				end
 			end
@@ -312,7 +288,7 @@ local function setTreeKillAura(state)
 					if hrp and hrp:IsA("BasePart") and dmgRemote then
 						local axeObj = findAxeObj()
 						if axeObj then
-							fakeEquipAxe(equipRemote, axeObj)
+							fakeEquipTool(equipRemote, axeObj)
 							local targets = getNearestTrees(hrp.Position, TREE_MAX_RANGE, TREE_MAX_TARGETS)
 							for _, entry in ipairs(targets) do
 								if not TreeKillAuraEnabled then
