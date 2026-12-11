@@ -64,31 +64,79 @@ task.spawn(function()
     end
 end)
 
-local function safeCreateTab(title, icon)
-    local ok, tab = pcall(function()
-        return Window:Tab({ Title = title, Icon = icon })
-    end)
-    if ok and tab then
-        return tab
+local function createTabHolder()
+    local elements = {}
+    local holder = {
+        _elements = elements,
+    }
+
+    local function attachToRealTab(realTab)
+        if not realTab then return end
+        for _, item in ipairs(elements) do
+            pcall(function()
+                realTab[item.method](realTab, item.opts)
+            end)
+        end
     end
-    return Window:Tab({ Title = title })
+
+    function holder:Add(method, opts)
+        table.insert(elements, { method = method, opts = opts })
+    end
+
+    holder._attach = attachToRealTab
+    return holder
 end
 
-local Tabs = {
-    Main = safeCreateTab("Chính", "star"),
-    Teleport = safeCreateTab("Dịch Chuyển", "rocket"),
-    Bring = safeCreateTab("Kéo Vật Phẩm", "package"),
-    Hitbox = safeCreateTab("Vùng Đánh", "target"),
-    AutoDays = safeCreateTab("Tự Động Farm", "sun"),
-    KillAll = safeCreateTab("Tiêu Diệt Quái", "skull"),
-    Misc = safeCreateTab("Tiện Ích", "gift"),
-    OnOff = safeCreateTab("ON/OFF", "toggle-right"),
-    Esp = safeCreateTab("Định Vị", "eye"),
-    Credits = safeCreateTab("Thông Tin", "award")
+local tabDefs = {
+    { key = "Main", title = "Chính", icon = "star" },
+    { key = "Teleport", title = "Dịch Chuyển", icon = "rocket" },
+    { key = "Bring", title = "Kéo Vật Phẩm", icon = "package" },
+    { key = "Hitbox", title = "Vùng Đánh", icon = "target" },
+    { key = "AutoDays", title = "Tự Động Farm", icon = "sun" },
+    { key = "KillAll", title = "Tiêu Diệt Quái", icon = "skull" },
+    { key = "Misc", title = "Tiện Ích", icon = "gift" },
+    { key = "OnOff", title = "ON/OFF", icon = "toggle-right" },
+    { key = "Esp", title = "Định Vị", icon = "eye" },
+    { key = "Credits", title = "Thông Tin", icon = "award" },
 }
+
+local Tabs = {}
+for _, def in ipairs(tabDefs) do
+    Tabs[def.key] = createTabHolder()
+end
+
+task.spawn(function()
+    for _, def in ipairs(tabDefs) do
+        local createdTab = nil
+        for attempt = 1, 5 do
+            local ok, tab = pcall(function()
+                return Window:Tab({ Title = def.title, Icon = def.icon })
+            end)
+            if ok and tab then
+                createdTab = tab
+                break
+            end
+            local okFallback, fallbackTab = pcall(function()
+                return Window:Tab({ Title = def.title })
+            end)
+            if okFallback and fallbackTab then
+                createdTab = fallbackTab
+                break
+            end
+            task.wait(0.15)
+        end
+        if createdTab and Tabs[def.key] and Tabs[def.key]._attach then
+            Tabs[def.key]._attach(createdTab)
+        end
+    end
+end)
 
 local function safeCall(obj, method, opts)
     if not obj then return nil end
+    if type(obj) == "table" and type(obj.Add) == "function" then
+        obj:Add(method, opts)
+        return nil
+    end
     local ok, res = pcall(function()
         return obj[method](obj, opts)
     end)
@@ -279,18 +327,23 @@ end
 -- =========================================================
 -- MODULE: AUTO CATCH FISH (TỰ ĐỘNG BẮT CÁ)
 -- =========================================================
-local confirmCatchEvent = ReplicatedStorage:WaitForChild("RemoteEvents"):WaitForChild("ConfirmCatchItem")
 local instantCatchToggle = false
 local instantCatchRadius = 50
 local autoCatchFishName = "Fish"
+
+local function getConfirmCatchRemote()
+    local remotes = ReplicatedStorage:FindFirstChild("RemoteEvents")
+    return remotes and remotes:FindFirstChild("ConfirmCatchItem")
+end
 
 local function autoCatchFishLoop()
     while instantCatchToggle do
         local character = LocalPlayer.Character
         local hrp = character and character:FindFirstChild("HumanoidRootPart")
         local itemsFolder = Workspace:FindFirstChild("Items")
+        local confirmCatchEvent = getConfirmCatchRemote()
 
-        if hrp and itemsFolder then
+        if hrp and itemsFolder and confirmCatchEvent then
             for _, fish in ipairs(itemsFolder:GetChildren()) do
                 if fish.Name == autoCatchFishName then
                     local part = fish:IsA("BasePart") and fish or fish:FindFirstChildWhichIsA("BasePart")
