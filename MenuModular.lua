@@ -2309,81 +2309,66 @@ end
 hookMenuExitSignal()
 
 -- =========================================================
--- NÚT TĂNG/GIẢM CHIỀU CAO FLY AIR (CHỈ HIỆN 2 NÚT LÊN/XUỐNG KHI FLY AIR ON)
+-- 2 NÚT MŨI TÊN LÊN/XUỐNG ĐỘC LẬP BÊN PHẢI (CHỈ HIỆN KHI FLY AIR ON)
 -- =========================================================
-local existingReopenGui = PlayerGui:FindFirstChild("HoangKimReopenGui")
-if existingReopenGui then
-    existingReopenGui:Destroy()
+local existingAltGui = PlayerGui:FindFirstChild("HoangKimFlyAirButtonsGui")
+if existingAltGui then
+    existingAltGui:Destroy()
 end
 
-local ReopenGui = Instance.new("ScreenGui")
-ReopenGui.Name = "HoangKimReopenGui"
-ReopenGui.ResetOnSpawn = false
-ReopenGui.IgnoreGuiInset = true
-ReopenGui.DisplayOrder = 300
-ReopenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-ReopenGui.Parent = PlayerGui
-
-local FlyAltPanel = Instance.new("Frame")
-FlyAltPanel.Name = "HKM_FlyAir_AltPanel"
-FlyAltPanel.Size = UDim2.fromOffset(72, 92)
-FlyAltPanel.Position = UDim2.fromOffset(14, 155)
-FlyAltPanel.BackgroundColor3 = Color3.fromRGB(22, 25, 35)
-FlyAltPanel.BackgroundTransparency = 0.12
-FlyAltPanel.Visible = false
-FlyAltPanel.Active = true
-FlyAltPanel.Parent = ReopenGui
-
-local flyPanelCorner = Instance.new("UICorner")
-flyPanelCorner.CornerRadius = UDim.new(0, 10)
-flyPanelCorner.Parent = FlyAltPanel
-
-local flyPanelStroke = Instance.new("UIStroke")
-flyPanelStroke.Thickness = 1.6
-flyPanelStroke.Color = Color3.fromRGB(0, 0, 0)
-flyPanelStroke.Parent = FlyAltPanel
+local FlyAirButtonsGui = Instance.new("ScreenGui")
+FlyAirButtonsGui.Name = "HoangKimFlyAirButtonsGui"
+FlyAirButtonsGui.ResetOnSpawn = false
+FlyAirButtonsGui.IgnoreGuiInset = true
+FlyAirButtonsGui.DisplayOrder = 300
+FlyAirButtonsGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+FlyAirButtonsGui.Parent = PlayerGui
 
 local BtnUpAlt = Instance.new("TextButton")
 BtnUpAlt.Name = "HKM_FlyAir_Up"
-BtnUpAlt.Size = UDim2.fromOffset(56, 34)
-BtnUpAlt.Position = UDim2.fromOffset(8, 8)
+BtnUpAlt.Size = UDim2.fromOffset(46, 46)
+BtnUpAlt.AnchorPoint = Vector2.new(1, 0.5)
+BtnUpAlt.Position = UDim2.new(1, -18, 0.5, -26)
 BtnUpAlt.BackgroundColor3 = Color3.fromRGB(38, 125, 210)
+BtnUpAlt.BackgroundTransparency = 0.08
 BtnUpAlt.Font = Enum.Font.GothamBold
-BtnUpAlt.TextSize = 14
+BtnUpAlt.TextSize = 16
 BtnUpAlt.TextColor3 = Color3.fromRGB(255, 255, 255)
 BtnUpAlt.Text = "▲"
 BtnUpAlt.Visible = false
 BtnUpAlt.Active = true
-BtnUpAlt.Parent = FlyAltPanel
+BtnUpAlt.Parent = FlyAirButtonsGui
 
 local upCorner = Instance.new("UICorner")
-upCorner.CornerRadius = UDim.new(0, 7)
+upCorner.CornerRadius = UDim.new(0, 10)
 upCorner.Parent = BtnUpAlt
 
 local upStroke = Instance.new("UIStroke")
-upStroke.Thickness = 1.4
+upStroke.Thickness = 1.6
 upStroke.Color = Color3.fromRGB(0, 0, 0)
 upStroke.Parent = BtnUpAlt
 
 local BtnDownAlt = Instance.new("TextButton")
 BtnDownAlt.Name = "HKM_FlyAir_Down"
-BtnDownAlt.Size = UDim2.fromOffset(56, 34)
-BtnDownAlt.Position = UDim2.fromOffset(8, 50)
+BtnDownAlt.Size = UDim2.fromOffset(46, 46)
+BtnDownAlt.AnchorPoint = Vector2.new(1, 0.5)
+BtnDownAlt.Position = UDim2.new(1, -18, 0.5, 26)
 BtnDownAlt.BackgroundColor3 = Color3.fromRGB(205, 82, 52)
+BtnDownAlt.BackgroundTransparency = 0.08
 BtnDownAlt.Font = Enum.Font.GothamBold
-BtnDownAlt.TextSize = 14
+BtnDownAlt.TextSize = 16
 BtnDownAlt.TextColor3 = Color3.fromRGB(255, 255, 255)
 BtnDownAlt.Text = "▼"
 BtnDownAlt.Visible = false
 BtnDownAlt.Active = true
-BtnDownAlt.Parent = FlyAltPanel
+BtnDownAlt.Parent = FlyAirButtonsGui
 
 local downCorner = Instance.new("UICorner")
-downCorner.CornerRadius = UDim.new(0, 7)
+downCorner.CornerRadius = UDim.new(0, 10)
 downCorner.Parent = BtnDownAlt
 
 local downStroke = Instance.new("UIStroke")
-downStroke.Thickness = 1.4
+downStroke.Thickness = 1.6
 downStroke.Color = Color3.fromRGB(0, 0, 0)
 downStroke.Parent = BtnDownAlt
 
@@ -2393,7 +2378,6 @@ local function refreshFlyAirHud()
         KhacMove.btnUp = false
         KhacMove.btnDown = false
     end
-    FlyAltPanel.Visible = active
     BtnUpAlt.Visible = active
     BtnDownAlt.Visible = active
 end
@@ -2493,14 +2477,12 @@ RunService.Heartbeat:Connect(function(dt)
     end
 end)
 
-makeFreeDraggable(FlyAltPanel, function() end)
-
 local oldTurnOff = turnOffAllFeaturesOnExit
 turnOffAllFeaturesOnExit = function()
     KhacMove.btnUp = false
     KhacMove.btnDown = false
-    if ReopenGui then
-        pcall(function() ReopenGui:Destroy() end)
+    if FlyAirButtonsGui then
+        pcall(function() FlyAirButtonsGui:Destroy() end)
     end
     oldTurnOff()
 end
