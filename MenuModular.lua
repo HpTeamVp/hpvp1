@@ -5,7 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 
-local oldGui = PlayerGui:FindFirstChild("TreeKillAuraTestMenu")
+local oldGui = PlayerGui:FindFirstChild("TreeKillAuraMenu")
 if oldGui then
 	oldGui:Destroy()
 end
@@ -13,7 +13,6 @@ end
 local TreeKillAuraEnabled = false
 local TreeKillAuraRunning = false
 local isMinimized = false
-local useTrunkCFrame = true
 
 local TREE_MAX_RANGE = 120
 local TREE_MAX_TARGETS = 5
@@ -79,32 +78,32 @@ local function findAxeInInventory()
 	return nil
 end
 
-local function getTreePartAndCFrame(treeModel)
+local function getTreePivotCFrame(treeModel)
 	if not treeModel or not treeModel.Parent then
-		return nil, nil
+		return nil
 	end
 	if treeModel:IsA("Model") then
 		local trunk = treeModel:FindFirstChild("Trunk")
 		if trunk and trunk:IsA("BasePart") then
-			return trunk, trunk.CFrame
+			return trunk.CFrame
 		end
 		if treeModel.PrimaryPart and treeModel.PrimaryPart:IsA("BasePart") then
-			return treeModel.PrimaryPart, treeModel.PrimaryPart.CFrame
+			return treeModel.PrimaryPart.CFrame
 		end
 		local part = treeModel:FindFirstChildWhichIsA("BasePart", true)
 		if part then
-			return part, part.CFrame
+			return part.CFrame
 		end
 		local ok, cf = pcall(function()
 			return treeModel:GetPivot()
 		end)
 		if ok then
-			return nil, cf
+			return cf
 		end
 	elseif treeModel:IsA("BasePart") then
-		return treeModel, treeModel.CFrame
+		return treeModel.CFrame
 	end
-	return nil, nil
+	return nil
 end
 
 local function isTreeCandidate(obj)
@@ -139,14 +138,13 @@ local function getNearestTrees(originPos, maxDist, maxCount)
 	for _, folder in ipairs(folders) do
 		for _, desc in ipairs(folder:GetDescendants()) do
 			if not seen[desc] and isTreeCandidate(desc) then
-				local part, cf = getTreePartAndCFrame(desc)
+				local cf = getTreePivotCFrame(desc)
 				if cf then
 					local dist = (cf.Position - originPos).Magnitude
 					if dist <= maxDist then
 						seen[desc] = true
 						table.insert(found, {
 							model = desc,
-							part = part,
 							cf = cf,
 							dist = dist,
 						})
@@ -167,12 +165,8 @@ local function getNearestTrees(originPos, maxDist, maxCount)
 	return result
 end
 
-local function buildHitCFrame(entry, hrp)
-	if useTrunkCFrame then
-		return entry.cf
-	end
-	-- Điểm nằm giữa HRP và cây để mô phỏng vị trí tương tác gần hơn
-	local dir = (entry.cf.Position - hrp.Position)
+local function buildNearHitCFrame(treeCf, hrp)
+	local dir = treeCf.Position - hrp.Position
 	local flatDir = Vector3.new(dir.X, 0, dir.Z)
 	if flatDir.Magnitude > 0.01 then
 		flatDir = flatDir.Unit
@@ -180,7 +174,7 @@ local function buildHitCFrame(entry, hrp)
 		flatDir = hrp.CFrame.LookVector
 	end
 	local hitPos = hrp.Position + flatDir * math.min(dir.Magnitude, 6)
-	return CFrame.lookAt(hitPos, entry.cf.Position)
+	return CFrame.lookAt(hitPos, treeCf.Position)
 end
 
 local function setTreeKillAura(state)
@@ -202,7 +196,7 @@ local function setTreeKillAura(state)
 							end
 							if entry.model and entry.model.Parent then
 								local dmgId = nextDamageId()
-								local hitCf = buildHitCFrame(entry, hrp)
+								local hitCf = buildNearHitCFrame(entry.cf, hrp)
 								pcall(function()
 									remoteFn:InvokeServer(
 										entry.model,
@@ -225,13 +219,13 @@ local function setTreeKillAura(state)
 end
 
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "TreeKillAuraTestMenu"
+ScreenGui.Name = "TreeKillAuraMenu"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.Parent = PlayerGui
 
 local MainFrame = Instance.new("Frame")
 MainFrame.Name = "MainFrame"
-MainFrame.Size = UDim2.fromOffset(260, 200)
+MainFrame.Size = UDim2.fromOffset(250, 158)
 MainFrame.Position = UDim2.fromOffset(40, 90)
 MainFrame.BackgroundColor3 = Color3.fromRGB(28, 30, 38)
 MainFrame.BorderSizePixel = 0
@@ -262,7 +256,7 @@ TitleLabel.Font = Enum.Font.GothamBold
 TitleLabel.TextSize = 12
 TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
 TitleLabel.TextColor3 = Color3.fromRGB(240, 242, 248)
-TitleLabel.Text = "TREE AURA V2"
+TitleLabel.Text = "TREE KILL AURA"
 TitleLabel.Parent = TopBar
 
 local MinMaxBtn = Instance.new("TextButton")
@@ -304,8 +298,8 @@ BodyFrame.Parent = MainFrame
 
 local IdBox = Instance.new("TextBox")
 IdBox.Name = "IdBox"
-IdBox.Size = UDim2.new(1, 0, 0, 30)
-IdBox.Position = UDim2.fromOffset(0, 2)
+IdBox.Size = UDim2.new(1, 0, 0, 32)
+IdBox.Position = UDim2.fromOffset(0, 4)
 IdBox.BackgroundColor3 = Color3.fromRGB(38, 42, 54)
 IdBox.Font = Enum.Font.Code
 IdBox.TextSize = 12
@@ -326,34 +320,10 @@ IdBox.FocusLost:Connect(function()
 	end
 end)
 
-local CfModeBtn = Instance.new("TextButton")
-CfModeBtn.Name = "CfModeBtn"
-CfModeBtn.Size = UDim2.new(1, 0, 0, 30)
-CfModeBtn.Position = UDim2.fromOffset(0, 38)
-CfModeBtn.BackgroundColor3 = Color3.fromRGB(52, 58, 76)
-CfModeBtn.Font = Enum.Font.GothamBold
-CfModeBtn.TextSize = 11
-CfModeBtn.TextColor3 = Color3.fromRGB(230, 235, 245)
-CfModeBtn.Text = "CF Mode: Tree CFrame"
-CfModeBtn.Parent = BodyFrame
-
-local CfCorner = Instance.new("UICorner")
-CfCorner.CornerRadius = UDim.new(0, 6)
-CfCorner.Parent = CfModeBtn
-
-CfModeBtn.MouseButton1Click:Connect(function()
-	useTrunkCFrame = not useTrunkCFrame
-	if useTrunkCFrame then
-		CfModeBtn.Text = "CF Mode: Tree CFrame"
-	else
-		CfModeBtn.Text = "CF Mode: Near Hit"
-	end
-end)
-
 local ToggleBtn = Instance.new("TextButton")
 ToggleBtn.Name = "TreeAuraToggleBtn"
-ToggleBtn.Size = UDim2.new(1, 0, 0, 42)
-ToggleBtn.Position = UDim2.fromOffset(0, 76)
+ToggleBtn.Size = UDim2.new(1, 0, 0, 44)
+ToggleBtn.Position = UDim2.fromOffset(0, 46)
 ToggleBtn.BackgroundColor3 = Color3.fromRGB(45, 49, 62)
 ToggleBtn.Font = Enum.Font.GothamBold
 ToggleBtn.TextSize = 13
@@ -388,10 +358,10 @@ MinMaxBtn.MouseButton1Click:Connect(function()
 	isMinimized = not isMinimized
 	if isMinimized then
 		BodyFrame.Visible = false
-		MainFrame.Size = UDim2.fromOffset(260, 32)
+		MainFrame.Size = UDim2.fromOffset(250, 32)
 		MinMaxBtn.Text = "+"
 	else
-		MainFrame.Size = UDim2.fromOffset(260, 200)
+		MainFrame.Size = UDim2.fromOffset(250, 158)
 		BodyFrame.Visible = true
 		MinMaxBtn.Text = "-"
 	end
