@@ -2646,6 +2646,216 @@ RunService.Heartbeat:Connect(function(dt)
     end
 end)
 
+-- =========================================================
+-- TỰ ĐỘNG KÍCH HOẠT KHI CHẠY: FIX DELAY/ĐỨNG MÀN, TĂNG FPS CAO,
+-- BUFF MÀN MƯỢT, CHỐNG GIẬT LAG -> THÔNG BÁO -> HIỆN MENU
+-- =========================================================
+local RunServiceAuto = game:GetService("RunService")
+local WorkspaceAuto = game:GetService("Workspace")
+local LightingAuto = game:GetService("Lighting")
+local StarterGuiAuto = game:GetService("StarterGui")
+local PlayersAuto = game:GetService("Players")
+local LocalPlayerAuto = PlayersAuto.LocalPlayer
+
+local function hideMenuWindowInitial(winObj)
+    if not winObj then return end
+    pcall(function()
+        if type(winObj.Close) == "function" then
+            winObj:Close()
+        elseif type(winObj.Toggle) == "function" and winObj.IsOpen == true then
+            winObj:Toggle()
+        end
+    end)
+    pcall(function()
+        local pGui = LocalPlayerAuto and LocalPlayerAuto:FindFirstChild("PlayerGui")
+        local cGui = game:GetService("CoreGui")
+        for _, root in ipairs({ pGui, cGui }) do
+            if root then
+                for _, g in ipairs(root:GetChildren()) do
+                    local n = tostring(g.Name):lower()
+                    if n:find("windui") or n:find("hoangkim") then
+                        if g:IsA("ScreenGui") then
+                            g.Enabled = false
+                        end
+                    end
+                end
+            end
+        end
+    end)
+end
+
+local function showMenuWindowAfterNotify(winObj)
+    pcall(function()
+        local pGui = LocalPlayerAuto and LocalPlayerAuto:FindFirstChild("PlayerGui")
+        local cGui = game:GetService("CoreGui")
+        for _, root in ipairs({ pGui, cGui }) do
+            if root then
+                for _, g in ipairs(root:GetChildren()) do
+                    local n = tostring(g.Name):lower()
+                    if n:find("windui") or n:find("hoangkim") then
+                        if g:IsA("ScreenGui") then
+                            g.Enabled = true
+                        end
+                    end
+                end
+            end
+        end
+    end)
+    if winObj then
+        pcall(function()
+            if type(winObj.Open) == "function" then
+                winObj:Open()
+            elseif type(winObj.Toggle) == "function" then
+                winObj:Toggle()
+            end
+        end)
+    end
+end
+
+local function applyAutoScreenAndFpsBoost()
+    pcall(function()
+        if type(setfpscap) == "function" then
+            setfpscap(240)
+        end
+    end)
+
+    pcall(function()
+        local r = settings().Rendering
+        r.QualityLevel = Enum.QualityLevel.Level01
+        if Enum.MeshPartDetailLevel then
+            if Enum.MeshPartDetailLevel.Disabled then
+                r.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Disabled
+            elseif Enum.MeshPartDetailLevel.Level01 then
+                r.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
+            end
+        end
+        if r.EagerBulkExecution ~= nil then
+            pcall(function() r.EagerBulkExecution = true end)
+        end
+    end)
+
+    pcall(function()
+        local terrain = WorkspaceAuto:FindFirstChildOfClass("Terrain")
+        if terrain then
+            terrain.WaterWaveSize = 0
+            terrain.WaterWaveSpeed = 0
+            terrain.WaterReflectance = 0
+            terrain.WaterTransparency = 1
+            pcall(function() terrain.Decoration = false end)
+        end
+    end)
+
+    pcall(function()
+        LightingAuto.GlobalShadows = false
+        LightingAuto.FogStart = 1e6
+        LightingAuto.FogEnd = 1e7
+        LightingAuto.Brightness = 1
+        for _, child in ipairs(LightingAuto:GetChildren()) do
+            if child:IsA("PostEffect") then
+                child.Enabled = false
+            elseif child:IsA("Atmosphere") then
+                child.Density = 0
+                child.Haze = 0
+            end
+        end
+        for _, desc in ipairs(LightingAuto:GetDescendants()) do
+            if desc:IsA("PostEffect") then
+                desc.Enabled = false
+            end
+        end
+    end)
+
+    local function optimizeScreenObj(o)
+        if o:IsA("ParticleEmitter") or o:IsA("Trail") or o:IsA("Beam") or o:IsA("Smoke")
+            or o:IsA("Fire") or o:IsA("Sparkles") or o:IsA("Explosion") or o:IsA("Highlight") then
+            pcall(function() o.Enabled = false end)
+        elseif o:IsA("PointLight") or o:IsA("SpotLight") or o:IsA("SurfaceLight") then
+            pcall(function() o.Enabled = false end)
+        elseif o:IsA("Decal") or o:IsA("Texture") then
+            pcall(function() o.Transparency = 1 end)
+        elseif o:IsA("SurfaceAppearance") then
+            pcall(function() o:Destroy() end)
+        elseif o:IsA("MeshPart") then
+            pcall(function()
+                if o.TextureID ~= "" then o.TextureID = "" end
+                o.CastShadow = false
+                if o.Material ~= Enum.Material.SmoothPlastic and o.Material ~= Enum.Material.Plastic then
+                    o.Material = Enum.Material.SmoothPlastic
+                end
+            end)
+        elseif o:IsA("UnionOperation") then
+            pcall(function()
+                o.UsePartColor = true
+                o.CastShadow = false
+                if o.Material ~= Enum.Material.SmoothPlastic and o.Material ~= Enum.Material.Plastic then
+                    o.Material = Enum.Material.SmoothPlastic
+                end
+            end)
+        elseif o:IsA("BasePart") then
+            pcall(function()
+                o.CastShadow = false
+                if o.Material ~= Enum.Material.SmoothPlastic and o.Material ~= Enum.Material.Plastic then
+                    o.Material = Enum.Material.SmoothPlastic
+                end
+            end)
+        end
+    end
+
+    task.spawn(function()
+        local count = 0
+        for _, container in ipairs({ WorkspaceAuto, LightingAuto }) do
+            for _, obj in ipairs(container:GetDescendants()) do
+                optimizeScreenObj(obj)
+                count += 1
+                if count % 500 == 0 then
+                    RunServiceAuto.Heartbeat:Wait()
+                end
+            end
+        end
+    end)
+
+    WorkspaceAuto.DescendantAdded:Connect(optimizeScreenObj)
+    LightingAuto.DescendantAdded:Connect(optimizeScreenObj)
+
+    local lastBeat = os.clock()
+    RunServiceAuto.Heartbeat:Connect(function()
+        local now = os.clock()
+        local delta = now - lastBeat
+        lastBeat = now
+        if delta > 0.25 then
+            pcall(function()
+                if type(setfpscap) == "function" then
+                    setfpscap(240)
+                end
+                local cam = WorkspaceAuto.CurrentCamera
+                if cam and LocalPlayerAuto and LocalPlayerAuto.Character then
+                    local hum = LocalPlayerAuto.Character:FindFirstChildOfClass("Humanoid")
+                    if hum and cam.CameraSubject ~= hum then
+                        cam.CameraSubject = hum
+                    end
+                end
+            end)
+        end
+    end)
+end
+
+local function sendActivationNotify()
+    pcall(function()
+        StarterGuiAuto:SetCore("SendNotification", {
+            Title = "HOÀNG KIM MODER",
+            Text = "Kích Hoạt Hoàng Kim Moder",
+            Duration = 4,
+        })
+    end)
+end
+
+hideMenuWindowInitial(Window)
+applyAutoScreenAndFpsBoost()
+sendActivationNotify()
+task.delay(0.35, function()
+    showMenuWindowAfterNotify(Window)
+end)
+
 local oldTurnOff = turnOffAllFeaturesOnExit
 turnOffAllFeaturesOnExit = function()
     KhacMove.btnUp = false
