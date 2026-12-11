@@ -13,14 +13,15 @@ end
 local TreeKillAuraEnabled = false
 local TreeKillAuraRunning = false
 local isMinimized = false
+local fastSpeed = true
 
 local TREE_MAX_RANGE = 120
 local TREE_MAX_TARGETS = 5
-local TREE_TICK_DELAY = 0.25
 
 local baseIdInput = "1_8826274111"
 local hitCounter = 1
 local idSuffix = "_8826274111"
+local latestTreeStatus = "HP Cây: Chưa có mục tiêu"
 
 local function syncIdPattern(rawId)
 	local str = tostring(rawId or "")
@@ -76,6 +77,71 @@ local function findAxeInInventory()
 	end
 
 	return nil
+end
+
+local function getTreeHealthInfo(treeModel)
+	if not treeModel or not treeModel.Parent then
+		return nil, nil
+	end
+
+	local curVal, maxVal = nil, nil
+	local curNames = { "health", "hp", "currenthealth", "curhp", "durability" }
+	local maxNames = { "maxhealth", "maxhp", "totalhealth", "maxdurability" }
+
+	local function checkNameMatch(nameLower, list)
+		for _, k in ipairs(list) do
+			if nameLower == k or nameLower:find(k, 1, true) ~= nil then
+				return true
+			end
+		end
+		return false
+	end
+
+	-- 1. Kiểm tra Attributes của model hoặc con bên trong
+	for attrName, attrVal in pairs(treeModel:GetAttributes()) do
+		if typeof(attrVal) == "number" then
+			local n = tostring(attrName):lower()
+			if checkNameMatch(n, maxNames) and not maxVal then
+				maxVal = attrVal
+			elseif checkNameMatch(n, curNames) and not curVal then
+				curVal = attrVal
+			end
+		end
+	end
+
+	-- 2. Kiểm tra ValueBase (NumberValue / IntValue)
+	for _, desc in ipairs(treeModel:GetDescendants()) do
+		if desc:IsA("NumberValue") or desc:IsA("IntValue") then
+			local n = tostring(desc.Name):lower()
+			if checkNameMatch(n, maxNames) and not maxVal then
+				maxVal = desc.Value
+			elseif checkNameMatch(n, curNames) and not curVal then
+				curVal = desc.Value
+			end
+		end
+	end
+
+	return curVal, maxVal
+end
+
+local function formatTreeStatus(entry)
+	if not entry or not entry.model or not entry.model.Parent then
+		return "HP Cây: Không có cây trong tầm 120"
+	end
+
+	local curHp, maxHp = getTreeHealthInfo(entry.model)
+	local distText = string.format("%.0f", entry.dist)
+
+	if type(curHp) == "number" then
+		local curText = string.format("%.0f", curHp)
+		if type(maxHp) == "number" and maxHp > 0 then
+			local maxText = string.format("%.0f", maxHp)
+			return string.format("%s | HP: %s/%s (%sm)", entry.model.Name, curText, maxText, distText)
+		end
+		return string.format("%s | HP: %s (%sm)", entry.model.Name, curText, distText)
+	end
+
+	return string.format("%s | HP: N/A (%sm)", entry.model.Name, distText)
 end
 
 local function getTreePivotCFrame(treeModel)
@@ -177,47 +243,6 @@ local function buildNearHitCFrame(treeCf, hrp)
 	return CFrame.lookAt(hitPos, treeCf.Position)
 end
 
-local function setTreeKillAura(state)
-	TreeKillAuraEnabled = (state == true)
-	if TreeKillAuraEnabled and not TreeKillAuraRunning then
-		TreeKillAuraRunning = true
-		task.spawn(function()
-			while TreeKillAuraEnabled do
-				pcall(function()
-					local char = LocalPlayer.Character
-					local hrp = char and char:FindFirstChild("HumanoidRootPart")
-					local remoteFn = getToolDamageObject()
-					if hrp and hrp:IsA("BasePart") and remoteFn then
-						local axeObj = findAxeInInventory()
-						local targets = getNearestTrees(hrp.Position, TREE_MAX_RANGE, TREE_MAX_TARGETS)
-						for _, entry in ipairs(targets) do
-							if not TreeKillAuraEnabled then
-								break
-							end
-							if entry.model and entry.model.Parent then
-								local dmgId = nextDamageId()
-								local hitCf = buildNearHitCFrame(entry.cf, hrp)
-								pcall(function()
-									remoteFn:InvokeServer(
-										entry.model,
-										axeObj,
-										dmgId,
-										hitCf,
-										false
-									)
-								end)
-								task.wait(0.05)
-							end
-						end
-					end
-				end)
-				task.wait(TREE_TICK_DELAY)
-			end
-			TreeKillAuraRunning = false
-		end)
-	end
-end
-
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "TreeKillAuraMenu"
 ScreenGui.ResetOnSpawn = false
@@ -225,7 +250,7 @@ ScreenGui.Parent = PlayerGui
 
 local MainFrame = Instance.new("Frame")
 MainFrame.Name = "MainFrame"
-MainFrame.Size = UDim2.fromOffset(250, 158)
+MainFrame.Size = UDim2.fromOffset(265, 226)
 MainFrame.Position = UDim2.fromOffset(40, 90)
 MainFrame.BackgroundColor3 = Color3.fromRGB(28, 30, 38)
 MainFrame.BorderSizePixel = 0
@@ -296,10 +321,26 @@ BodyFrame.Position = UDim2.fromOffset(10, 36)
 BodyFrame.BackgroundTransparency = 1
 BodyFrame.Parent = MainFrame
 
+local HpLabel = Instance.new("TextLabel")
+HpLabel.Name = "HpLabel"
+HpLabel.Size = UDim2.new(1, 0, 0, 24)
+HpLabel.Position = UDim2.fromOffset(0, 0)
+HpLabel.BackgroundColor3 = Color3.fromRGB(22, 25, 33)
+HpLabel.Font = Enum.Font.GothamBold
+HpLabel.TextSize = 11
+HpLabel.TextColor3 = Color3.fromRGB(130, 235, 175)
+HpLabel.TextTruncate = Enum.TextTruncate.AtEnd
+HpLabel.Text = latestTreeStatus
+HpLabel.Parent = BodyFrame
+
+local HpCorner = Instance.new("UICorner")
+HpCorner.CornerRadius = UDim.new(0, 6)
+HpCorner.Parent = HpLabel
+
 local IdBox = Instance.new("TextBox")
 IdBox.Name = "IdBox"
-IdBox.Size = UDim2.new(1, 0, 0, 32)
-IdBox.Position = UDim2.fromOffset(0, 4)
+IdBox.Size = UDim2.new(1, 0, 0, 30)
+IdBox.Position = UDim2.fromOffset(0, 30)
 IdBox.BackgroundColor3 = Color3.fromRGB(38, 42, 54)
 IdBox.Font = Enum.Font.Code
 IdBox.TextSize = 12
@@ -320,10 +361,34 @@ IdBox.FocusLost:Connect(function()
 	end
 end)
 
+local SpeedBtn = Instance.new("TextButton")
+SpeedBtn.Name = "SpeedBtn"
+SpeedBtn.Size = UDim2.new(1, 0, 0, 30)
+SpeedBtn.Position = UDim2.fromOffset(0, 66)
+SpeedBtn.BackgroundColor3 = Color3.fromRGB(52, 58, 76)
+SpeedBtn.Font = Enum.Font.GothamBold
+SpeedBtn.TextSize = 11
+SpeedBtn.TextColor3 = Color3.fromRGB(230, 235, 245)
+SpeedBtn.Text = "Speed: Nhanh (0.10s)"
+SpeedBtn.Parent = BodyFrame
+
+local SpeedCorner = Instance.new("UICorner")
+SpeedCorner.CornerRadius = UDim.new(0, 6)
+SpeedCorner.Parent = SpeedBtn
+
+SpeedBtn.MouseButton1Click:Connect(function()
+	fastSpeed = not fastSpeed
+	if fastSpeed then
+		SpeedBtn.Text = "Speed: Nhanh (0.10s)"
+	else
+		SpeedBtn.Text = "Speed: Vừa (0.25s)"
+	end
+end)
+
 local ToggleBtn = Instance.new("TextButton")
 ToggleBtn.Name = "TreeAuraToggleBtn"
-ToggleBtn.Size = UDim2.new(1, 0, 0, 44)
-ToggleBtn.Position = UDim2.fromOffset(0, 46)
+ToggleBtn.Size = UDim2.new(1, 0, 0, 42)
+ToggleBtn.Position = UDim2.fromOffset(0, 102)
 ToggleBtn.BackgroundColor3 = Color3.fromRGB(45, 49, 62)
 ToggleBtn.Font = Enum.Font.GothamBold
 ToggleBtn.TextSize = 13
@@ -334,6 +399,57 @@ ToggleBtn.Parent = BodyFrame
 local ToggleCorner = Instance.new("UICorner")
 ToggleCorner.CornerRadius = UDim.new(0, 8)
 ToggleCorner.Parent = ToggleBtn
+
+local function setTreeKillAura(state)
+	TreeKillAuraEnabled = (state == true)
+	if TreeKillAuraEnabled and not TreeKillAuraRunning then
+		TreeKillAuraRunning = true
+		task.spawn(function()
+			while TreeKillAuraEnabled do
+				local tickDelay = fastSpeed and 0.1 or 0.25
+				local stepDelay = fastSpeed and 0.02 or 0.05
+				pcall(function()
+					local char = LocalPlayer.Character
+					local hrp = char and char:FindFirstChild("HumanoidRootPart")
+					local remoteFn = getToolDamageObject()
+					if hrp and hrp:IsA("BasePart") and remoteFn then
+						local axeObj = findAxeInInventory()
+						local targets = getNearestTrees(hrp.Position, TREE_MAX_RANGE, TREE_MAX_TARGETS)
+						if #targets > 0 then
+							HpLabel.Text = formatTreeStatus(targets[1])
+						else
+							HpLabel.Text = "HP Cây: Không có cây trong tầm 120"
+						end
+						for _, entry in ipairs(targets) do
+							if not TreeKillAuraEnabled then
+								break
+							end
+							if entry.model and entry.model.Parent then
+								local dmgId = nextDamageId()
+								local hitCf = buildNearHitCFrame(entry.cf, hrp)
+								pcall(function()
+									remoteFn:InvokeServer(
+										entry.model,
+										axeObj,
+										dmgId,
+										hitCf,
+										false
+									)
+								end)
+								if entry.model and entry.model.Parent then
+									HpLabel.Text = formatTreeStatus(entry)
+								end
+								task.wait(stepDelay)
+							end
+						end
+					end
+				end)
+				task.wait(tickDelay)
+			end
+			TreeKillAuraRunning = false
+		end)
+	end
+end
 
 local function refreshToggleVisual()
 	if TreeKillAuraEnabled then
@@ -358,10 +474,10 @@ MinMaxBtn.MouseButton1Click:Connect(function()
 	isMinimized = not isMinimized
 	if isMinimized then
 		BodyFrame.Visible = false
-		MainFrame.Size = UDim2.fromOffset(250, 32)
+		MainFrame.Size = UDim2.fromOffset(265, 32)
 		MinMaxBtn.Text = "+"
 	else
-		MainFrame.Size = UDim2.fromOffset(250, 158)
+		MainFrame.Size = UDim2.fromOffset(265, 226)
 		BodyFrame.Visible = true
 		MinMaxBtn.Text = "-"
 	end
