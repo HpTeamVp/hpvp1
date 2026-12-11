@@ -21,17 +21,6 @@ local Window = WindUI:CreateWindow({
     HasOutline = true,
 })
 
-pcall(function()
-    Window:EditOpenButton({
-        Title = "Moder",
-        Icon = "pointer",
-        CornerRadius = UDim.new(0, 6),
-        StrokeThickness = 2,
-        Color = ColorSequence.new(Color3.fromRGB(0, 0, 0), Color3.fromRGB(0, 0, 0)),
-        Draggable = true,
-    })
-end)
-
 local function applyBlackBorderRecursively(rootInstance)
     if not rootInstance then return end
     for _, obj in ipairs(rootInstance:GetDescendants()) do
