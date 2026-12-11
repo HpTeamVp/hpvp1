@@ -77,7 +77,6 @@ end
 local Tabs = {
     Main = safeCreateTab("Main", "star"),
     AutoDays = safeCreateTab("Auto Farm", "sun"),
-    EspModel = safeCreateTab("Esp Model", "eye"),
     Hitbox = safeCreateTab("Hitbox Model", "target"),
     Bring = safeCreateTab("Kéo Vật Phẩm", "package"),
     Teleport = safeCreateTab("Tele", "rocket"),
@@ -1409,808 +1408,6 @@ task.spawn(function()
 end)
 
 -- =========================================================
--- TAB ESP MODEL (ĐA CHỨC NĂNG ĐỘC LẬP & KẾT NỐI VỚI WINDUI)
--- =========================================================
-local function espClamp(v, a, b)
-	return math.max(a, math.min(b, v))
-end
-
-local function espMe()
-	local c = LocalPlayer.Character
-	if not c then return end
-	return c, c:FindFirstChild("HumanoidRootPart"), c:FindFirstChildOfClass("Humanoid")
-end
-
-local function espNew(cls, props, parent)
-	local o = Instance.new(cls)
-	for k, v in pairs(props) do o[k] = v end
-	o.Parent = parent
-	return o
-end
-
-local EspMaid = {}
-EspMaid.__index = EspMaid
-function EspMaid.new() return setmetatable({ _t = {} }, EspMaid) end
-function EspMaid:Add(x)
-	table.insert(self._t, x)
-	return x
-end
-function EspMaid:Clean()
-	for _, x in ipairs(self._t) do
-		local ty = typeof(x)
-		if ty == "RBXScriptConnection" then
-			x:Disconnect()
-		elseif ty == "Instance" then
-			x:Destroy()
-		elseif ty == "function" then
-			pcall(x)
-		end
-	end
-	table.clear(self._t)
-end
-
-local EspModelState = {
-	Flags = {},
-	_l = {},
-	Cfg = {
-		ScanRange = 150,
-		ModRange = 150,
-		MobRange = 150,
-		ItemRange = 200,
-		ChestRange = 250,
-		PlayerRange = 500,
-		MaxTargets = 40,
-	},
-	Range = {
-		ScanRange = { 10, 600, 5 },
-		ModRange = { 10, 600, 5 },
-		MobRange = { 10, 600, 5 },
-		ItemRange = { 20, 800, 10 },
-		ChestRange = { 20, 800, 10 },
-		PlayerRange = { 50, 1200, 25 },
-		MaxTargets = { 5, 100, 1 },
-	},
-}
-
-function EspModelState:Get(f) return self.Flags[f] == true end
-function EspModelState:_fire(key, ...)
-	for _, fn in ipairs(self._l[key] or {}) do
-		local ok, err = pcall(fn, ...)
-		if not ok then warn("[EspModelTab]", key, err) end
-	end
-end
-function EspModelState:Bind(key, fn)
-	self._l[key] = self._l[key] or {}
-	table.insert(self._l[key], fn)
-end
-function EspModelState:Set(flag, on)
-	on = on == true
-	if self:Get(flag) == on then return end
-	self.Flags[flag] = on
-	self:_fire(flag, on)
-	self:_fire("*", flag, on)
-end
-function EspModelState:SetCfg(k, v)
-	if type(v) ~= "number" or v ~= v then return false end
-	local r = self.Range[k]
-	if r then v = espClamp(v, r[1], r[2]) end
-	self.Cfg[k] = v
-	self:_fire("cfg", k, v)
-	return true
-end
-
-local EspModelScanner = { Cand = {}, List = {}, _acc = 0 }
-
-function EspModelScanner:Check(hum)
-	if not hum or not hum.Parent then return nil end
-	local okHealth, hp = pcall(function() return hum.Health end)
-	if not okHealth or type(hp) ~= "number" or hp <= 0 then return nil end
-	local m = hum.Parent
-	if not m:IsA("Model") then return nil end
-	if m == LocalPlayer.Character or Players:GetPlayerFromCharacter(m) then return nil end
-	local r = m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart
-	if not r or not r:IsA("BasePart") then return nil end
-	return m, r
-end
-
-function EspModelScanner:Refresh()
-	local _, hrp = espMe()
-	if not hrp then
-		self.List = {}
-		return
-	end
-	local range = math.max(
-		EspModelState.Cfg.ScanRange or 150,
-		EspModelState.Cfg.ModRange or 150,
-		EspModelState.Cfg.MobRange or 150
-	) + 25
-	local pos = hrp.Position
-	local list = {}
-	for hum in pairs(self.Cand) do
-		local m, r = self:Check(hum)
-		if m then
-			local d = (r.Position - pos).Magnitude
-			if d <= range then
-				list[#list + 1] = { model = m, hum = hum, root = r, dist = d }
-			end
-		elseif not hum.Parent then
-			self.Cand[hum] = nil
-		end
-	end
-	for _, e in ipairs(list) do
-		e.score = e.dist + math.abs(e.root.Position.Y - pos.Y) * 0.25
-	end
-	table.sort(list, function(a, b) return a.score < b.score end)
-	self.List = list
-end
-
-function EspModelScanner:Init(maid)
-	local function add(d)
-		if d:IsA("Humanoid") then self.Cand[d] = true end
-	end
-	for _, d in ipairs(Workspace:GetDescendants()) do add(d) end
-	maid:Add(Workspace.DescendantAdded:Connect(add))
-	maid:Add(Workspace.DescendantRemoving:Connect(function(d) self.Cand[d] = nil end))
-	maid:Add(RunService.Heartbeat:Connect(function(dt)
-		self._acc += dt
-		if self._acc >= 0.1 then
-			self._acc = 0
-			self:Refresh()
-		end
-	end))
-end
-
-local function isEspMobAlive(e)
-	if not e or not e.model or not e.model.Parent then return false end
-	local hum = e.hum
-	if not hum or not hum.Parent then
-		hum = e.model:FindFirstChildOfClass("Humanoid")
-	end
-	if not hum or not hum.Parent then return false end
-	local okHealth, hp = pcall(function() return hum.Health end)
-	if not okHealth or type(hp) ~= "number" or hp <= 0 then return false end
-	return true
-end
-
-local ESP_COLOR_PRESETS = {
-	{ name = "Default", color = nil, hlColor = nil },
-	{ name = "Red", color = Color3.fromRGB(255, 70, 70), hlColor = Color3.fromRGB(255, 95, 95) },
-	{ name = "Green", color = Color3.fromRGB(70, 235, 115), hlColor = Color3.fromRGB(80, 255, 150) },
-	{ name = "Cyan", color = Color3.fromRGB(70, 225, 255), hlColor = Color3.fromRGB(80, 255, 200) },
-	{ name = "Blue", color = Color3.fromRGB(80, 160, 255), hlColor = Color3.fromRGB(100, 185, 255) },
-	{ name = "Yellow", color = Color3.fromRGB(255, 225, 75), hlColor = Color3.fromRGB(255, 235, 110) },
-	{ name = "Purple", color = Color3.fromRGB(185, 105, 255), hlColor = Color3.fromRGB(205, 130, 255) },
-	{ name = "White", color = Color3.fromRGB(245, 245, 250), hlColor = Color3.fromRGB(255, 255, 255) },
-}
-
-local function mkEspHL(adornee, parent, color)
-	return espNew("Highlight", {
-		Adornee = adornee, FillColor = color, OutlineColor = color,
-		FillTransparency = 0.65, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
-	}, parent)
-end
-
-local function espMeasure(model, root)
-	local inv = root.CFrame:Inverse()
-	local mn, mx
-	for _, p in ipairs(model:GetDescendants()) do
-		if p:IsA("BasePart") and p ~= root and p.Name ~= "HumanoidRootPart" then
-			local h = p.Size / 2
-			local cf = inv * p.CFrame
-			for ix = -1, 1, 2 do
-				for iy = -1, 1, 2 do
-					for iz = -1, 1, 2 do
-						local v = cf * Vector3.new(h.X * ix, h.Y * iy, h.Z * iz)
-						if mn then
-							mn = Vector3.new(math.min(mn.X, v.X), math.min(mn.Y, v.Y), math.min(mn.Z, v.Z))
-							mx = Vector3.new(math.max(mx.X, v.X), math.max(mx.Y, v.Y), math.max(mx.Z, v.Z))
-						else
-							mn, mx = v, v
-						end
-					end
-				end
-			end
-		end
-	end
-	if not mn then
-		local s = root.Size
-		mn, mx = -s / 2, s / 2
-	end
-	return (mn + mx) / 2, (mx - mn)
-end
-
-local function isAnyPlayerRelatedEspModel(model)
-	if not model or typeof(model) ~= "Instance" then
-		return false
-	end
-	if Players:GetPlayerFromCharacter(model) ~= nil then
-		return true
-	end
-	for _, pl in ipairs(Players:GetPlayers()) do
-		local ch = pl.Character
-		if ch and (ch == model or model:IsDescendantOf(ch) or ch:IsDescendantOf(model)) then
-			return true
-		end
-	end
-	local anc = model.Parent
-	while anc and anc ~= Workspace do
-		if Players:GetPlayerFromCharacter(anc) ~= nil then
-			return true
-		end
-		for _, pl in ipairs(Players:GetPlayers()) do
-			if anc == pl or (pl.Character and anc == pl.Character) then
-				return true
-			end
-		end
-		anc = anc.Parent
-	end
-	return false
-end
-
-local function isPureMobForEsp(e)
-	if not e or not e.model or not e.model.Parent then
-		return false
-	end
-	if not e.model:IsA("Model") then
-		return false
-	end
-	if e.model == LocalPlayer.Character or isAnyPlayerRelatedEspModel(e.model) then
-		return false
-	end
-	if not e.root or not e.root:IsA("BasePart") or not e.root.Parent then
-		return false
-	end
-	return isEspMobAlive(e)
-end
-
-local function getEspTargetRoot(obj)
-	if not obj or typeof(obj) ~= "Instance" then return nil end
-	if obj:IsA("BasePart") then return obj end
-	if obj:IsA("Model") then
-		return obj.PrimaryPart
-			or obj:FindFirstChild("HumanoidRootPart")
-			or obj:FindFirstChild("Handle")
-			or obj:FindFirstChildWhichIsA("BasePart", true)
-	end
-	return obj:FindFirstChildWhichIsA("BasePart", true)
-end
-
-local function getEspTargetLabel(obj)
-	if not obj or typeof(obj) ~= "Instance" then return "Target" end
-	if obj:IsA("Model") then
-		local hum = obj:FindFirstChildOfClass("Humanoid")
-		if hum and hum.DisplayName and hum.DisplayName ~= "" and hum.DisplayName ~= obj.Name then
-			return string.format("%s [%s]", obj.Name, hum.DisplayName)
-		end
-	end
-	return obj.Name
-end
-
-local EspModelTab = { recs = {}, hlN = 0, hlMax = 30, colorIndex = 1 }
-
-function EspModelTab:GetActiveColor(defaultColor)
-	local preset = ESP_COLOR_PRESETS[self.colorIndex]
-	if preset and preset.color then
-		return preset.color
-	end
-	return defaultColor
-end
-
-function EspModelTab:GetActiveHLColor(defaultHL)
-	local preset = ESP_COLOR_PRESETS[self.colorIndex]
-	if preset and preset.hlColor then
-		return preset.hlColor
-	end
-	return defaultHL
-end
-
-function EspModelTab:GetColorName()
-	local preset = ESP_COLOR_PRESETS[self.colorIndex]
-	return (preset and preset.name) or "Default"
-end
-
-function EspModelTab:CycleColor()
-	self.colorIndex += 1
-	if self.colorIndex > #ESP_COLOR_PRESETS then
-		self.colorIndex = 1
-	end
-	for _, rec in pairs(self.recs) do
-		if rec.hl then
-			rec.hl:Destroy()
-			rec.hl = nil
-			self.hlN -= 1
-		end
-	end
-	return self:GetColorName(), self:GetActiveColor(Color3.fromRGB(255, 235, 110))
-end
-
-function EspModelTab:Comp(rec, key, on, make)
-	if not on then
-		if rec[key] then
-			rec[key]:Destroy()
-			rec[key] = nil
-		end
-		return nil
-	end
-	if not rec[key] then rec[key] = make() end
-	return rec[key]
-end
-
-function EspModelTab:Kill(rec)
-	for _, k in ipairs({ "line", "box", "name", "dist" }) do
-		if rec[k] then
-			rec[k]:Destroy()
-			rec[k] = nil
-		end
-	end
-	if rec.hl then
-		rec.hl:Destroy()
-		rec.hl = nil
-		self.hlN -= 1
-	end
-end
-
-function EspModelTab:Label()
-	return espNew("TextLabel", {
-		BackgroundTransparency = 1, TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0,
-		Font = Enum.Font.GothamBold, TextSize = 13, Size = UDim2.fromOffset(180, 14), Visible = false,
-	}, self.gui)
-end
-
-function EspModelTab:Draw(rec, e, dist, c, fl, opts)
-	opts = opts or {}
-	local rp = c:WorldToViewportPoint(e.root.Position)
-	local onScreen = rp.Z > 0
-
-	if os.clock() - rec.mt > 0.5 then
-		if e.model:IsA("Model") then
-			rec.center, rec.size = espMeasure(e.model, e.root)
-		else
-			rec.center = Vector3.zero
-			rec.size = e.root.Size
-		end
-		rec.mt = os.clock()
-	end
-
-	local showLine = opts.line == true
-	local showBox = opts.box == true
-	local showName = opts.name == true
-	local showDist = opts.dist == true
-	local showHL = opts.hl == true
-
-	local needBox = showBox or showName or showDist
-	local x0, y0, x1, y1
-	if needBox and onScreen then
-		local mnx, mny, mxx, mxy = math.huge, math.huge, -math.huge, -math.huge
-		local validPts = 0
-		local cf = e.root.CFrame
-		for ix = -1, 1, 2 do
-			for iy = -1, 1, 2 do
-				for iz = -1, 1, 2 do
-					local worldPt = cf * (rec.center + Vector3.new(ix, iy, iz) * rec.size / 2)
-					local sp, inFront = c:WorldToViewportPoint(worldPt)
-					if inFront and sp.Z > 0 then
-						validPts += 1
-						mnx, mny = math.min(mnx, sp.X), math.min(mny, sp.Y)
-						mxx, mxy = math.max(mxx, sp.X), math.max(mxy, sp.Y)
-					end
-				end
-			end
-		end
-		if validPts >= 1 then
-			if validPts < 8 then
-				local halfW = math.clamp(450 / math.max(rp.Z, 1), 16, 140)
-				local halfH = math.clamp(750 / math.max(rp.Z, 1), 24, 220)
-				mnx = math.min(mnx, rp.X - halfW)
-				mxx = math.max(mxx, rp.X + halfW)
-				mny = math.min(mny, rp.Y - halfH)
-				mxy = math.max(mxy, rp.Y + halfH)
-			end
-			x0, y0, x1, y1 = mnx, mny, mxx, mxy
-		end
-	end
-
-	local activeColor = self:GetActiveColor(fl.color)
-	local activeHLColor = self:GetActiveHLColor(fl.hlColor)
-
-	local line = self:Comp(rec, "line", showLine, function()
-		return espNew("Frame", { BackgroundColor3 = activeColor, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Visible = false }, self.gui)
-	end)
-	if line then
-		line.BackgroundColor3 = activeColor
-		if onScreen then
-			local vs = c.ViewportSize
-			local ax, ay, bx, by = vs.X / 2, 0, rp.X, rp.Y
-			local dx, dy = bx - ax, by - ay
-			line.Position = UDim2.fromOffset((ax + bx) / 2, (ay + by) / 2)
-			line.Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy), 1.5)
-			line.Rotation = math.deg(math.atan2(dy, dx))
-			line.Visible = true
-		else
-			line.Visible = false
-		end
-	end
-
-	local box = self:Comp(rec, "box", showBox, function()
-		local f = espNew("Frame", { BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false }, self.gui)
-		espNew("UIStroke", { Color = activeColor, Thickness = 1.5 }, f)
-		return f
-	end)
-	if box then
-		local st = box:FindFirstChildOfClass("UIStroke")
-		if st then st.Color = activeColor end
-		if x0 then
-			box.Position = UDim2.fromOffset(x0, y0)
-			box.Size = UDim2.fromOffset(x1 - x0, y1 - y0)
-			box.Visible = true
-		else
-			box.Visible = false
-		end
-	end
-
-	local cx = x0 and (x0 + x1) / 2 or rp.X
-	local top = y0 or (rp.Y - 25)
-	local bot = y1 or (rp.Y + 25)
-
-	local name = self:Comp(rec, "name", showName, function() return self:Label() end)
-	if name then
-		name.Text = opts.label or e.model.Name
-		name.TextColor3 = opts.nameColor or Color3.new(1, 1, 1)
-		name.AnchorPoint = Vector2.new(0.5, 1)
-		name.Position = UDim2.fromOffset(cx, top - 2)
-		name.Visible = onScreen
-	end
-
-	local dl = self:Comp(rec, "dist", showDist, function() return self:Label() end)
-	if dl then
-		dl.Text = string.format("%.0f studs (%.0fm)", dist, dist * 0.28)
-		dl.TextColor3 = opts.distColor or Color3.fromRGB(255, 230, 120)
-		dl.AnchorPoint = Vector2.new(0.5, 0)
-		dl.Position = UDim2.fromOffset(cx, bot + 2)
-		dl.Visible = onScreen
-	end
-
-	if showHL then
-		local adornee = e.model:IsA("Model") and e.model or e.root
-		if not rec.hl and self.hlN < self.hlMax then
-			rec.hl = mkEspHL(adornee, self.folder, activeHLColor)
-			self.hlN += 1
-		elseif rec.hl then
-			rec.hl.Adornee = adornee
-			rec.hl.FillColor = activeHLColor
-			rec.hl.OutlineColor = activeHLColor
-		end
-	elseif rec.hl then
-		rec.hl:Destroy()
-		rec.hl = nil
-		self.hlN -= 1
-	end
-end
-
-local ESP_MODES = {
-	{
-		key = "EspMobFull",
-		title = "ESP Quái Đầy Đủ (Khung + Tên + Khoảng Cách)",
-		kind = "mob",
-		rangeKey = "MobRange",
-		opts = { box = true, name = true, dist = true },
-		fl = { color = Color3.fromRGB(255, 70, 70), hlColor = Color3.fromRGB(255, 95, 95) },
-	},
-	{
-		key = "EspMobHighlight",
-		title = "ESP Highlight Quái (Xuyên Tường)",
-		kind = "mob",
-		rangeKey = "MobRange",
-		opts = { hl = true, name = true },
-		fl = { color = Color3.fromRGB(80, 255, 200), hlColor = Color3.fromRGB(80, 255, 200) },
-	},
-	{
-		key = "EspMobTracer",
-		title = "ESP Đường Kẻ Quái (Tracer Line)",
-		kind = "mob",
-		rangeKey = "MobRange",
-		opts = { line = true, dist = true },
-		fl = { color = Color3.fromRGB(255, 175, 65), hlColor = Color3.fromRGB(255, 175, 65) },
-	},
-	{
-		key = "EspItemRadar",
-		title = "ESP Vật Phẩm (Items)",
-		kind = "item",
-		rangeKey = "ItemRange",
-		opts = { name = true, dist = true, box = true },
-		fl = { color = Color3.fromRGB(90, 225, 255), hlColor = Color3.fromRGB(90, 225, 255) },
-	},
-	{
-		key = "EspChestRadar",
-		title = "ESP Rương / Hộp (Item Chest)",
-		kind = "chest",
-		rangeKey = "ChestRange",
-		opts = { name = true, dist = true, box = true, hl = true },
-		fl = { color = Color3.fromRGB(255, 220, 75), hlColor = Color3.fromRGB(255, 220, 75) },
-	},
-	{
-		key = "EspPlayerRadar",
-		title = "ESP Người Chơi (Players)",
-		kind = "player",
-		rangeKey = "PlayerRange",
-		opts = { box = true, name = true, dist = true, line = true },
-		fl = { color = Color3.fromRGB(165, 115, 255), hlColor = Color3.fromRGB(190, 145, 255) },
-	},
-}
-
-local function makeTargetKey(kind, obj)
-	return kind .. "::" .. tostring(obj:GetDebugId())
-end
-
-local function collectCandidatesByKind(kind, hrp, maxRange, maxTargets)
-	local out = {}
-	local pos = hrp.Position
-
-	if kind == "mob" then
-		for _, e in ipairs(EspModelScanner.List) do
-			if isPureMobForEsp(e) then
-				local d = (e.root.Position - pos).Magnitude
-				if d <= maxRange then
-					out[#out + 1] = {
-						key = makeTargetKey("mob", e.model),
-						model = e.model,
-						root = e.root,
-						dist = d,
-						label = getEspTargetLabel(e.model),
-					}
-				end
-			end
-		end
-	elseif kind == "item" then
-		local itemsFolder = Workspace:FindFirstChild("Items")
-		if itemsFolder then
-			for _, obj in ipairs(itemsFolder:GetChildren()) do
-				if not obj.Name:lower():find("chest") then
-					local root = getEspTargetRoot(obj)
-					if root and root.Parent then
-						local d = (root.Position - pos).Magnitude
-						if d <= maxRange then
-							out[#out + 1] = {
-								key = makeTargetKey("item", obj),
-								model = obj,
-								root = root,
-								dist = d,
-								label = getEspTargetLabel(obj),
-							}
-						end
-					end
-				end
-			end
-		end
-	elseif kind == "chest" then
-		local itemsFolder = Workspace:FindFirstChild("Items")
-		if itemsFolder then
-			for _, obj in ipairs(itemsFolder:GetChildren()) do
-				if obj.Name:lower():find("chest") or obj.Name:lower():find("crate") then
-					local root = getEspTargetRoot(obj)
-					if root and root.Parent then
-						local d = (root.Position - pos).Magnitude
-						if d <= maxRange then
-							out[#out + 1] = {
-								key = makeTargetKey("chest", obj),
-								model = obj,
-								root = root,
-								dist = d,
-								label = getEspTargetLabel(obj),
-							}
-						end
-					end
-				end
-			end
-		end
-	elseif kind == "player" then
-		for _, pl in ipairs(Players:GetPlayers()) do
-			if pl ~= LocalPlayer and pl.Character then
-				local root = pl.Character:FindFirstChild("HumanoidRootPart") or pl.Character.PrimaryPart
-				local hum = pl.Character:FindFirstChildOfClass("Humanoid")
-				if root and root.Parent and (not hum or hum.Health > 0) then
-					local d = (root.Position - pos).Magnitude
-					if d <= maxRange then
-						out[#out + 1] = {
-							key = makeTargetKey("player", pl.Character),
-							model = pl.Character,
-							root = root,
-							dist = d,
-							label = pl.DisplayName ~= "" and (pl.DisplayName .. " (@" .. pl.Name .. ")") or pl.Name,
-						}
-					end
-				end
-			end
-		end
-	end
-
-	table.sort(out, function(a, b) return a.dist < b.dist end)
-	if #out > maxTargets then
-		local trimmed = {}
-		for i = 1, maxTargets do
-			trimmed[i] = out[i]
-		end
-		return trimmed
-	end
-	return out
-end
-
-function EspModelTab:AnyModeOn()
-	for _, modeDef in ipairs(ESP_MODES) do
-		if EspModelState:Get(modeDef.key) then
-			return true
-		end
-	end
-	return false
-end
-
-function EspModelTab:StepAll()
-	local c = Workspace.CurrentCamera
-	if not c then return end
-	local _, hrp = espMe()
-	local activeKeys = {}
-	local maxTargets = EspModelState.Cfg.MaxTargets or 40
-
-	if hrp and self:AnyModeOn() then
-		for _, modeDef in ipairs(ESP_MODES) do
-			if EspModelState:Get(modeDef.key) then
-				local maxRange = EspModelState.Cfg[modeDef.rangeKey] or EspModelState.Cfg.ScanRange or 150
-				local candidates = collectCandidatesByKind(modeDef.kind, hrp, maxRange, maxTargets)
-				for _, entry in ipairs(candidates) do
-					local fullKey = modeDef.key .. "|" .. entry.key
-					activeKeys[fullKey] = true
-					local rec = self.recs[fullKey]
-					if not rec then
-						rec = {
-							mt = 0,
-							center = Vector3.zero,
-							size = entry.root.Size,
-							kind = modeDef.kind,
-							modeKey = modeDef.key,
-						}
-						self.recs[fullKey] = rec
-					end
-					self:Draw(rec, entry, entry.dist, c, modeDef.fl, {
-						line = modeDef.opts.line,
-						box = modeDef.opts.box,
-						name = modeDef.opts.name,
-						dist = modeDef.opts.dist,
-						hl = modeDef.opts.hl,
-						label = entry.label,
-					})
-				end
-			end
-		end
-	end
-
-	for fullKey, rec in pairs(self.recs) do
-		local stillValid = activeKeys[fullKey] == true
-		if stillValid and rec.kind == "mob" and isAnyPlayerRelatedEspModel(rec.model) then
-			stillValid = false
-		end
-		if not stillValid then
-			self:Kill(rec)
-			self.recs[fullKey] = nil
-		end
-	end
-end
-
-function EspModelTab:Init(root)
-	if not self.gui then
-		self.gui = PlayerGui:FindFirstChild("DbgEsp")
-		if not self.gui and root then
-			self.gui = root:Add(espNew("ScreenGui", { Name = "DbgEsp", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 50 }, PlayerGui))
-		end
-	end
-	if not self.folder then
-		self.folder = Workspace:FindFirstChild("DbgEspHL")
-		if not self.folder and root then
-			self.folder = root:Add(espNew("Folder", { Name = "DbgEspHL" }, Workspace))
-		end
-	end
-	EspModelScanner:Init(root)
-	if root then
-		root:Add(RunService.RenderStepped:Connect(function()
-			self:StepAll()
-		end))
-	end
-end
-
-function EspModelTab:Cleanup()
-	for key, rec in pairs(self.recs) do
-		self:Kill(rec)
-		self.recs[key] = nil
-	end
-end
-
-local espRootMaid = EspMaid.new()
-EspModelTab:Init(espRootMaid)
-
-safeCall(Tabs.EspModel, "Section", { Title = "Tùy Chọn Màu ESP" })
-
-local espColorPresetNames = {}
-for _, preset in ipairs(ESP_COLOR_PRESETS) do
-	table.insert(espColorPresetNames, preset.name)
-end
-
-safeCall(Tabs.EspModel, "Dropdown", {
-	Title = "Màu ESP",
-	Values = espColorPresetNames,
-	Value = EspModelTab:GetColorName(),
-	Multi = false,
-	AllowNone = false,
-	Callback = function(selected)
-		if type(selected) == "string" then
-			for idx, preset in ipairs(ESP_COLOR_PRESETS) do
-				if preset.name == selected then
-					EspModelTab.colorIndex = idx
-					for _, rec in pairs(EspModelTab.recs) do
-						if rec.hl then
-							rec.hl:Destroy()
-							rec.hl = nil
-							EspModelTab.hlN -= 1
-						end
-					end
-					break
-				end
-			end
-		end
-	end
-})
-
-safeCall(Tabs.EspModel, "Button", {
-	Title = "Đổi Nhanh Màu ESP",
-	Callback = function()
-		local name = EspModelTab:CycleColor()
-		pcall(function()
-			StarterGui:SetCore("SendNotification", {
-				Title = "Màu ESP",
-				Text = "Đã đổi sang: " .. tostring(name),
-				Duration = 1.5,
-			})
-		end)
-	end
-})
-
-safeCall(Tabs.EspModel, "Section", { Title = "Các Chức Năng ESP Độc Lập" })
-
-for _, modeDef in ipairs(ESP_MODES) do
-	safeCall(Tabs.EspModel, "Toggle", {
-		Title = modeDef.title,
-		Default = EspModelState:Get(modeDef.key),
-		Callback = function(state)
-			EspModelState:Set(modeDef.key, state); refreshAllFloatingButtons()
-		end
-	})
-end
-
-safeCall(Tabs.EspModel, "Section", { Title = "Phạm Vi & Giới Hạn Từng Chức Năng" })
-
-local espSliders = {
-	{ title = "Phạm Vi ESP Quái (Mob Range)", key = "MobRange" },
-	{ title = "Phạm Vi ESP Vật Phẩm (Item Range)", key = "ItemRange" },
-	{ title = "Phạm Vi ESP Rương (Chest Range)", key = "ChestRange" },
-	{ title = "Phạm Vi ESP Người Chơi (Player Range)", key = "PlayerRange" },
-	{ title = "Giới Hạn Mục Tiêu Tối Đa", key = "MaxTargets" },
-}
-
-for _, sl in ipairs(espSliders) do
-	local rng = EspModelState.Range[sl.key]
-	local minVal = rng and rng[1] or 10
-	local maxVal = rng and rng[2] or 500
-	local stepVal = rng and rng[3] or 1
-	local defVal = EspModelState.Cfg[sl.key] or minVal
-	safeCall(Tabs.EspModel, "Slider", {
-		Title = sl.title,
-		Value = { Min = minVal, Max = maxVal, Default = defVal },
-		Step = stepVal,
-		Callback = function(val)
-			EspModelState:SetCfg(sl.key, tonumber(val) or defVal)
-		end
-	})
-end
-
--- =========================================================
 -- TAB KHÁC (ĐỘC LẬP TỪNG FLAG & GIỮ NGUYÊN LOGIC)
 -- =========================================================
 local KhacRayIgnore = {}
@@ -2616,7 +1813,7 @@ function KhacTab:Init(root)
 			if acc < 0.3 then return end
 			acc = 0
 			local near, mobs = {}, {}
-			local scanList = (EspModelScanner and EspModelScanner.List) or {}
+			local scanList = {}
 			for _, e in ipairs(scanList) do
 				if e.dist <= KhacState.Cfg.BarrierSize + 15 then
 					near[e.model] = true
@@ -2787,50 +1984,6 @@ local floatDefinitions = {
         defaultPos = UDim2.fromOffset(485, 170),
         getState = function() return getgenv().AutoDaysAutoCookEnabled == true end,
         setState = function(state) getgenv().AutoDaysAutoCookEnabled = (state == true); refreshAllFloatingButtons() end
-    },
-
-    -- ESP Model
-    {
-        id = "EspMobFull",
-        label = "ESP Quái",
-        defaultPos = UDim2.fromOffset(80, 20),
-        getState = function() return EspModelState:Get("EspMobFull") end,
-        setState = function(state) EspModelState:Set("EspMobFull", state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "EspMobHighlight",
-        label = "HL Quái",
-        defaultPos = UDim2.fromOffset(80, 70),
-        getState = function() return EspModelState:Get("EspMobHighlight") end,
-        setState = function(state) EspModelState:Set("EspMobHighlight", state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "EspMobTracer",
-        label = "Line Quái",
-        defaultPos = UDim2.fromOffset(80, 120),
-        getState = function() return EspModelState:Get("EspMobTracer") end,
-        setState = function(state) EspModelState:Set("EspMobTracer", state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "EspItemRadar",
-        label = "ESP Đồ",
-        defaultPos = UDim2.fromOffset(80, 170),
-        getState = function() return EspModelState:Get("EspItemRadar") end,
-        setState = function(state) EspModelState:Set("EspItemRadar", state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "EspChestRadar",
-        label = "ESP Rương",
-        defaultPos = UDim2.fromOffset(80, 220),
-        getState = function() return EspModelState:Get("EspChestRadar") end,
-        setState = function(state) EspModelState:Set("EspChestRadar", state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "EspPlayerRadar",
-        label = "ESP Người",
-        defaultPos = UDim2.fromOffset(80, 270),
-        getState = function() return EspModelState:Get("EspPlayerRadar") end,
-        setState = function(state) EspModelState:Set("EspPlayerRadar", state == true); refreshAllFloatingButtons() end
     },
 
     -- Hitbox Model
@@ -3057,13 +2210,6 @@ local function turnOffAllFeaturesOnExit()
     hitboxSettings.Alien = false
     hitboxSettings.AlienElite = false
     hitboxSettings.Show = false
-    for flagName, _ in pairs(EspModelState.Flags) do
-        if EspModelState.Flags[flagName] then
-            EspModelState:Set(flagName, false)
-        end
-    end
-    EspModelTab:Cleanup()
-    espRootMaid:Clean()
     for flagName, _ in pairs(KhacState.Flags) do
         if KhacState.Flags[flagName] then
             KhacState:Set(flagName, false)
@@ -3074,7 +2220,132 @@ local function turnOffAllFeaturesOnExit()
     if FloatingGui then
         pcall(function() FloatingGui:Destroy() end)
     end
+    if ReopenGui then
+        pcall(function() ReopenGui:Destroy() end)
+    end
 end
+
+-- Nút dự phòng mở lại menu khi nút mở mặc định của WindUI bị ẩn hoặc mất khi thu nhỏ (-)
+local ReopenGui = Instance.new("ScreenGui")
+ReopenGui.Name = "HoangKimReopenGui"
+ReopenGui.ResetOnSpawn = false
+ReopenGui.IgnoreGuiInset = true
+ReopenGui.DisplayOrder = 260
+ReopenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ReopenGui.Parent = PlayerGui
+
+local ReopenBtn = Instance.new("TextButton")
+ReopenBtn.Name = "HKM_Reopen_Moder"
+ReopenBtn.Size = UDim2.fromOffset(78, 32)
+ReopenBtn.Position = UDim2.fromOffset(16, 120)
+ReopenBtn.BackgroundColor3 = Color3.fromRGB(24, 26, 36)
+ReopenBtn.BackgroundTransparency = 0.1
+ReopenBtn.Font = Enum.Font.GothamBold
+ReopenBtn.TextSize = 12
+ReopenBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ReopenBtn.Text = "Moder"
+ReopenBtn.Visible = false
+ReopenBtn.Active = true
+ReopenBtn.Parent = ReopenGui
+
+local reopenCorner = Instance.new("UICorner")
+reopenCorner.CornerRadius = UDim.new(0, 8)
+reopenCorner.Parent = ReopenBtn
+
+local reopenStroke = Instance.new("UIStroke")
+reopenStroke.Thickness = 1.6
+reopenStroke.Color = Color3.fromRGB(0, 0, 0)
+reopenStroke.Parent = ReopenBtn
+
+makeFreeDraggable(ReopenBtn, function() end)
+
+local function findWindUiFrame(rootGui)
+    if not rootGui then return nil end
+    for _, desc in ipairs(rootGui:GetDescendants()) do
+        if desc:IsA("Frame") or desc:IsA("CanvasGroup") then
+            local n = desc.Name:lower()
+            if n == "window" or n == "main" or n:find("window") then
+                if desc.AbsoluteSize.X >= 180 and desc.AbsoluteSize.Y >= 120 then
+                    return desc
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function restoreMenuVisibility()
+    pcall(function()
+        if Window.Open then
+            Window:Open()
+        end
+    end)
+    for _, guiParent in ipairs({PlayerGui, CoreGui}) do
+        pcall(function()
+            for _, g in ipairs(guiParent:GetChildren()) do
+                local gName = g.Name:lower()
+                if gName:find("windui") or gName:find("hoangkim") then
+                    if g ~= FloatingGui and g ~= ReopenGui then
+                        g.Enabled = true
+                        for _, desc in ipairs(g:GetDescendants()) do
+                            if desc:IsA("GuiObject") then
+                                local dn = desc.Name:lower()
+                                if dn:find("open") or dn:find("toggle") or dn:find("window") or dn:find("main") then
+                                    desc.Visible = true
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end)
+    end
+end
+
+ReopenBtn.MouseButton1Click:Connect(function()
+    restoreMenuVisibility()
+end)
+
+task.spawn(function()
+    while true do
+        if isShuttingDownMenu then
+            ReopenBtn.Visible = false
+            break
+        end
+        pcall(function()
+            local foundWin = nil
+            local hasVisibleOpenBtn = false
+            for _, guiParent in ipairs({PlayerGui, CoreGui}) do
+                for _, g in ipairs(guiParent:GetChildren()) do
+                    if g ~= FloatingGui and g ~= ReopenGui then
+                        local gName = g.Name:lower()
+                        if gName:find("windui") or gName:find("hoangkim") or g:FindFirstChild("Window", true) then
+                            local winFrame = findWindUiFrame(g)
+                            if winFrame then
+                                foundWin = winFrame
+                            end
+                            for _, desc in ipairs(g:GetDescendants()) do
+                                if (desc:IsA("TextButton") or desc:IsA("ImageButton")) and desc.Visible then
+                                    local txt = (desc:IsA("TextButton") and desc.Text:lower()) or ""
+                                    local nm = desc.Name:lower()
+                                    if txt:find("moder") or nm:find("open") then
+                                        if desc.AbsoluteSize.X >= 36 and desc.AbsoluteSize.Y >= 24 then
+                                            hasVisibleOpenBtn = true
+                                        end
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+
+            local isMinimizedOrHidden = (foundWin == nil) or (not foundWin.Visible) or (foundWin.AbsoluteSize.Y < 80)
+            ReopenBtn.Visible = isMinimizedOrHidden and (not hasVisibleOpenBtn)
+        end)
+        task.wait(0.25)
+    end
+end)
 
 local exitHooked = false
 local function hookMenuExitSignal()
@@ -3100,20 +2371,6 @@ local function hookMenuExitSignal()
                 turnOffAllFeaturesOnExit()
                 return origDestroy(self, ...)
             end
-        end
-    end)
-
-    task.spawn(function()
-        task.wait(0.35)
-        for _, guiParent in ipairs({PlayerGui, CoreGui}) do
-            pcall(function()
-                for _, g in ipairs(guiParent:GetChildren()) do
-                    local gName = g.Name:lower()
-                    if gName:find("windui") or gName:find("hoangkim") or g:FindFirstChild("Window", true) then
-                        g.Destroying:Connect(turnOffAllFeaturesOnExit)
-                    end
-                end
-            end)
         end
     end)
 end
