@@ -14,10 +14,34 @@ local TreeKillAuraEnabled = false
 local TreeKillAuraRunning = false
 
 local TREE_MAX_RANGE = 120
-local TREE_MAX_TARGETS = 5
+local TREE_MAX_TARGETS = 4
+local LOOP_DELAY = 0.06
+local CACHE_REFRESH_INTERVAL = 0.75
 
 local hitCounter = 1
 local idSuffix = "_8826274111"
+
+local cachedTrees = {}
+local lastCacheTime = 0
+local lastEquippedAxe = nil
+local lastEquipTime = 0
+
+local TREE_KEYWORDS = {
+	"tree",
+	"sapling",
+	"pine",
+	"oak",
+	"birch",
+	"spruce",
+	"palm",
+	"maple",
+	"willow",
+	"cedar",
+	"fir",
+	"bush",
+	"shrub",
+	"stump",
+}
 
 local function nextDamageId()
 	local currentId = tostring(hitCounter) .. idSuffix
@@ -74,15 +98,52 @@ local function findAxeObj()
 end
 
 local function fakeEquipAxe(equipRemote, axeObj)
-	if equipRemote and axeObj then
-		pcall(function()
-			if equipRemote:IsA("RemoteEvent") then
-				equipRemote:FireServer("FireAllClients", axeObj)
-			elseif equipRemote:IsA("RemoteFunction") then
-				equipRemote:InvokeServer("FireAllClients", axeObj)
-			end
-		end)
+	if not equipRemote or not axeObj then
+		return
 	end
+	local now = os.clock()
+	if axeObj == lastEquippedAxe and (now - lastEquipTime) < 2.0 then
+		return
+	end
+	lastEquippedAxe = axeObj
+	lastEquipTime = now
+	pcall(function()
+		if equipRemote:IsA("RemoteEvent") then
+			equipRemote:FireServer("FireAllClients", axeObj)
+		elseif equipRemote:IsA("RemoteFunction") then
+			equipRemote:InvokeServer("FireAllClients", axeObj)
+		end
+	end)
+end
+
+local function isTreeCandidate(obj)
+	if not obj or not obj:IsA("Model") then
+		return false
+	end
+	if Players:GetPlayerFromCharacter(obj) then
+		return false
+	end
+	if obj:FindFirstChildOfClass("Humanoid") then
+		return false
+	end
+
+	local n = tostring(obj.Name):lower()
+	for _, kw in ipairs(TREE_KEYWORDS) do
+		if n:find(kw, 1, true) ~= nil then
+			return true
+		end
+	end
+
+	for _, child in ipairs(obj:GetChildren()) do
+		if child:IsA("BasePart") then
+			local cn = tostring(child.Name):lower()
+			if cn == "trunk" or cn:find("trunk", 1, true) or cn:find("wood", 1, true) then
+				return true
+			end
+		end
+	end
+
+	return false
 end
 
 local function getTreePivotCFrame(treeModel)
@@ -113,45 +174,75 @@ local function getTreePivotCFrame(treeModel)
 	return nil
 end
 
-local function isTreeCandidate(obj)
-	if not obj or not obj:IsA("Model") then
-		return false
+local function refreshTreeCache(force)
+	local now = os.clock()
+	if not force and (now - lastCacheTime) < CACHE_REFRESH_INTERVAL and #cachedTrees > 0 then
+		return cachedTrees
 	end
-	local n = tostring(obj.Name):lower()
-	return n:find("tree", 1, true) ~= nil or n:find("sapling", 1, true) ~= nil
-end
+	lastCacheTime = now
 
-local function collectTreeFolders()
-	local folders = {}
+	local list = {}
+	local seen = {}
 	local map = Workspace:FindFirstChild("Map")
+	local searchContainers = {}
+
 	if map then
-		local foliage = map:FindFirstChild("Foliage")
-		if foliage then
-			table.insert(folders, foliage)
+		for _, folderName in ipairs({ "Foliage", "Landmarks" }) do
+			local f = map:FindFirstChild(folderName)
+			if f then
+				table.insert(searchContainers, f)
+			end
 		end
-		local landmarks = map:FindFirstChild("Landmarks")
-		if landmarks then
-			table.insert(folders, landmarks)
+		if #searchContainers == 0 then
+			table.insert(searchContainers, map)
+		end
+	else
+		table.insert(searchContainers, Workspace)
+	end
+
+	for _, container in ipairs(searchContainers) do
+		for _, desc in ipairs(container:GetDescendants()) do
+			if not seen[desc] and isTreeCandidate(desc) then
+				seen[desc] = true
+				table.insert(list, desc)
+			end
 		end
 	end
-	return folders
+
+	cachedTrees = list
+	return cachedTrees
 end
 
 local function getNearestTrees(originPos, maxDist, maxCount)
+	local pool = refreshTreeCache(false)
 	local found = {}
-	local seen = {}
-	local folders = collectTreeFolders()
 
-	for _, folder in ipairs(folders) do
-		for _, desc in ipairs(folder:GetDescendants()) do
-			if not seen[desc] and isTreeCandidate(desc) then
-				local cf = getTreePivotCFrame(desc)
+	for _, model in ipairs(pool) do
+		if model and model.Parent then
+			local cf = getTreePivotCFrame(model)
+			if cf then
+				local dist = (cf.Position - originPos).Magnitude
+				if dist <= maxDist then
+					table.insert(found, {
+						model = model,
+						cf = cf,
+						dist = dist,
+					})
+				end
+			end
+		end
+	end
+
+	if #found == 0 then
+		pool = refreshTreeCache(true)
+		for _, model in ipairs(pool) do
+			if model and model.Parent then
+				local cf = getTreePivotCFrame(model)
 				if cf then
 					local dist = (cf.Position - originPos).Magnitude
 					if dist <= maxDist then
-						seen[desc] = true
 						table.insert(found, {
-							model = desc,
+							model = model,
 							cf = cf,
 							dist = dist,
 						})
@@ -211,6 +302,7 @@ local function setTreeKillAura(state)
 	TreeKillAuraEnabled = (state == true)
 	if TreeKillAuraEnabled and not TreeKillAuraRunning then
 		TreeKillAuraRunning = true
+		refreshTreeCache(true)
 		task.spawn(function()
 			while TreeKillAuraEnabled do
 				pcall(function()
@@ -229,23 +321,21 @@ local function setTreeKillAura(state)
 								if entry.model and entry.model.Parent then
 									local dmgId = nextDamageId()
 									local hitCf = buildNearHitCFrame(entry.cf, hrp)
-									task.spawn(function()
-										pcall(function()
-											dmgRemote:InvokeServer(
-												entry.model,
-												axeObj,
-												dmgId,
-												hitCf,
-												false
-											)
-										end)
+									pcall(function()
+										dmgRemote:InvokeServer(
+											entry.model,
+											axeObj,
+											dmgId,
+											hitCf,
+											false
+										)
 									end)
 								end
 							end
 						end
 					end
 				end)
-				task.wait(0.01)
+				task.wait(LOOP_DELAY)
 			end
 			TreeKillAuraRunning = false
 		end)
