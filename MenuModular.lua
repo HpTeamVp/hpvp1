@@ -1,63 +1,86 @@
+local WindUI = loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
 local Players = game:GetService("Players")
-local CoreGui = game:GetService("CoreGui")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+local LocalPlayer = Players.LocalPlayer
 
-local localPlayer = Players.LocalPlayer
-local playerGui = localPlayer and localPlayer:FindFirstChildOfClass("PlayerGui")
+-- Remote Events
+local confirmCatchEvent = ReplicatedStorage:WaitForChild("RemoteEvents"):WaitForChild("ConfirmCatchItem")
 
-local function dumpContainer(root: Instance?, label: string, maxLines: number)
-	if not root then
-		warn(label .. ": không tìm thấy")
-		return
-	end
+-- States and settings
+local instantCatchToggle = false
+local instantCatchRadius = 50
 
-	local totalGui = 0
-	local printed = 0
-
-	for _, obj in ipairs(root:GetDescendants()) do
-		if obj:IsA("GuiObject") then
-			totalGui += 1
-			local n = string.lower(obj.Name)
-			local isRelevant = obj.Visible
-				or string.find(n, "fish")
-				or string.find(n, "rod")
-				or string.find(n, "reel")
-				or string.find(n, "bar")
-				or string.find(n, "green")
-				or string.find(n, "zone")
-				or string.find(n, "minigame")
-
-			if isRelevant and printed < maxLines then
-				printed += 1
-				print(string.format(
-					"[%s] %s (%s) | Visible=%s | Size=(%.0f,%.0f)",
-					label,
-					obj.Name,
-					obj.ClassName,
-					tostring(obj.Visible),
-					obj.AbsoluteSize.X,
-					obj.AbsoluteSize.Y
-				))
-			end
-		end
-	end
-
-	print(string.format("[%s] Tổng GuiObject=%d | Đã in=%d", label, totalGui, printed))
+-- Instant Catch Fish loop
+local function autoCatchFish()
+    while instantCatchToggle do
+        local character = LocalPlayer.Character
+        if character then
+            local hrp = character:FindFirstChild("HumanoidRootPart")
+            if hrp then
+                for _, fish in ipairs(Workspace.Items:GetChildren()) do
+                    if fish.Name == "Fish" then
+                        local part = fish:FindFirstChildWhichIsA("BasePart")
+                        if part and (part.Position - hrp.Position).Magnitude <= instantCatchRadius then
+                            pcall(function()
+                                confirmCatchEvent:FireServer(fish)
+                            end)
+                        end
+                    end
+                end
+            end
+        end
+        task.wait(0.3)
+    end
 end
 
-dumpContainer(playerGui, "PlayerGui", 60)
+local Window = WindUI:CreateWindow({
+    Title = "Rumz Hub - Auto Fish",
+    Icon = "fish",
+    IconThemed = true,
+    Author = "nunz",
+    Folder = "99Nights",
+    Size = UDim2.fromOffset(420, 260),
+    Transparent = true,
+    Theme = "Dark",
+    SideBarWidth = 150,
+    ScrollBarEnabled = true,
+})
 
-pcall(function()
-	dumpContainer(CoreGui, "CoreGui", 40)
-end)
+Window:EditOpenButton({
+    Title = "Open Auto Fish",
+    Icon = "fish",
+    CornerRadius = UDim.new(0, 6),
+    StrokeThickness = 2,
+    Color = ColorSequence.new(Color3.fromRGB(138, 43, 226), Color3.fromRGB(173, 216, 230)),
+    Draggable = true,
+})
 
--- Kiểm tra BillboardGui / SurfaceGui gắn trong workspace
-local worldGuiCount = 0
-for _, obj in ipairs(workspace:GetDescendants()) do
-	if obj:IsA("BillboardGui") or obj:IsA("SurfaceGui") then
-		worldGuiCount += 1
-		if worldGuiCount <= 20 then
-			print(string.format("[WorldGui] %s (%s) | Enabled=%s", obj:GetFullName(), obj.ClassName, tostring(obj.Enabled)))
-		end
-	end
-end
-print("[WorldGui] Tổng số found:", worldGuiCount)
+local AutoTab = Window:Tab({
+    Title = "Auto Fish",
+    Icon = "fish",
+    Desc = "Instant Catch Fish"
+})
+
+Window:SelectTab(1)
+
+AutoTab:Section({ Title = "Instant Catch Fish", Icon = "fish" })
+
+AutoTab:Toggle({
+    Title = "Enable Instant Catch",
+    Value = false,
+    Callback = function(state)
+        instantCatchToggle = state
+        if state then
+            task.spawn(autoCatchFish)
+        end
+    end
+})
+
+AutoTab:Slider({
+    Title = "Catch Radius",
+    Value = { Min = 10, Max = 200, Default = instantCatchRadius },
+    Callback = function(value)
+        instantCatchRadius = math.clamp(value, 10, 200)
+    end
+})
