@@ -21,7 +21,7 @@ local TREE_MAX_TARGETS = 5
 local baseIdInput = "1_8826274111"
 local hitCounter = 1
 local idSuffix = "_8826274111"
-local latestTreeStatus = "HP Cây: Chưa có mục tiêu"
+local activeBillboards = {}
 
 local function syncIdPattern(rawId)
 	local str = tostring(rawId or "")
@@ -97,7 +97,6 @@ local function getTreeHealthInfo(treeModel)
 		return false
 	end
 
-	-- 1. Kiểm tra Attributes của model hoặc con bên trong
 	for attrName, attrVal in pairs(treeModel:GetAttributes()) do
 		if typeof(attrVal) == "number" then
 			local n = tostring(attrName):lower()
@@ -109,7 +108,6 @@ local function getTreeHealthInfo(treeModel)
 		end
 	end
 
-	-- 2. Kiểm tra ValueBase (NumberValue / IntValue)
 	for _, desc in ipairs(treeModel:GetDescendants()) do
 		if desc:IsA("NumberValue") or desc:IsA("IntValue") then
 			local n = tostring(desc.Name):lower()
@@ -124,52 +122,114 @@ local function getTreeHealthInfo(treeModel)
 	return curVal, maxVal
 end
 
-local function formatTreeStatus(entry)
-	if not entry or not entry.model or not entry.model.Parent then
-		return "HP Cây: Không có cây trong tầm 120"
-	end
-
-	local curHp, maxHp = getTreeHealthInfo(entry.model)
-	local distText = string.format("%.0f", entry.dist)
-
+local function formatHpText(curHp, maxHp)
 	if type(curHp) == "number" then
 		local curText = string.format("%.0f", curHp)
 		if type(maxHp) == "number" and maxHp > 0 then
-			local maxText = string.format("%.0f", maxHp)
-			return string.format("%s | HP: %s/%s (%sm)", entry.model.Name, curText, maxText, distText)
+			return string.format("HP: %s/%s", curText, string.format("%.0f", maxHp))
 		end
-		return string.format("%s | HP: %s (%sm)", entry.model.Name, curText, distText)
+		return string.format("HP: %s", curText)
 	end
-
-	return string.format("%s | HP: N/A (%sm)", entry.model.Name, distText)
+	return "HP: N/A"
 end
 
-local function getTreePivotCFrame(treeModel)
-	if not treeModel or not treeModel.Parent then
-		return nil
+local function clearAllTreeBillboards()
+	for treeModel, bb in pairs(activeBillboards) do
+		if bb and bb.Parent then
+			bb:Destroy()
+		end
+		activeBillboards[treeModel] = nil
 	end
+end
+
+local function cleanupInvalidBillboards()
+	for treeModel, bb in pairs(activeBillboards) do
+		if not treeModel or not treeModel.Parent or not bb or not bb.Parent then
+			if bb and bb.Parent then
+				bb:Destroy()
+			end
+			activeBillboards[treeModel] = nil
+		end
+	end
+end
+
+local function updateTrunkHpBillboard(entry)
+	if not entry or not entry.model or not entry.model.Parent then
+		return
+	end
+	local adorneePart = entry.trunk or entry.part
+	if not adorneePart or not adorneePart:IsA("BasePart") then
+		return
+	end
+
+	local curHp, maxHp = getTreeHealthInfo(entry.model)
+	local hpStr = formatHpText(curHp, maxHp)
+
+	local bb = activeBillboards[entry.model]
+	if not bb or not bb.Parent then
+		bb = Instance.new("BillboardGui")
+		bb.Name = "TreeTrunkHpGui"
+		bb.Size = UDim2.fromOffset(110, 28)
+		bb.StudsOffset = Vector3.new(0, 2.5, 0)
+		bb.AlwaysOnTop = true
+		bb.MaxDistance = 140
+		bb.Adornee = adorneePart
+		bb.Parent = adorneePart
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Name = "TrunkHpLabel"
+		lbl.Size = UDim2.fromScale(1, 1)
+		lbl.BackgroundColor3 = Color3.fromRGB(18, 20, 26)
+		lbl.BackgroundTransparency = 0.25
+		lbl.Font = Enum.Font.GothamBold
+		lbl.TextSize = 12
+		lbl.TextColor3 = Color3.fromRGB(120, 245, 170)
+		lbl.Parent = bb
+
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 6)
+		corner.Parent = lbl
+
+		activeBillboards[entry.model] = bb
+	else
+		bb.Adornee = adorneePart
+	end
+
+	local lbl = bb:FindFirstChild("TrunkHpLabel")
+	if lbl and lbl:IsA("TextLabel") then
+		lbl.Text = hpStr
+	end
+end
+
+local function getTreePartsAndCFrame(treeModel)
+	if not treeModel or not treeModel.Parent then
+		return nil, nil, nil
+	end
+
+	local trunk = treeModel:IsA("Model") and treeModel:FindFirstChild("Trunk") or nil
+	local trunkPart = (trunk and trunk:IsA("BasePart")) and trunk or nil
+
 	if treeModel:IsA("Model") then
-		local trunk = treeModel:FindFirstChild("Trunk")
-		if trunk and trunk:IsA("BasePart") then
-			return trunk.CFrame
+		if trunkPart then
+			return trunkPart, trunkPart, trunkPart.CFrame
 		end
 		if treeModel.PrimaryPart and treeModel.PrimaryPart:IsA("BasePart") then
-			return treeModel.PrimaryPart.CFrame
+			return nil, treeModel.PrimaryPart, treeModel.PrimaryPart.CFrame
 		end
 		local part = treeModel:FindFirstChildWhichIsA("BasePart", true)
 		if part then
-			return part.CFrame
+			return nil, part, part.CFrame
 		end
 		local ok, cf = pcall(function()
 			return treeModel:GetPivot()
 		end)
 		if ok then
-			return cf
+			return nil, nil, cf
 		end
 	elseif treeModel:IsA("BasePart") then
-		return treeModel.CFrame
+		return treeModel, treeModel, treeModel.CFrame
 	end
-	return nil
+	return nil, nil, nil
 end
 
 local function isTreeCandidate(obj)
@@ -204,13 +264,15 @@ local function getNearestTrees(originPos, maxDist, maxCount)
 	for _, folder in ipairs(folders) do
 		for _, desc in ipairs(folder:GetDescendants()) do
 			if not seen[desc] and isTreeCandidate(desc) then
-				local cf = getTreePivotCFrame(desc)
+				local trunkPart, part, cf = getTreePartsAndCFrame(desc)
 				if cf then
 					local dist = (cf.Position - originPos).Magnitude
 					if dist <= maxDist then
 						seen[desc] = true
 						table.insert(found, {
 							model = desc,
+							trunk = trunkPart,
+							part = part,
 							cf = cf,
 							dist = dist,
 						})
@@ -250,7 +312,7 @@ ScreenGui.Parent = PlayerGui
 
 local MainFrame = Instance.new("Frame")
 MainFrame.Name = "MainFrame"
-MainFrame.Size = UDim2.fromOffset(265, 226)
+MainFrame.Size = UDim2.fromOffset(265, 224)
 MainFrame.Position = UDim2.fromOffset(40, 90)
 MainFrame.BackgroundColor3 = Color3.fromRGB(28, 30, 38)
 MainFrame.BorderSizePixel = 0
@@ -321,21 +383,21 @@ BodyFrame.Position = UDim2.fromOffset(10, 36)
 BodyFrame.BackgroundTransparency = 1
 BodyFrame.Parent = MainFrame
 
-local HpLabel = Instance.new("TextLabel")
-HpLabel.Name = "HpLabel"
-HpLabel.Size = UDim2.new(1, 0, 0, 24)
-HpLabel.Position = UDim2.fromOffset(0, 0)
-HpLabel.BackgroundColor3 = Color3.fromRGB(22, 25, 33)
-HpLabel.Font = Enum.Font.GothamBold
-HpLabel.TextSize = 11
-HpLabel.TextColor3 = Color3.fromRGB(130, 235, 175)
-HpLabel.TextTruncate = Enum.TextTruncate.AtEnd
-HpLabel.Text = latestTreeStatus
-HpLabel.Parent = BodyFrame
+local StatusLabel = Instance.new("TextLabel")
+StatusLabel.Name = "StatusLabel"
+StatusLabel.Size = UDim2.new(1, 0, 0, 24)
+StatusLabel.Position = UDim2.fromOffset(0, 0)
+StatusLabel.BackgroundColor3 = Color3.fromRGB(22, 25, 33)
+StatusLabel.Font = Enum.Font.GothamBold
+StatusLabel.TextSize = 11
+StatusLabel.TextColor3 = Color3.fromRGB(130, 235, 175)
+StatusLabel.TextTruncate = Enum.TextTruncate.AtEnd
+StatusLabel.Text = "HP hiện ngay trên thân cây"
+StatusLabel.Parent = BodyFrame
 
-local HpCorner = Instance.new("UICorner")
-HpCorner.CornerRadius = UDim.new(0, 6)
-HpCorner.Parent = HpLabel
+local StatusCorner = Instance.new("UICorner")
+StatusCorner.CornerRadius = UDim.new(0, 6)
+StatusCorner.Parent = StatusLabel
 
 local IdBox = Instance.new("TextBox")
 IdBox.Name = "IdBox"
@@ -369,7 +431,7 @@ SpeedBtn.BackgroundColor3 = Color3.fromRGB(52, 58, 76)
 SpeedBtn.Font = Enum.Font.GothamBold
 SpeedBtn.TextSize = 11
 SpeedBtn.TextColor3 = Color3.fromRGB(230, 235, 245)
-SpeedBtn.Text = "Speed: Nhanh (0.10s)"
+SpeedBtn.Text = "Speed: Turbo (0.04s)"
 SpeedBtn.Parent = BodyFrame
 
 local SpeedCorner = Instance.new("UICorner")
@@ -379,9 +441,9 @@ SpeedCorner.Parent = SpeedBtn
 SpeedBtn.MouseButton1Click:Connect(function()
 	fastSpeed = not fastSpeed
 	if fastSpeed then
-		SpeedBtn.Text = "Speed: Nhanh (0.10s)"
+		SpeedBtn.Text = "Speed: Turbo (0.04s)"
 	else
-		SpeedBtn.Text = "Speed: Vừa (0.25s)"
+		SpeedBtn.Text = "Speed: Vừa (0.15s)"
 	end
 end)
 
@@ -402,13 +464,17 @@ ToggleCorner.Parent = ToggleBtn
 
 local function setTreeKillAura(state)
 	TreeKillAuraEnabled = (state == true)
+	if not TreeKillAuraEnabled then
+		clearAllTreeBillboards()
+	end
 	if TreeKillAuraEnabled and not TreeKillAuraRunning then
 		TreeKillAuraRunning = true
 		task.spawn(function()
 			while TreeKillAuraEnabled do
-				local tickDelay = fastSpeed and 0.1 or 0.25
-				local stepDelay = fastSpeed and 0.02 or 0.05
+				local tickDelay = fastSpeed and 0.04 or 0.15
+				local stepDelay = fastSpeed and 0.008 or 0.025
 				pcall(function()
+					cleanupInvalidBillboards()
 					local char = LocalPlayer.Character
 					local hrp = char and char:FindFirstChild("HumanoidRootPart")
 					local remoteFn = getToolDamageObject()
@@ -416,10 +482,14 @@ local function setTreeKillAura(state)
 						local axeObj = findAxeInInventory()
 						local targets = getNearestTrees(hrp.Position, TREE_MAX_RANGE, TREE_MAX_TARGETS)
 						if #targets > 0 then
-							HpLabel.Text = formatTreeStatus(targets[1])
+							StatusLabel.Text = string.format("Mục tiêu: %s (%.0fm)", targets[1].model.Name, targets[1].dist)
+							for _, entry in ipairs(targets) do
+								updateTrunkHpBillboard(entry)
+							end
 						else
-							HpLabel.Text = "HP Cây: Không có cây trong tầm 120"
+							StatusLabel.Text = "Không có cây trong tầm 120"
 						end
+
 						for _, entry in ipairs(targets) do
 							if not TreeKillAuraEnabled then
 								break
@@ -437,15 +507,18 @@ local function setTreeKillAura(state)
 									)
 								end)
 								if entry.model and entry.model.Parent then
-									HpLabel.Text = formatTreeStatus(entry)
+									updateTrunkHpBillboard(entry)
 								end
-								task.wait(stepDelay)
+								if stepDelay > 0 then
+									task.wait(stepDelay)
+								end
 							end
 						end
 					end
 				end)
 				task.wait(tickDelay)
 			end
+			clearAllTreeBillboards()
 			TreeKillAuraRunning = false
 		end)
 	end
@@ -477,7 +550,7 @@ MinMaxBtn.MouseButton1Click:Connect(function()
 		MainFrame.Size = UDim2.fromOffset(265, 32)
 		MinMaxBtn.Text = "+"
 	else
-		MainFrame.Size = UDim2.fromOffset(265, 226)
+		MainFrame.Size = UDim2.fromOffset(265, 224)
 		BodyFrame.Visible = true
 		MinMaxBtn.Text = "-"
 	end
