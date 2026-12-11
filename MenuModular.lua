@@ -17,16 +17,32 @@ local isMinimized = false
 local TREE_MAX_RANGE = 120
 local TREE_MAX_TARGETS = 5
 local TREE_TICK_DELAY = 0.25
-local DEFAULT_AXE_ID = "1_8826274111"
 
--- Bảng ID theo rìu (bạn có thể cập nhật thêm nếu bắt được ID mới từ SimpleSpy)
-local axeDamageIDs = {
-	["Old Axe"] = "1_8826274111",
-	["Good Axe"] = "112_8982038982",
-	["Strong Axe"] = "116_8982038982",
-	["Chainsaw"] = "647_8992824875",
-	["Spear"] = "196_8999010016",
-}
+local baseIdInput = "1_8826274111"
+local hitCounter = 1
+local idSuffix = "_8826274111"
+
+local function syncIdPattern(rawId)
+	local str = tostring(rawId or "")
+	local numStr, rest = str:match("^(%d+)(_.*)$")
+	if numStr and rest then
+		hitCounter = tonumber(numStr) or 1
+		idSuffix = rest
+		baseIdInput = tostring(hitCounter) .. idSuffix
+	else
+		hitCounter = 1
+		idSuffix = "_8826274111"
+		baseIdInput = "1" .. idSuffix
+	end
+end
+
+local function nextDamageId()
+	local currentId = tostring(hitCounter) .. idSuffix
+	hitCounter += 1
+	return currentId
+end
+
+syncIdPattern(baseIdInput)
 
 local function getToolDamageObject()
 	local remotes = ReplicatedStorage:FindFirstChild("RemoteEvents")
@@ -40,15 +56,12 @@ local function getToolDamageObject()
 	return nil
 end
 
--- Quét vật phẩm có tên chứa "axe" trong Inventory và trả về (tool, damageId)
-local function findAxeAndIdInInventory()
+local function findAxeInInventory()
 	local inventory = LocalPlayer:FindFirstChild("Inventory")
 	if inventory then
 		for _, item in ipairs(inventory:GetChildren()) do
-			local itemName = tostring(item.Name)
-			if itemName:lower():find("axe", 1, true) then
-				local dmgId = axeDamageIDs[itemName] or DEFAULT_AXE_ID
-				return item, dmgId
+			if tostring(item.Name):lower():find("axe", 1, true) then
+				return item
 			end
 		end
 	end
@@ -56,15 +69,13 @@ local function findAxeAndIdInInventory()
 	local backpack = LocalPlayer:FindFirstChild("Backpack")
 	if backpack then
 		for _, item in ipairs(backpack:GetChildren()) do
-			local itemName = tostring(item.Name)
-			if item:IsA("Tool") and itemName:lower():find("axe", 1, true) then
-				local dmgId = axeDamageIDs[itemName] or DEFAULT_AXE_ID
-				return item, dmgId
+			if item:IsA("Tool") and tostring(item.Name):lower():find("axe", 1, true) then
+				return item
 			end
 		end
 	end
 
-	return nil, DEFAULT_AXE_ID
+	return nil
 end
 
 local function getTreePivotCFrame(treeModel)
@@ -165,18 +176,19 @@ local function setTreeKillAura(state)
 					local hrp = char and char:FindFirstChild("HumanoidRootPart")
 					local remoteFn = getToolDamageObject()
 					if hrp and hrp:IsA("BasePart") and remoteFn then
-						local axeObj, damageId = findAxeAndIdInInventory()
+						local axeObj = findAxeInInventory()
 						local targets = getNearestTrees(hrp.Position, TREE_MAX_RANGE, TREE_MAX_TARGETS)
 						for _, entry in ipairs(targets) do
 							if not TreeKillAuraEnabled then
 								break
 							end
 							if entry.model and entry.model.Parent then
+								local dmgId = nextDamageId()
 								pcall(function()
 									remoteFn:InvokeServer(
 										entry.model,
 										axeObj,
-										damageId,
+										dmgId,
 										entry.cf,
 										false
 									)
@@ -193,7 +205,6 @@ local function setTreeKillAura(state)
 	end
 end
 
--- Giao diện menu test thu nhỏ / phóng to
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "TreeKillAuraTestMenu"
 ScreenGui.ResetOnSpawn = false
@@ -201,7 +212,7 @@ ScreenGui.Parent = PlayerGui
 
 local MainFrame = Instance.new("Frame")
 MainFrame.Name = "MainFrame"
-MainFrame.Size = UDim2.fromOffset(250, 125)
+MainFrame.Size = UDim2.fromOffset(255, 165)
 MainFrame.Position = UDim2.fromOffset(40, 90)
 MainFrame.BackgroundColor3 = Color3.fromRGB(28, 30, 38)
 MainFrame.BorderSizePixel = 0
@@ -232,7 +243,7 @@ TitleLabel.Font = Enum.Font.GothamBold
 TitleLabel.TextSize = 12
 TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
 TitleLabel.TextColor3 = Color3.fromRGB(240, 242, 248)
-TitleLabel.Text = "TREE AURA + ID TEST"
+TitleLabel.Text = "TREE AURA AUTO-ID"
 TitleLabel.Parent = TopBar
 
 local MinMaxBtn = Instance.new("TextButton")
@@ -267,15 +278,39 @@ CloseCorner.Parent = CloseBtn
 
 local BodyFrame = Instance.new("Frame")
 BodyFrame.Name = "BodyFrame"
-BodyFrame.Size = UDim2.new(1, -20, 1, -44)
-BodyFrame.Position = UDim2.fromOffset(10, 38)
+BodyFrame.Size = UDim2.new(1, -20, 1, -42)
+BodyFrame.Position = UDim2.fromOffset(10, 36)
 BodyFrame.BackgroundTransparency = 1
 BodyFrame.Parent = MainFrame
 
+local IdBox = Instance.new("TextBox")
+IdBox.Name = "IdBox"
+IdBox.Size = UDim2.new(1, 0, 0, 32)
+IdBox.Position = UDim2.fromOffset(0, 4)
+IdBox.BackgroundColor3 = Color3.fromRGB(38, 42, 54)
+IdBox.Font = Enum.Font.Code
+IdBox.TextSize = 12
+IdBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+IdBox.PlaceholderText = "ID bat dau (vd: 1_8826274111)"
+IdBox.Text = baseIdInput
+IdBox.ClearTextOnFocus = false
+IdBox.Parent = BodyFrame
+
+local IdCorner = Instance.new("UICorner")
+IdCorner.CornerRadius = UDim.new(0, 6)
+IdCorner.Parent = IdBox
+
+IdBox.FocusLost:Connect(function()
+	if IdBox.Text ~= "" then
+		syncIdPattern(IdBox.Text)
+		IdBox.Text = baseIdInput
+	end
+end)
+
 local ToggleBtn = Instance.new("TextButton")
 ToggleBtn.Name = "TreeAuraToggleBtn"
-ToggleBtn.Size = UDim2.new(1, 0, 0, 44)
-ToggleBtn.Position = UDim2.fromOffset(0, 10)
+ToggleBtn.Size = UDim2.new(1, 0, 0, 42)
+ToggleBtn.Position = UDim2.fromOffset(0, 46)
 ToggleBtn.BackgroundColor3 = Color3.fromRGB(45, 49, 62)
 ToggleBtn.Font = Enum.Font.GothamBold
 ToggleBtn.TextSize = 13
@@ -298,6 +333,10 @@ local function refreshToggleVisual()
 end
 
 ToggleBtn.MouseButton1Click:Connect(function()
+	if not TreeKillAuraEnabled and IdBox.Text ~= "" then
+		syncIdPattern(IdBox.Text)
+		IdBox.Text = baseIdInput
+	end
 	setTreeKillAura(not TreeKillAuraEnabled)
 	refreshToggleVisual()
 end)
@@ -306,10 +345,10 @@ MinMaxBtn.MouseButton1Click:Connect(function()
 	isMinimized = not isMinimized
 	if isMinimized then
 		BodyFrame.Visible = false
-		MainFrame.Size = UDim2.fromOffset(250, 32)
+		MainFrame.Size = UDim2.fromOffset(255, 32)
 		MinMaxBtn.Text = "+"
 	else
-		MainFrame.Size = UDim2.fromOffset(250, 125)
+		MainFrame.Size = UDim2.fromOffset(255, 165)
 		BodyFrame.Visible = true
 		MinMaxBtn.Text = "-"
 	end
