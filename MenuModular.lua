@@ -336,6 +336,7 @@ local godHumConns = {}
 local BLOCKED_NPC_REMOTES = {
     ClientTriggerNPCAttack = true,
     NPCProjectileDamagePlayer = true,
+    RequestReplicateSound = true,
 }
 
 local function godNotify(title, text)
