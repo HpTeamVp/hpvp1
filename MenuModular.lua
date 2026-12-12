@@ -1628,12 +1628,23 @@ safeCall(Tabs.Main, "Toggle", {
 })
 
 -- =========================================================
--- AUTO CỨU NGƯỜI KHÁC (TỰ LẤY BANDAGE / MEDKIT TỪ TEMPSTORAGE + CỨU TỪ XA)
+-- AUTO CỨU NGƯỜI KHÁC (TỰ LẤY BANDAGE / MEDKIT TỪ MAP + CỨU TỪ XA)
 -- =========================================================
 getgenv().AutoRevivePlayersActive = false
 local autoReviveRunning = false
 
 local REVIVE_ITEM_NAMES = { "Bandage", "MedKit" }
+local REVIVE_ITEM_KEYWORDS = { "bandage", "medkit" }
+
+local function isReviveItemName(name)
+    local lower = tostring(name or ""):lower()
+    for _, kw in ipairs(REVIVE_ITEM_KEYWORDS) do
+        if lower:find(kw, 1, true) then
+            return true
+        end
+    end
+    return false
+end
 
 local function hasReviveItemInBag()
     local containers = {
@@ -1643,8 +1654,8 @@ local function hasReviveItemInBag()
     }
     for _, container in ipairs(containers) do
         if container then
-            for _, itemName in ipairs(REVIVE_ITEM_NAMES) do
-                if container:FindFirstChild(itemName) then
+            for _, child in ipairs(container:GetDescendants()) do
+                if isReviveItemName(child.Name) then
                     return true
                 end
             end
@@ -1653,26 +1664,102 @@ local function hasReviveItemInBag()
     return false
 end
 
+local function collectReviveItemCandidates()
+    local candidates = {}
+    local seen = {}
+
+    local function pushCandidate(obj)
+        if obj and obj.Parent and not seen[obj] and isReviveItemName(obj.Name) then
+            seen[obj] = true
+            table.insert(candidates, obj)
+        end
+    end
+
+    local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
+    if tempStorage then
+        for _, itemName in ipairs(REVIVE_ITEM_NAMES) do
+            local direct = tempStorage:FindFirstChild(itemName)
+            if direct then
+                pushCandidate(direct)
+            end
+        end
+        for _, desc in ipairs(tempStorage:GetDescendants()) do
+            pushCandidate(desc)
+        end
+    end
+
+    local itemsFolder = Workspace:FindFirstChild("Items")
+    if itemsFolder then
+        for _, itemName in ipairs(REVIVE_ITEM_NAMES) do
+            local direct = itemsFolder:FindFirstChild(itemName)
+            if direct then
+                pushCandidate(direct)
+            end
+        end
+        for _, child in ipairs(itemsFolder:GetChildren()) do
+            pushCandidate(child)
+        end
+    end
+
+    return candidates
+end
+
+local function triggerRemoteWithItem(remote, item)
+    if not remote or not item then
+        return false
+    end
+
+    if remote:IsA("RemoteFunction") then
+        local ok = pcall(function()
+            remote:InvokeServer(item)
+        end)
+        if ok then
+            return true
+        end
+        pcall(function()
+            remote:InvokeServer({ item })
+        end)
+        return true
+    elseif remote:IsA("RemoteEvent") then
+        local ok = pcall(function()
+            remote:FireServer(item)
+        end)
+        if ok then
+            return true
+        end
+        pcall(function()
+            remote:FireServer({ item })
+        end)
+        return true
+    end
+
+    return false
+end
+
 local function acquireReviveItemFromMap()
     if hasReviveItemInBag() then
         return true
     end
 
-    local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
     local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
     local requestHotbar = remoteEvents and remoteEvents:FindFirstChild("RequestHotbarItem")
+    local equipHandle = remoteEvents and remoteEvents:FindFirstChild("EquipItemHandle")
+    local candidates = collectReviveItemCandidates()
 
-    if not tempStorage or not requestHotbar or not requestHotbar:IsA("RemoteFunction") then
-        return false
-    end
+    for _, candidate in ipairs(candidates) do
+        if candidate and candidate.Parent then
+            if requestHotbar then
+                triggerRemoteWithItem(requestHotbar, candidate)
+                task.wait(0.2)
+            end
 
-    for _, itemName in ipairs(REVIVE_ITEM_NAMES) do
-        local storageItem = tempStorage:FindFirstChild(itemName)
-        if storageItem then
-            pcall(function()
-                requestHotbar:InvokeServer(storageItem)
-            end)
-            task.wait(0.2)
+            if equipHandle and equipHandle:IsA("RemoteEvent") then
+                pcall(function()
+                    equipHandle:FireServer("FireAllClients", candidate)
+                end)
+                task.wait(0.1)
+            end
+
             if hasReviveItemInBag() then
                 return true
             end
@@ -1712,16 +1799,20 @@ local function setAutoRevivePlayers(state)
                 local targetBody = findDownedPlayerBody()
                 if targetBody and targetBody.Parent then
                     local hasItem = acquireReviveItemFromMap()
-                    if hasItem and getgenv().AutoRevivePlayersActive and targetBody.Parent then
-                        local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-                        local requestRevive = remoteEvents and remoteEvents:FindFirstChild("RequestRevivePlayer")
-                        if requestRevive and requestRevive:IsA("RemoteEvent") then
+                    local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
+                    local requestRevive = remoteEvents and remoteEvents:FindFirstChild("RequestRevivePlayer")
+                    if requestRevive and requestRevive:IsA("RemoteEvent") and targetBody.Parent then
+                        if hasItem then
+                            pcall(function()
+                                requestRevive:FireServer(targetBody)
+                            end)
+                        else
                             pcall(function()
                                 requestRevive:FireServer(targetBody)
                             end)
                         end
                     end
-                    task.wait(0.5)
+                    task.wait(0.55)
                 else
                     task.wait(0.4)
                 end
