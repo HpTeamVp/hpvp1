@@ -544,11 +544,11 @@ end)
 
 -- =========================================================
 -- KILL AURA CÂY (NO-HOLD, LỌC AXE, TỰ TĂNG ID, CACHE CHỐNG LAG)
--- =================================================================
+-- =========================================================
 local TREE_MAX_RANGE = 120
-local TREE_MAX_TARGETS = 4
-local TREE_LOOP_DELAY = 0.06
-local TREE_CACHE_INTERVAL = 0.75
+local TREE_MAX_TARGETS = 5
+local TREE_LOOP_DELAY = 0.025
+local TREE_CACHE_INTERVAL = 0.5
 local TREE_ID_SUFFIX = "_8982038982"
 
 getgenv().TreeKillAuraActive = false
@@ -810,14 +810,16 @@ local function setTreeKillAura(state)
 								if entry.model and entry.model.Parent then
 									local dmgId = nextTreeDamageId()
 									local hitCf = buildTreeNearHitCFrame(entry.cf, hrp)
-									pcall(function()
-										dmgRemote:InvokeServer(
-											entry.model,
-											axeObj,
-											dmgId,
-											hitCf,
-											false
-										)
+									task.spawn(function()
+										pcall(function()
+											dmgRemote:InvokeServer(
+												entry.model,
+												axeObj,
+												dmgId,
+												hitCf,
+												false
+											)
+										end)
 									end)
 								end
 							end
@@ -827,6 +829,282 @@ local function setTreeKillAura(state)
 				task.wait(TREE_LOOP_DELAY)
 			end
 			treeKillAuraRunning = false
+		end)
+	end
+end
+
+-- =========================================================
+-- HIỆN HP CÂY Ở THÂN CÂY (BILLBOARDGUI + ĐỌC HP ĐA NGUỒN)
+-- =========================================================
+local TREE_HP_MAX_DISTANCE = 150
+local TREE_HP_REFRESH_INTERVAL = 0.25
+local TREE_HP_GUI_NAME = "HKM_TreeHpBillboard"
+
+getgenv().TreeHpDisplayActive = false
+local treeHpDisplayRunning = false
+local treeHpBillboards = {}
+
+local function clearAllTreeHpBillboards()
+	for model, bb in pairs(treeHpBillboards) do
+		if bb then
+			pcall(function()
+				bb:Destroy()
+			end)
+		end
+		treeHpBillboards[model] = nil
+	end
+	table.clear(treeHpBillboards)
+end
+
+local function getTreeTrunkPart(treeModel)
+	if not treeModel or not treeModel.Parent then
+		return nil
+	end
+	if treeModel:IsA("BasePart") then
+		return treeModel
+	end
+	if treeModel:IsA("Model") then
+		local trunk = treeModel:FindFirstChild("Trunk")
+		if trunk and trunk:IsA("BasePart") then
+			return trunk
+		end
+		for _, child in ipairs(treeModel:GetChildren()) do
+			if child:IsA("BasePart") then
+				local cn = tostring(child.Name):lower()
+				if cn:find("trunk", 1, true) or cn:find("wood", 1, true) then
+					return child
+				end
+			end
+		end
+		if treeModel.PrimaryPart and treeModel.PrimaryPart:IsA("BasePart") then
+			return treeModel.PrimaryPart
+		end
+		return treeModel:FindFirstChildWhichIsA("BasePart", true)
+	end
+	return nil
+end
+
+local function extractTreeHealthValues(treeModel, trunkPart)
+	local targets = { treeModel }
+	if trunkPart and trunkPart ~= treeModel then
+		table.insert(targets, trunkPart)
+	end
+
+	local hpAttrKeys = { "Health", "HP", "Hp", "CurrentHealth", "CurrentHP", "TreeHealth", "Durability" }
+	local maxAttrKeys = { "MaxHealth", "MaxHP", "MaxHp", "MaxTreeHealth", "MaxDurability" }
+
+	for _, inst in ipairs(targets) do
+		if inst and inst.Parent then
+			local curHp, maxHp = nil, nil
+			for _, k in ipairs(hpAttrKeys) do
+				local v = inst:GetAttribute(k)
+				if type(v) == "number" then
+					curHp = v
+					break
+				end
+			end
+			for _, k in ipairs(maxAttrKeys) do
+				local v = inst:GetAttribute(k)
+				if type(v) == "number" then
+					maxHp = v
+					break
+				end
+			end
+			if curHp ~= nil then
+				return curHp, maxHp
+			end
+
+			for _, child in ipairs(inst:GetChildren()) do
+				if child:IsA("NumberValue") or child:IsA("IntValue") then
+					local cn = child.Name:lower()
+					if cn == "health" or cn == "hp" or cn == "currenthealth" or cn == "treehealth" or cn == "durability" then
+						curHp = child.Value
+					elseif cn == "maxhealth" or cn == "maxhp" or cn == "maxtreehealth" or cn == "maxdurability" then
+						maxHp = child.Value
+					end
+				end
+			end
+			if curHp ~= nil then
+				return curHp, maxHp
+			end
+		end
+	end
+
+	return nil, nil
+end
+
+local function updateSingleTreeHpBillboard(treeModel, trunkPart)
+	if not treeModel or not treeModel.Parent or not trunkPart or not trunkPart.Parent then
+		return
+	end
+
+	local bb = treeHpBillboards[treeModel]
+	if not bb or not bb.Parent or bb.Adornee ~= trunkPart then
+		if bb then
+			pcall(function()
+				bb:Destroy()
+			end)
+		end
+		local existing = trunkPart:FindFirstChild(TREE_HP_GUI_NAME)
+		if existing then
+			pcall(function()
+				existing:Destroy()
+			end)
+		end
+
+		bb = Instance.new("BillboardGui")
+		bb.Name = TREE_HP_GUI_NAME
+		bb.Adornee = trunkPart
+		bb.Size = UDim2.fromOffset(115, 32)
+		bb.StudsOffset = Vector3.new(0, 1.5, 0)
+		bb.AlwaysOnTop = true
+		bb.MaxDistance = TREE_HP_MAX_DISTANCE
+		bb.Parent = trunkPart
+
+		local bg = Instance.new("Frame")
+		bg.Name = "Bg"
+		bg.Size = UDim2.fromScale(1, 1)
+		bg.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
+		bg.BackgroundTransparency = 0.22
+		bg.BorderSizePixel = 0
+		bg.Parent = bb
+
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 6)
+		corner.Parent = bg
+
+		local stroke = Instance.new("UIStroke")
+		stroke.Thickness = 1.2
+		stroke.Color = Color3.fromRGB(0, 0, 0)
+		stroke.Parent = bg
+
+		local barBg = Instance.new("Frame")
+		barBg.Name = "BarBg"
+		barBg.Size = UDim2.new(1, -10, 0, 5)
+		barBg.Position = UDim2.new(0, 5, 1, -8)
+		barBg.BackgroundColor3 = Color3.fromRGB(45, 48, 58)
+		barBg.BorderSizePixel = 0
+		barBg.Parent = bg
+
+		local barFill = Instance.new("Frame")
+		barFill.Name = "BarFill"
+		barFill.Size = UDim2.fromScale(1, 1)
+		barFill.BackgroundColor3 = Color3.fromRGB(68, 214, 114)
+		barFill.BorderSizePixel = 0
+		barFill.Parent = barBg
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Name = "HpLabel"
+		lbl.Size = UDim2.new(1, -8, 0, 18)
+		lbl.Position = UDim2.fromOffset(4, 2)
+		lbl.BackgroundTransparency = 1
+		lbl.Font = Enum.Font.GothamBold
+		lbl.TextSize = 11
+		lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+		lbl.TextStrokeTransparency = 0.35
+		lbl.Text = "HP: ?"
+		lbl.Parent = bg
+
+		treeHpBillboards[treeModel] = bb
+	end
+
+	local curHp, maxHp = extractTreeHealthValues(treeModel, trunkPart)
+	local bg = bb:FindFirstChild("Bg")
+	local lbl = bg and bg:FindFirstChild("HpLabel")
+	local barBg = bg and bg:FindFirstChild("BarBg")
+	local barFill = barBg and barBg:FindFirstChild("BarFill")
+
+	if curHp ~= nil then
+		local curInt = math.max(0, math.floor(curHp + 0.5))
+		if maxHp and maxHp > 0 then
+			local maxInt = math.max(1, math.floor(maxHp + 0.5))
+			local ratio = math.clamp(curHp / maxHp, 0, 1)
+			if lbl then
+				lbl.Text = string.format("HP: %d / %d", curInt, maxInt)
+			end
+			if barFill then
+				barFill.Size = UDim2.fromScale(ratio, 1)
+				if ratio > 0.5 then
+					barFill.BackgroundColor3 = Color3.fromRGB(68, 214, 114)
+				elseif ratio > 0.25 then
+					barFill.BackgroundColor3 = Color3.fromRGB(245, 190, 55)
+				else
+					barFill.BackgroundColor3 = Color3.fromRGB(235, 72, 72)
+				end
+			end
+		else
+			if lbl then
+				lbl.Text = string.format("HP: %d", curInt)
+			end
+			if barFill then
+				barFill.Size = UDim2.fromScale(curInt > 0 and 1 or 0, 1)
+				barFill.BackgroundColor3 = Color3.fromRGB(68, 214, 114)
+			end
+		end
+	else
+		if lbl then
+			lbl.Text = "HP: N/A"
+		end
+		if barFill then
+			barFill.Size = UDim2.fromScale(1, 1)
+			barFill.BackgroundColor3 = Color3.fromRGB(115, 165, 245)
+		end
+	end
+end
+
+local function setTreeHpDisplay(state)
+	local nextState = (state == true)
+	getgenv().TreeHpDisplayActive = nextState
+	if type(refreshAllFloatingButtons) == "function" then
+		refreshAllFloatingButtons()
+	end
+	if not nextState then
+		clearAllTreeHpBillboards()
+		return
+	end
+	if not treeHpDisplayRunning then
+		treeHpDisplayRunning = true
+		refreshTreeKillAuraCache(true)
+		task.spawn(function()
+			while getgenv().TreeHpDisplayActive do
+				pcall(function()
+					local char = LocalPlayer.Character
+					local hrp = char and char:FindFirstChild("HumanoidRootPart")
+					local originPos = hrp and hrp.Position
+					local pool = refreshTreeKillAuraCache(false)
+					local visibleSet = {}
+
+					for _, model in ipairs(pool) do
+						if model and model.Parent then
+							local trunk = getTreeTrunkPart(model)
+							if trunk and trunk.Parent then
+								local inRange = true
+								if originPos then
+									inRange = ((trunk.Position - originPos).Magnitude <= TREE_HP_MAX_DISTANCE)
+								end
+								if inRange then
+									visibleSet[model] = true
+									updateSingleTreeHpBillboard(model, trunk)
+								end
+							end
+						end
+					end
+
+					for model, bb in pairs(treeHpBillboards) do
+						if not visibleSet[model] or not model or not model.Parent then
+							if bb then
+								pcall(function()
+									bb:Destroy()
+								end)
+							end
+							treeHpBillboards[model] = nil
+						end
+					end
+				end)
+				task.wait(TREE_HP_REFRESH_INTERVAL)
+			end
+			clearAllTreeHpBillboards()
+			treeHpDisplayRunning = false
 		end)
 	end
 end
@@ -855,6 +1133,14 @@ safeCall(Tabs.Main, "Toggle", {
     Default = false,
     Callback = function(state)
         setTreeKillAura(state)
+    end
+})
+
+safeCall(Tabs.Main, "Toggle", {
+    Title = "Hiện HP Cây",
+    Default = false,
+    Callback = function(state)
+        setTreeHpDisplay(state)
     end
 })
 
@@ -2081,6 +2367,7 @@ function KhacTab:Init(root)
 
 	khacFeature("FixLag", function(m)
 		local log, alive = {}, true
+		local seenObjs = setmetatable({}, { __mode = "k" })
 		local snap = {
 			terrainWaterWaveSize = nil,
 			terrainWaterWaveSpeed = nil,
@@ -2092,6 +2379,10 @@ function KhacTab:Init(root)
 			fogEnd = nil,
 			brightness = nil,
 			globalShadows = nil,
+			technology = nil,
+			streamingEnabled = nil,
+			physicsSteppingMethod = nil,
+			maxParticles = nil,
 		}
 
 		local function recordProp(obj, prop, oldVal)
@@ -2110,6 +2401,21 @@ function KhacTab:Init(root)
 					elseif Enum.MeshPartDetailLevel.Level01 then
 						r.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
 					end
+				end
+				pcall(function()
+					if snap.maxParticles == nil and r.MaxParticles ~= nil then
+						snap.maxParticles = r.MaxParticles
+						r.MaxParticles = 0
+					end
+				end)
+			end)
+
+			pcall(function()
+				if snap.physicsSteppingMethod == nil and Enum.PhysicsSteppingMethod then
+					snap.physicsSteppingMethod = Workspace.PhysicsSteppingMethod
+					pcall(function()
+						Workspace.PhysicsSteppingMethod = Enum.PhysicsSteppingMethod.Fixed
+					end)
 				end
 			end)
 
@@ -2134,10 +2440,18 @@ function KhacTab:Init(root)
 				if snap.fogStart == nil then snap.fogStart = Lighting.FogStart end
 				if snap.fogEnd == nil then snap.fogEnd = Lighting.FogEnd end
 				if snap.brightness == nil then snap.brightness = Lighting.Brightness end
+				if snap.technology == nil then
+					pcall(function() snap.technology = Lighting.Technology end)
+				end
 				Lighting.GlobalShadows = false
 				Lighting.FogStart = 1e6
 				Lighting.FogEnd = 1e7
 				Lighting.Brightness = 1
+				pcall(function()
+					if Enum.Technology and Enum.Technology.Compatibility then
+						Lighting.Technology = Enum.Technology.Compatibility
+					end
+				end)
 				for _, child in ipairs(Lighting:GetChildren()) do
 					if child:IsA("PostEffect") or child:IsA("Atmosphere") or child:IsA("Sky") then
 						if child:IsA("PostEffect") and child.Enabled then
@@ -2160,8 +2474,19 @@ function KhacTab:Init(root)
 			end)
 		end
 
+		local function isProtectedBillboard(o)
+			if not o or not o.Parent then return false end
+			if o.Name == "HKM_TreeHpBillboard" or o:FindFirstAncestor("HKM_TreeHpBillboard") then
+				return true
+			end
+			return false
+		end
+
 		local function reduceObjectGraphics(o)
-			if not alive then return end
+			if not alive or not o or not o.Parent then return end
+			if seenObjs[o] then return end
+			seenObjs[o] = true
+
 			if o:IsA("ParticleEmitter") or o:IsA("Trail") or o:IsA("Beam") or o:IsA("Smoke")
 				or o:IsA("Fire") or o:IsA("Sparkles") or o:IsA("PostEffect")
 				or o:IsA("Explosion") or o:IsA("Highlight") then
@@ -2169,11 +2494,25 @@ function KhacTab:Init(root)
 					recordProp(o, "Enabled", true)
 					o.Enabled = false
 				end
+				pcall(function()
+					if o:IsA("ParticleEmitter") then
+						if o.Rate > 0 then
+							recordProp(o, "Rate", o.Rate)
+							o.Rate = 0
+						end
+						o.Lifetime = NumberRange.new(0.01, 0.01)
+					elseif o:IsA("Trail") or o:IsA("Beam") then
+						o.Lifetime = NumberRange.new(0.01, 0.01)
+					end
+				end)
 			elseif o:IsA("PointLight") or o:IsA("SpotLight") or o:IsA("SurfaceLight") then
 				if o.Enabled then
 					recordProp(o, "Enabled", true)
 					o.Enabled = false
 				end
+				pcall(function()
+					o.Shadows = false
+				end)
 			elseif o:IsA("Decal") or o:IsA("Texture") then
 				if o.Transparency ~= 1 then
 					recordProp(o, "Transparency", o.Transparency)
@@ -2183,11 +2522,22 @@ function KhacTab:Init(root)
 				pcall(function()
 					o:Destroy()
 				end)
+			elseif o:IsA("BillboardGui") or o:IsA("SurfaceGui") then
+				if not isProtectedBillboard(o) and o.Enabled then
+					recordProp(o, "Enabled", true)
+					o.Enabled = false
+				end
 			elseif o:IsA("MeshPart") then
 				pcall(function()
 					if o.TextureID ~= "" then
 						recordProp(o, "TextureID", o.TextureID)
 						o.TextureID = ""
+					end
+				end)
+				pcall(function()
+					if Enum.RenderFidelity and Enum.RenderFidelity.Performance and o.RenderFidelity ~= Enum.RenderFidelity.Performance then
+						recordProp(o, "RenderFidelity", o.RenderFidelity)
+						o.RenderFidelity = Enum.RenderFidelity.Performance
 					end
 				end)
 				if o.CastShadow then
@@ -2205,6 +2555,12 @@ function KhacTab:Init(root)
 					if o.UsePartColor == false then
 						recordProp(o, "UsePartColor", false)
 						o.UsePartColor = true
+					end
+				end)
+				pcall(function()
+					if Enum.RenderFidelity and Enum.RenderFidelity.Performance and o.RenderFidelity ~= Enum.RenderFidelity.Performance then
+						recordProp(o, "RenderFidelity", o.RenderFidelity)
+						o.RenderFidelity = Enum.RenderFidelity.Performance
 					end
 				end)
 				if o.CastShadow then
@@ -2238,23 +2594,92 @@ function KhacTab:Init(root)
 		end)
 		applyGraphicsReductionConfig()
 
-		task.spawn(function()
-			local n = 0
-			for _, r in ipairs({ Workspace, Lighting }) do
-				for _, o in ipairs(r:GetDescendants()) do
-					if not alive then return end
-					reduceObjectGraphics(o)
-					n += 1
-					if n % 450 == 0 then task.wait() end
+		local scanQueue = {}
+		local scanIndex = 1
+		local scanningBatch = false
+
+		local function enqueueTreeScan(root)
+			if not alive or not root or not root.Parent then return end
+			for _, o in ipairs(root:GetDescendants()) do
+				if not alive then return end
+				if not seenObjs[o] then
+					scanQueue[#scanQueue + 1] = o
 				end
 			end
-		end)
+			if not scanningBatch then
+				scanningBatch = true
+				task.spawn(function()
+					while alive and scanIndex <= #scanQueue do
+						local stepCount = 0
+						while alive and scanIndex <= #scanQueue and stepCount < 250 do
+							local item = scanQueue[scanIndex]
+							scanIndex += 1
+							stepCount += 1
+							reduceObjectGraphics(item)
+						end
+						if scanIndex > 4000 then
+							local rem = {}
+							for i = scanIndex, #scanQueue do
+								rem[#rem + 1] = scanQueue[i]
+							end
+							scanQueue = rem
+							scanIndex = 1
+						end
+						task.wait()
+					end
+					table.clear(scanQueue)
+					scanIndex = 1
+					scanningBatch = false
+				end)
+			end
+		end
 
-		m:Add(Workspace.DescendantAdded:Connect(reduceObjectGraphics))
-		m:Add(Lighting.DescendantAdded:Connect(reduceObjectGraphics))
+		enqueueTreeScan(Workspace)
+		enqueueTreeScan(Lighting)
+
+		local watchFolders = {}
+		for _, folderName in ipairs({ "Items", "Characters", "Effects", "Debris", "Map" }) do
+			local f = Workspace:FindFirstChild(folderName)
+			if f then
+				watchFolders[#watchFolders + 1] = f
+			end
+		end
+		if #watchFolders == 0 then
+			watchFolders[1] = Workspace
+		end
+
+		for _, wf in ipairs(watchFolders) do
+			m:Add(wf.DescendantAdded:Connect(function(desc)
+				if alive then
+					reduceObjectGraphics(desc)
+				end
+			end))
+		end
+		m:Add(Lighting.DescendantAdded:Connect(function(desc)
+			if alive then
+				reduceObjectGraphics(desc)
+			end
+		end))
+
+		local recheckAcc = 0
+		m:Add(RunService.Heartbeat:Connect(function(dt)
+			if not alive then return end
+			recheckAcc += dt
+			if recheckAcc >= 4 then
+				recheckAcc = 0
+				pcall(function()
+					settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+					if Lighting.GlobalShadows then
+						Lighting.GlobalShadows = false
+					end
+				end)
+			end
+		end))
 
 		m:Add(function()
 			alive = false
+			table.clear(scanQueue)
+			table.clear(seenObjs)
 			for i = #log, 1, -1 do
 				local r = log[i]
 				if r[1] and r[1].Parent then
@@ -2266,12 +2691,21 @@ function KhacTab:Init(root)
 			pcall(function()
 				local r = settings().Rendering
 				if snap.meshPartDetailLevel ~= nil then r.MeshPartDetailLevel = snap.meshPartDetailLevel end
+				if snap.maxParticles ~= nil then r.MaxParticles = snap.maxParticles end
+			end)
+			pcall(function()
+				if snap.physicsSteppingMethod ~= nil then
+					pcall(function() Workspace.PhysicsSteppingMethod = snap.physicsSteppingMethod end)
+				end
 			end)
 			pcall(function()
 				if snap.globalShadows ~= nil then Lighting.GlobalShadows = snap.globalShadows end
 				if snap.fogStart ~= nil then Lighting.FogStart = snap.fogStart end
 				if snap.fogEnd ~= nil then Lighting.FogEnd = snap.fogEnd end
 				if snap.brightness ~= nil then Lighting.Brightness = snap.brightness end
+				if snap.technology ~= nil then
+					pcall(function() Lighting.Technology = snap.technology end)
+				end
 			end)
 			pcall(function()
 				local terrain = Workspace:FindFirstChildOfClass("Terrain")
@@ -2464,6 +2898,13 @@ local floatDefinitions = {
         defaultPos = UDim2.fromOffset(485, 20),
         getState = function() return getgenv().AutoPlantSaplings == true end,
         setState = function(state) getgenv().AutoPlantSaplings = (state == true); refreshAllFloatingButtons() end
+    },
+    {
+        id = "TreeHpDisplay",
+        label = "Hiện HP Cây",
+        defaultPos = UDim2.fromOffset(350, 370),
+        getState = function() return getgenv().TreeHpDisplayActive == true end,
+        setState = function(state) setTreeHpDisplay(state == true) end
     },
     {
         id = "AutoFuelCampfire",
@@ -2730,6 +3171,7 @@ local function turnOffAllFeaturesOnExit()
     getgenv().AutoDaysAutoCookEnabled = false
     getgenv().KillAuraActive = false
     getgenv().TreeKillAuraActive = false
+    setTreeHpDisplay(false)
     hitboxSettings.Wolf = false
     hitboxSettings.Bunny = false
     hitboxSettings.Cultist = false
