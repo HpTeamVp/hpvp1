@@ -7,14 +7,22 @@ local UserInputService = game:GetService("UserInputService")
 local AutoSelfRevive = {}
 
 AutoSelfRevive.Enabled = true
-AutoSelfRevive.CheckInterval = 0.25
-AutoSelfRevive.ReviveCooldown = 1.5
+AutoSelfRevive.CheckInterval = 0.2
+AutoSelfRevive.ReviveCooldown = 1.2
+AutoSelfRevive.DebugLog = true
 
 local localPlayer = Players.LocalPlayer
 local isRunning = false
 local isProcessingRevive = false
 local lastReviveAttempt = 0
 local updateToggleUi: (() -> ())? = nil
+local triggerImmediateRevive: (() -> ())? = nil
+
+local function logInfo(msg: string)
+	if AutoSelfRevive.DebugLog then
+		warn("[AutoSelfRevive] " .. msg)
+	end
+end
 
 local function getRemoteEventsFolder(): Instance?
 	return ReplicatedStorage:FindFirstChild("RemoteEvents")
@@ -64,20 +72,16 @@ local function getPlayerBodyTarget(): Instance?
 		if bodyInChars then
 			return bodyInChars
 		end
-
-		local playerCharInChars = charactersFolder:FindFirstChild(localPlayer.Name)
-		if playerCharInChars then
-			return playerCharInChars
+		for _, desc in ipairs(charactersFolder:GetDescendants()) do
+			if desc.Name == exactBodyName then
+				return desc
+			end
 		end
 	end
 
 	local bodyInWorkspace = Workspace:FindFirstChild(exactBodyName, true)
 	if bodyInWorkspace then
 		return bodyInWorkspace
-	end
-
-	if localPlayer.Character then
-		return localPlayer.Character
 	end
 
 	return nil
@@ -88,29 +92,18 @@ local function isHealingItemName(name: string): boolean
 end
 
 local function hasHealingItemInInventoryOrCharacter(): boolean
-	local backpack = localPlayer:FindFirstChildOfClass("Backpack")
-	if backpack then
-		for _, item in ipairs(backpack:GetChildren()) do
-			if isHealingItemName(item.Name) then
-				return true
-			end
-		end
-	end
+	local containers: { Instance? } = {
+		localPlayer:FindFirstChildOfClass("Backpack"),
+		localPlayer:FindFirstChild("Inventory"),
+		localPlayer.Character,
+	}
 
-	local inventory = localPlayer:FindFirstChild("Inventory")
-	if inventory then
-		for _, item in ipairs(inventory:GetChildren()) do
-			if isHealingItemName(item.Name) then
-				return true
-			end
-		end
-	end
-
-	local character = localPlayer.Character
-	if character then
-		for _, item in ipairs(character:GetChildren()) do
-			if isHealingItemName(item.Name) then
-				return true
+	for _, container in ipairs(containers) do
+		if container then
+			for _, item in ipairs(container:GetDescendants()) do
+				if isHealingItemName(item.Name) then
+					return true
+				end
 			end
 		end
 	end
@@ -121,34 +114,30 @@ end
 local function findHealingItemOnMap(): Instance?
 	local itemsFolder = Workspace:FindFirstChild("Items")
 	if itemsFolder then
-		local directBandage = itemsFolder:FindFirstChild("Bandage")
-		if directBandage then
-			return directBandage
+		local bandage = itemsFolder:FindFirstChild("Bandage", true)
+		if bandage then
+			return bandage
 		end
-
-		local directMedKit = itemsFolder:FindFirstChild("MedKit")
-		if directMedKit then
-			return directMedKit
-		end
-
-		for _, desc in ipairs(itemsFolder:GetDescendants()) do
-			if isHealingItemName(desc.Name) then
-				return desc
-			end
+		local medKit = itemsFolder:FindFirstChild("MedKit", true)
+		if medKit then
+			return medKit
 		end
 	end
 
 	local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
 	if tempStorage then
-		for _, desc in ipairs(tempStorage:GetDescendants()) do
-			if isHealingItemName(desc.Name) then
-				return desc
-			end
+		local bandageTemp = tempStorage:FindFirstChild("Bandage", true)
+		if bandageTemp then
+			return bandageTemp
+		end
+		local medKitTemp = tempStorage:FindFirstChild("MedKit", true)
+		if medKitTemp then
+			return medKitTemp
 		end
 	end
 
 	for _, desc in ipairs(Workspace:GetDescendants()) do
-		if isHealingItemName(desc.Name) then
+		if desc.Name == "Bandage" or desc.Name == "MedKit" then
 			return desc
 		end
 	end
@@ -161,90 +150,104 @@ local function acquireHealingItem(itemTarget: Instance): boolean
 	local hotbarRemote = getRequestHotbarItemRemote()
 
 	if dragRemote then
-		pcall(function()
+		local okDrag, errDrag = pcall(function()
 			dragRemote:FireServer(itemTarget)
 		end)
-		task.wait(0.05)
+		logInfo("Drag item (" .. itemTarget.Name .. "): " .. tostring(okDrag) .. (errDrag and (" | " .. tostring(errDrag)) or ""))
+		task.wait(0.08)
+	else
+		logInfo("Không tìm thấy RequestStartDraggingItem")
 	end
 
 	if hotbarRemote then
-		local ok = pcall(function()
-			hotbarRemote:InvokeServer(itemTarget)
+		local okHotbar, resHotbar = pcall(function()
+			return hotbarRemote:InvokeServer(itemTarget)
 		end)
-		return ok
+		logInfo("Hotbar item (" .. itemTarget.Name .. "): " .. tostring(okHotbar) .. " | res=" .. tostring(resHotbar))
+		return okHotbar
+	else
+		logInfo("Không tìm thấy RequestHotbarItem")
 	end
 
 	return dragRemote ~= nil
 end
 
-local function sendReviveRequest(): boolean
+local function sendReviveRequest(bodyTarget: Instance?): boolean
 	local reviveRemote = getRequestRevivePlayerRemote()
-	local bodyTarget = getPlayerBodyTarget()
-	if not reviveRemote or not bodyTarget then
+	if not reviveRemote then
+		logInfo("Không tìm thấy RequestRevivePlayer")
 		return false
 	end
 
-	local ok = pcall(function()
-		reviveRemote:FireServer(bodyTarget)
-	end)
+	local target = bodyTarget or getPlayerBodyTarget()
+	if not target then
+		logInfo("Không tìm thấy body mục tiêu (<Tên> Body)")
+		return false
+	end
 
+	local ok, err = pcall(function()
+		reviveRemote:FireServer(target)
+	end)
+	logInfo("FireServer RequestRevivePlayer (" .. target:GetFullName() .. "): " .. tostring(ok) .. (err and (" | " .. tostring(err)) or ""))
 	return ok
 end
 
-local function isPlayerDownedOrDead(): boolean
+local function shouldTriggerRevive(): (boolean, Instance?)
+	local bodyTarget = getPlayerBodyTarget()
+	if bodyTarget then
+		return true, bodyTarget
+	end
+
 	local character = localPlayer.Character
-	if not character then
-		return false
+	if character then
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if humanoid and humanoid.Health <= 0 then
+			return true, nil
+		end
+		if character:GetAttribute("Downed") == true or character:GetAttribute("IsDowned") == true or character:GetAttribute("Knocked") == true then
+			return true, nil
+		end
 	end
 
-	local humanoid = character:FindFirstChildOfClass("Humanoid")
-	if humanoid and humanoid.Health <= 0 then
-		return true
-	end
-
-	if character:GetAttribute("Downed") == true or character:GetAttribute("IsDowned") == true or character:GetAttribute("Knocked") == true then
-		return true
-	end
-
-	local exactBodyName = localPlayer.Name .. " Body"
-	local charactersFolder = Workspace:FindFirstChild("Characters")
-	if charactersFolder and charactersFolder:FindFirstChild(exactBodyName) then
-		return true
-	end
-
-	return false
+	return false, nil
 end
 
-local function attemptAutoSelfRevive()
+local function attemptAutoSelfRevive(forceNow: boolean?)
 	if isProcessingRevive then
 		return
 	end
 
 	local now = os.clock()
-	if now - lastReviveAttempt < AutoSelfRevive.ReviveCooldown then
+	if not forceNow and (now - lastReviveAttempt < AutoSelfRevive.ReviveCooldown) then
 		return
 	end
 
 	isProcessingRevive = true
 	lastReviveAttempt = now
 
-	local success, err = pcall(function()
+	local ok, err = pcall(function()
+		local _, bodyTarget = shouldTriggerRevive()
 		if not hasHealingItemInInventoryOrCharacter() then
-			local foundItem = findHealingItemOnMap()
-			if foundItem then
-				acquireHealingItem(foundItem)
-				task.wait(0.15)
+			local item = findHealingItemOnMap()
+			if item then
+				logInfo("Tìm thấy vật phẩm cứu thương trên map: " .. item:GetFullName())
+				acquireHealingItem(item)
+				task.wait(0.2)
+			else
+				logInfo("Không tìm thấy Bandage hoặc MedKit nào trên map")
 			end
+		else
+			logInfo("Đã có vật phẩm cứu thương trong người/túi")
 		end
 
-		sendReviveRequest()
+		sendReviveRequest(bodyTarget)
 	end)
 
-	if not success then
-		warn("[AutoSelfRevive] Lỗi khi thực hiện tự cứu:", err)
+	if not ok then
+		logInfo("Lỗi khi chạy tự cứu: " .. tostring(err))
 	end
 
-	task.delay(0.4, function()
+	task.delay(0.35, function()
 		isProcessingRevive = false
 	end)
 end
@@ -272,12 +275,33 @@ function AutoSelfRevive.Start()
 
 	isRunning = true
 	syncUi()
+
+	local exactBodyName = localPlayer.Name .. " Body"
+	local bodyWatchConn: RBXScriptConnection? = nil
+	bodyWatchConn = Workspace.DescendantAdded:Connect(function(desc: Instance)
+		if AutoSelfRevive.Enabled and desc.Name == exactBodyName then
+			logInfo("Phát hiện " .. exactBodyName .. " vừa xuất hiện, kích hoạt ngay")
+			task.delay(0.1, function()
+				if AutoSelfRevive.Enabled then
+					attemptAutoSelfRevive(true)
+				end
+			end)
+		end
+	end)
+
 	task.spawn(function()
 		while isRunning do
-			if AutoSelfRevive.Enabled and isPlayerDownedOrDead() then
-				attemptAutoSelfRevive()
+			if AutoSelfRevive.Enabled then
+				local shouldRun = shouldTriggerRevive()
+				if shouldRun then
+					attemptAutoSelfRevive(false)
+				end
 			end
 			task.wait(AutoSelfRevive.CheckInterval)
+		end
+		if bodyWatchConn then
+			bodyWatchConn:Disconnect()
+			bodyWatchConn = nil
 		end
 	end)
 end
@@ -317,7 +341,7 @@ local function createSimpleToggleUi()
 
 	local frame = Instance.new("Frame")
 	frame.Name = "Card"
-	frame.Size = UDim2.fromOffset(186, 74)
+	frame.Size = UDim2.fromOffset(196, 106)
 	frame.Position = UDim2.fromOffset(24, 120)
 	frame.BackgroundColor3 = Color3.fromRGB(24, 26, 34)
 	frame.BorderSizePixel = 0
@@ -372,6 +396,22 @@ local function createSimpleToggleUi()
 	toggleCorner.CornerRadius = UDim.new(0, 8)
 	toggleCorner.Parent = toggleBtn
 
+	local testBtn = Instance.new("TextButton")
+	testBtn.Name = "TestButton"
+	testBtn.Size = UDim2.new(1, -20, 0, 26)
+	testBtn.Position = UDim2.fromOffset(10, 70)
+	testBtn.BackgroundColor3 = Color3.fromRGB(52, 68, 108)
+	testBtn.BorderSizePixel = 0
+	testBtn.Font = Enum.Font.GothamBold
+	testBtn.TextSize = 12
+	testBtn.TextColor3 = Color3.fromRGB(235, 240, 255)
+	testBtn.Text = "TEST NGAY"
+	testBtn.Parent = frame
+
+	local testCorner = Instance.new("UICorner")
+	testCorner.CornerRadius = UDim.new(0, 8)
+	testCorner.Parent = testBtn
+
 	updateToggleUi = function()
 		if AutoSelfRevive.Enabled then
 			toggleBtn.Text = "ĐANG BẬT"
@@ -380,6 +420,10 @@ local function createSimpleToggleUi()
 			toggleBtn.Text = "ĐANG TẮT"
 			toggleBtn.BackgroundColor3 = Color3.fromRGB(155, 48, 56)
 		end
+	end
+
+	triggerImmediateRevive = function()
+		attemptAutoSelfRevive(true)
 	end
 
 	local dragging = false
@@ -425,6 +469,12 @@ local function createSimpleToggleUi()
 
 	toggleBtn.MouseButton1Click:Connect(function()
 		AutoSelfRevive.SetEnabled(not AutoSelfRevive.Enabled)
+	end)
+
+	testBtn.MouseButton1Click:Connect(function()
+		if triggerImmediateRevive then
+			triggerImmediateRevive()
+		end
 	end)
 
 	closeBtn.MouseButton1Click:Connect(function()
