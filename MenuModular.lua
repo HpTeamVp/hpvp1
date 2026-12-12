@@ -248,7 +248,7 @@ local function registerFloatingFeature(opts)
     btn.Active = true
     btn.Parent = FloatingGui
 
-    local corner = Instance.new("UICner")
+    local corner = Instance.new("UICorner")
     corner.CornerRadius = UDim.new(0, 10)
     corner.Parent = btn
 
