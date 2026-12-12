@@ -1627,6 +1627,120 @@ safeCall(Tabs.Main, "Toggle", {
     end
 })
 
+-- =========================================================
+-- AUTO CỨU NGƯỜI KHÁC (TỰ LẤY BANDAGE / MEDKIT TỪ TEMPSTORAGE + CỨU TỪ XA)
+-- =========================================================
+getgenv().AutoRevivePlayersActive = false
+local autoReviveRunning = false
+
+local REVIVE_ITEM_NAMES = { "Bandage", "MedKit" }
+
+local function hasReviveItemInBag()
+    local containers = {
+        LocalPlayer:FindFirstChild("Inventory"),
+        LocalPlayer:FindFirstChild("Backpack"),
+        LocalPlayer.Character,
+    }
+    for _, container in ipairs(containers) do
+        if container then
+            for _, itemName in ipairs(REVIVE_ITEM_NAMES) do
+                if container:FindFirstChild(itemName) then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
+local function acquireReviveItemFromMap()
+    if hasReviveItemInBag() then
+        return true
+    end
+
+    local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
+    local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
+    local requestHotbar = remoteEvents and remoteEvents:FindFirstChild("RequestHotbarItem")
+
+    if not tempStorage or not requestHotbar or not requestHotbar:IsA("RemoteFunction") then
+        return false
+    end
+
+    for _, itemName in ipairs(REVIVE_ITEM_NAMES) do
+        local storageItem = tempStorage:FindFirstChild(itemName)
+        if storageItem then
+            pcall(function()
+                requestHotbar:InvokeServer(storageItem)
+            end)
+            task.wait(0.2)
+            if hasReviveItemInBag() then
+                return true
+            end
+        end
+    end
+
+    return hasReviveItemInBag()
+end
+
+local function findDownedPlayerBody()
+    local charsFolder = Workspace:FindFirstChild("Characters")
+    if not charsFolder then
+        return nil
+    end
+
+    local selfBodyName = LocalPlayer.Name .. " Body"
+    for _, child in ipairs(charsFolder:GetChildren()) do
+        if child and child.Parent and child.Name ~= selfBodyName and child.Name:sub(-5) == " Body" then
+            return child
+        end
+    end
+
+    return nil
+end
+
+local function setAutoRevivePlayers(state)
+    local nextState = (state == true)
+    getgenv().AutoRevivePlayersActive = nextState
+    if type(refreshAllFloatingButtons) == "function" then
+        refreshAllFloatingButtons()
+    end
+
+    if nextState and not autoReviveRunning then
+        autoReviveRunning = true
+        task.spawn(function()
+            while getgenv().AutoRevivePlayersActive do
+                local targetBody = findDownedPlayerBody()
+                if targetBody and targetBody.Parent then
+                    local hasItem = acquireReviveItemFromMap()
+                    if hasItem and getgenv().AutoRevivePlayersActive and targetBody.Parent then
+                        local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
+                        local requestRevive = remoteEvents and remoteEvents:FindFirstChild("RequestRevivePlayer")
+                        if requestRevive and requestRevive:IsA("RemoteEvent") then
+                            pcall(function()
+                                requestRevive:FireServer(targetBody)
+                            end)
+                        end
+                    end
+                    task.wait(0.5)
+                else
+                    task.wait(0.4)
+                end
+            end
+            autoReviveRunning = false
+        end)
+    end
+end
+
+safeCall(Tabs.Main, "Section", { Title = "Tự Động Cứu Người Khác" })
+
+safeCall(Tabs.Main, "Toggle", {
+    Title = "Bật Auto Cứu Người Khác",
+    Default = false,
+    Callback = function(state)
+        setAutoRevivePlayers(state)
+    end
+})
+
 
 -- =========================================================
 -- TAB DỊCH CHUYỂN
@@ -3010,6 +3124,13 @@ local floatDefinitions = {
         getState = function() return AUTO_COLLECT_ENABLED end,
         setState = function(state) if state then startAutoCollect() else stopAutoCollect() end; refreshAllFloatingButtons() end
     },
+    {
+        id = "AutoRevivePlayers",
+        label = "Cứu Người Khác",
+        defaultPos = UDim2.fromOffset(350, 370),
+        getState = function() return getgenv().AutoRevivePlayersActive == true end,
+        setState = function(state) setAutoRevivePlayers(state == true) end
+    },
 
     -- Auto Farm
     {
@@ -3250,6 +3371,7 @@ local function turnOffAllFeaturesOnExit()
     getgenv().AutoWoodCompressOn = false
     AUTO_CONSUME_ENABLED = false
     stopAutoCollect()
+    getgenv().AutoRevivePlayersActive = false
     autoOpenChests = false
     autoDaysActive = false
     getgenv().AutoDaysAutoCookEnabled = false
