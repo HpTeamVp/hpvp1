@@ -441,6 +441,151 @@ LocalPlayer.CharacterAdded:Connect(function(char)
 end)
 
 -- =========================================================
+-- MODULE: ALL MOD IM (TẮT HOẠT ĐỘNG MOD + ĐỨNG YÊN + BẤT ĐỘNG)
+-- =========================================================
+getgenv().AllModImActive = false
+local allModImRunning = false
+local allModImFrozenParts = {}
+local allModImHumanoidSnap = {}
+
+local function isMobOrNpcModel(model)
+    if not model or not model:IsA("Model") or model == LocalPlayer.Character then
+        return false
+    end
+    if Players:GetPlayerFromCharacter(model) then
+        return false
+    end
+    if model:FindFirstChildOfClass("Humanoid") then
+        return true
+    end
+    local n = tostring(model.Name or ""):lower()
+    if n:find("wolf", 1, true) or n:find("alpha", 1, true) or n:find("bunny", 1, true)
+        or n:find("cultist", 1, true) or n:find("crossbow", 1, true) or n:find("bear", 1, true)
+        or n:find("polar", 1, true) or n:find("arctic", 1, true) or n:find("fox", 1, true)
+        or n:find("mammoth", 1, true) or n:find("alien", 1, true) or n:find("elite", 1, true)
+        or n:find("npc", 1, true) or n:find("mob", 1, true) or n:find("enemy", 1, true) then
+        return true
+    end
+    return false
+end
+
+local function freezeSingleMobModel(model)
+    if not isMobOrNpcModel(model) then
+        return
+    end
+    local hum = model:FindFirstChildOfClass("Humanoid")
+    if hum then
+        pcall(function()
+            if allModImHumanoidSnap[hum] == nil then
+                allModImHumanoidSnap[hum] = {
+                    WalkSpeed = hum.WalkSpeed,
+                    JumpPower = hum.JumpPower,
+                    JumpHeight = hum.JumpHeight,
+                    AutoRotate = hum.AutoRotate,
+                }
+            end
+            hum.WalkSpeed = 0
+            hum.JumpPower = 0
+            hum.JumpHeight = 0
+            hum.AutoRotate = false
+        end)
+    end
+    for _, desc in ipairs(model:GetDescendants()) do
+        if desc:IsA("BasePart") then
+            pcall(function()
+                if allModImFrozenParts[desc] == nil then
+                    allModImFrozenParts[desc] = {
+                        Anchored = desc.Anchored,
+                        AssemblyLinearVelocity = desc.AssemblyLinearVelocity,
+                        AssemblyAngularVelocity = desc.AssemblyAngularVelocity,
+                    }
+                end
+                desc.AssemblyLinearVelocity = Vector3.zero
+                desc.AssemblyAngularVelocity = Vector3.zero
+                desc.Anchored = true
+            end)
+        end
+    end
+end
+
+local function restoreAllFrozenMobs()
+    for part, snap in pairs(allModImFrozenParts) do
+        if part and part.Parent and snap then
+            pcall(function()
+                part.Anchored = snap.Anchored
+                part.AssemblyLinearVelocity = Vector3.zero
+                part.AssemblyAngularVelocity = Vector3.zero
+            end)
+        end
+        allModImFrozenParts[part] = nil
+    end
+    table.clear(allModImFrozenParts)
+
+    for hum, snap in pairs(allModImHumanoidSnap) do
+        if hum and hum.Parent and snap then
+            pcall(function()
+                hum.WalkSpeed = snap.WalkSpeed
+                hum.JumpPower = snap.JumpPower
+                hum.JumpHeight = snap.JumpHeight
+                hum.AutoRotate = snap.AutoRotate
+            end)
+        end
+        allModImHumanoidSnap[hum] = nil
+    end
+    table.clear(allModImHumanoidSnap)
+end
+
+local function setAllModImState(state)
+    local nextState = (state == true)
+    getgenv().AllModImActive = nextState
+
+    if nextState then
+        pcall(function()
+            if BLOCKED_NPC_REMOTES then
+                BLOCKED_NPC_REMOTES.ClientTriggerNPCAttack = true
+                BLOCKED_NPC_REMOTES.NPCProjectileDamagePlayer = true
+            end
+        end)
+        pcall(function()
+            if type(setNpcGodMode) == "function" then
+                setNpcGodMode(true, false)
+            end
+        end)
+
+        if not allModImRunning then
+            allModImRunning = true
+            task.spawn(function()
+                while getgenv().AllModImActive do
+                    pcall(function()
+                        local charsFolder = Workspace:FindFirstChild("Characters")
+                        if charsFolder then
+                            for _, model in ipairs(charsFolder:GetChildren()) do
+                                if not getgenv().AllModImActive then break end
+                                freezeSingleMobModel(model)
+                            end
+                        end
+                        for _, desc in ipairs(Workspace:GetDescendants()) do
+                            if not getgenv().AllModImActive then break end
+                            if desc:IsA("Model") and isMobOrNpcModel(desc) then
+                                freezeSingleMobModel(desc)
+                            end
+                        end
+                    end)
+                    task.wait(0.25)
+                end
+                allModImRunning = false
+            end)
+        end
+    else
+        restoreAllFrozenMobs()
+    end
+
+    if type(refreshAllFloatingButtons) == "function" then
+        refreshAllFloatingButtons()
+    end
+end
+
+-- =========================================================
 -- TAB CHÍNH (GODMODE NPC TRÊN FARM CÂY)
 -- =========================================================
 -- =================================================================
@@ -609,11 +754,11 @@ end
 -- KILL AURA CÂY (NO-HOLD, LỌC AXE, TỰ TĂNG ID, MƯỢT MÀN TỐI ĐA)
 -- =========================================================
 local TREE_MAX_RANGE = 115
-local TREE_MAX_TARGETS = 2
-local TREE_LOOP_DELAY = 0.14
+local TREE_MAX_TARGETS = 5
+local TREE_LOOP_DELAY = 0.04
 local TREE_CACHE_INTERVAL = 2.8
 local TREE_MIN_FORCE_RESCAN = 2.0
-local TREE_MAX_INFLIGHT = 3
+local TREE_MAX_INFLIGHT = 10
 local TREE_ID_SUFFIX = "_8982038982"
 
 getgenv().TreeKillAuraActive = false
@@ -928,8 +1073,9 @@ end
 -- =========================================================
 -- HIỆN HP CÂY Ở THÂN CÂY (BILLBOARDGUI + ĐỌC HP ĐA NGUỒN)
 -- =========================================================
-local TREE_HP_MAX_DISTANCE = 150
-local TREE_HP_REFRESH_INTERVAL = 0.25
+local TREE_HP_MAX_DISTANCE = 120
+local TREE_HP_MAX_TARGETS = 5
+local TREE_HP_REFRESH_INTERVAL = 0.2
 local TREE_HP_GUI_NAME = "HKM_TreeHpBillboard"
 
 getgenv().TreeHpDisplayActive = false
@@ -1023,6 +1169,49 @@ local function extractTreeHealthValues(treeModel, trunkPart)
 	end
 
 	return nil, nil
+end
+
+local function isTreeTrunkInLineOfSight(trunkPart, treeModel)
+	if not trunkPart or not trunkPart.Parent then
+		return false
+	end
+	local cam = Workspace.CurrentCamera or Camera
+	if not cam then
+		return false
+	end
+
+	local targetPos = trunkPart.Position
+	local viewPt, onScreen = cam:WorldToViewportPoint(targetPos)
+	if not onScreen or viewPt.Z <= 0 then
+		return false
+	end
+
+	local rayOrigin = cam.CFrame.Position
+	local rayVec = targetPos - rayOrigin
+	local dist = rayVec.Magnitude
+	if dist <= 0.01 then
+		return true
+	end
+
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local ignoreList = {}
+	if LocalPlayer.Character then
+		table.insert(ignoreList, LocalPlayer.Character)
+	end
+	if treeModel then
+		table.insert(ignoreList, treeModel)
+	end
+	params.FilterDescendantsInstances = ignoreList
+
+	local hit = Workspace:Raycast(rayOrigin, rayVec.Unit * dist, params)
+	if not hit then
+		return true
+	end
+	if hit.Instance == trunkPart or (treeModel and hit.Instance:IsDescendantOf(treeModel)) then
+		return true
+	end
+	return false
 end
 
 local function updateSingleTreeHpBillboard(treeModel, trunkPart)
@@ -1164,22 +1353,34 @@ local function setTreeHpDisplay(state)
 					local hrp = char and char:FindFirstChild("HumanoidRootPart")
 					local originPos = hrp and hrp.Position
 					local pool = refreshTreeKillAuraCache(false)
+					local candidates = {}
 					local visibleSet = {}
 
 					for _, model in ipairs(pool) do
 						if model and model.Parent then
 							local trunk = getTreeTrunkPart(model)
 							if trunk and trunk.Parent then
-								local inRange = true
-								if originPos then
-									inRange = ((trunk.Position - originPos).Magnitude <= TREE_HP_MAX_DISTANCE)
-								end
-								if inRange then
-									visibleSet[model] = true
-									updateSingleTreeHpBillboard(model, trunk)
+								local dist = originPos and (trunk.Position - originPos).Magnitude or 0
+								if dist <= TREE_HP_MAX_DISTANCE and isTreeTrunkInLineOfSight(trunk, model) then
+									table.insert(candidates, {
+										model = model,
+										trunk = trunk,
+										dist = dist,
+									})
 								end
 							end
 						end
+					end
+
+					table.sort(candidates, function(a, b)
+						return a.dist < b.dist
+					end)
+
+					local limit = math.min(#candidates, TREE_HP_MAX_TARGETS)
+					for i = 1, limit do
+						local item = candidates[i]
+						visibleSet[item.model] = true
+						updateSingleTreeHpBillboard(item.model, item.trunk)
 					end
 
 					for model, bb in pairs(treeHpBillboards) do
@@ -1244,6 +1445,15 @@ safeCall(Tabs.Main, "Toggle", {
     Default = false,
     Callback = function(state)
         setNpcGodMode(state, true)
+    end
+})
+
+safeCall(Tabs.Main, "Toggle", {
+    Title = "All Mod Im",
+    Default = false,
+    Callback = function(state)
+        setAllModImState(state)
+        refreshAllFloatingButtons()
     end
 })
 
@@ -2987,6 +3197,13 @@ local floatDefinitions = {
         setState = function(st) setNpcGodMode(st, true) end
     },
     {
+        id = "AllModIm",
+        label = "All Mod Im",
+        defaultPos = UDim2.fromOffset(485, 320),
+        getState = function() return getgenv().AllModImActive == true end,
+        setState = function(state) setAllModImState(state == true) end
+    },
+    {
         id = "AutoPlantSaplings",
         label = "Trồng Cây Non",
         defaultPos = UDim2.fromOffset(485, 20),
@@ -3260,6 +3477,7 @@ local function turnOffAllFeaturesOnExit()
     if isShuttingDownMenu then return end
     isShuttingDownMenu = true
 
+    setAllModImState(false)
     setNpcGodMode(false, false)
 
     getgenv().AutoPlantSaplings = false
@@ -3271,7 +3489,7 @@ local function turnOffAllFeaturesOnExit()
     autoDaysActive = false
     getgenv().AutoDaysAutoCookEnabled = false
     getgenv().KillAuraActive = false
-        getgenv().TreeKillAuraActive = false
+    getgenv().TreeKillAuraActive = false
     setTreeHpDisplay(false)
     hitboxSettings.Wolf = false
     hitboxSettings.Bunny = false
