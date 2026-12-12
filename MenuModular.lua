@@ -3,14 +3,12 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 local UserInputService = game:GetService("UserInputService")
-local CoreGui = game:GetService("CoreGui")
 
 local AutoSelfRevive = {}
 
--- Cấu hình bật/tắt chức năng (có thể nối trực tiếp với Toggle trên Menu/UI)
 AutoSelfRevive.Enabled = true
 AutoSelfRevive.CheckInterval = 0.25
-AutoSelfRevive.ReviveCooldown = 2.0
+AutoSelfRevive.ReviveCooldown = 1.5
 
 local localPlayer = Players.LocalPlayer
 local isRunning = false
@@ -20,6 +18,18 @@ local updateToggleUi: (() -> ())? = nil
 
 local function getRemoteEventsFolder(): Instance?
 	return ReplicatedStorage:FindFirstChild("RemoteEvents")
+end
+
+local function getRequestStartDraggingItemRemote(): RemoteEvent?
+	local remotes = getRemoteEventsFolder()
+	if not remotes then
+		return nil
+	end
+	local remote = remotes:FindFirstChild("RequestStartDraggingItem")
+	if remote and remote:IsA("RemoteEvent") then
+		return remote
+	end
+	return nil
 end
 
 local function getRequestHotbarItemRemote(): RemoteFunction?
@@ -47,17 +57,23 @@ local function getRequestRevivePlayerRemote(): RemoteEvent?
 end
 
 local function getPlayerBodyTarget(): Instance?
+	local exactBodyName = localPlayer.Name .. " Body"
 	local charactersFolder = Workspace:FindFirstChild("Characters")
 	if charactersFolder then
-		local bodyByName = charactersFolder:FindFirstChild(localPlayer.Name .. " Body")
-		if bodyByName then
-			return bodyByName
+		local bodyInChars = charactersFolder:FindFirstChild(exactBodyName)
+		if bodyInChars then
+			return bodyInChars
 		end
 
-		local playerCharModel = charactersFolder:FindFirstChild(localPlayer.Name)
-		if playerCharModel then
-			return playerCharModel
+		local playerCharInChars = charactersFolder:FindFirstChild(localPlayer.Name)
+		if playerCharInChars then
+			return playerCharInChars
 		end
+	end
+
+	local bodyInWorkspace = Workspace:FindFirstChild(exactBodyName, true)
+	if bodyInWorkspace then
+		return bodyInWorkspace
 	end
 
 	if localPlayer.Character then
@@ -67,11 +83,24 @@ local function getPlayerBodyTarget(): Instance?
 	return nil
 end
 
+local function isHealingItemName(name: string): boolean
+	return name == "Bandage" or name == "MedKit"
+end
+
 local function hasHealingItemInInventoryOrCharacter(): boolean
 	local backpack = localPlayer:FindFirstChildOfClass("Backpack")
 	if backpack then
 		for _, item in ipairs(backpack:GetChildren()) do
-			if item.Name == "MedKit" or item.Name == "Bandage" then
+			if isHealingItemName(item.Name) then
+				return true
+			end
+		end
+	end
+
+	local inventory = localPlayer:FindFirstChild("Inventory")
+	if inventory then
+		for _, item in ipairs(inventory:GetChildren()) do
+			if isHealingItemName(item.Name) then
 				return true
 			end
 		end
@@ -80,7 +109,7 @@ local function hasHealingItemInInventoryOrCharacter(): boolean
 	local character = localPlayer.Character
 	if character then
 		for _, item in ipairs(character:GetChildren()) do
-			if item.Name == "MedKit" or item.Name == "Bandage" then
+			if isHealingItemName(item.Name) then
 				return true
 			end
 		end
@@ -92,32 +121,34 @@ end
 local function findHealingItemOnMap(): Instance?
 	local itemsFolder = Workspace:FindFirstChild("Items")
 	if itemsFolder then
-		local medKitInItems = itemsFolder:FindFirstChild("MedKit", true)
-		if medKitInItems then
-			return medKitInItems
+		local directBandage = itemsFolder:FindFirstChild("Bandage")
+		if directBandage then
+			return directBandage
 		end
 
-		local bandageInItems = itemsFolder:FindFirstChild("Bandage", true)
-		if bandageInItems then
-			return bandageInItems
+		local directMedKit = itemsFolder:FindFirstChild("MedKit")
+		if directMedKit then
+			return directMedKit
+		end
+
+		for _, desc in ipairs(itemsFolder:GetDescendants()) do
+			if isHealingItemName(desc.Name) then
+				return desc
+			end
 		end
 	end
 
 	local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
 	if tempStorage then
-		local bandageInTemp = tempStorage:FindFirstChild("Bandage", true)
-		if bandageInTemp then
-			return bandageInTemp
-		end
-
-		local medKitInTemp = tempStorage:FindFirstChild("MedKit", true)
-		if medKitInTemp then
-			return medKitInTemp
+		for _, desc in ipairs(tempStorage:GetDescendants()) do
+			if isHealingItemName(desc.Name) then
+				return desc
+			end
 		end
 	end
 
 	for _, desc in ipairs(Workspace:GetDescendants()) do
-		if desc.Name == "MedKit" or desc.Name == "Bandage" then
+		if isHealingItemName(desc.Name) then
 			return desc
 		end
 	end
@@ -125,17 +156,25 @@ local function findHealingItemOnMap(): Instance?
 	return nil
 end
 
-local function requestItemToHotbar(itemTarget: Instance): boolean
-	local requestHotbar = getRequestHotbarItemRemote()
-	if not requestHotbar then
-		return false
+local function acquireHealingItem(itemTarget: Instance): boolean
+	local dragRemote = getRequestStartDraggingItemRemote()
+	local hotbarRemote = getRequestHotbarItemRemote()
+
+	if dragRemote then
+		pcall(function()
+			dragRemote:FireServer(itemTarget)
+		end)
+		task.wait(0.05)
 	end
 
-	local ok = pcall(function()
-		requestHotbar:InvokeServer(itemTarget)
-	end)
+	if hotbarRemote then
+		local ok = pcall(function()
+			hotbarRemote:InvokeServer(itemTarget)
+		end)
+		return ok
+	end
 
-	return ok
+	return dragRemote ~= nil
 end
 
 local function sendReviveRequest(): boolean
@@ -152,18 +191,28 @@ local function sendReviveRequest(): boolean
 	return ok
 end
 
-local function isPlayerDead(): boolean
+local function isPlayerDownedOrDead(): boolean
 	local character = localPlayer.Character
 	if not character then
 		return false
 	end
 
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
-	if not humanoid then
-		return false
+	if humanoid and humanoid.Health <= 0 then
+		return true
 	end
 
-	return humanoid.Health <= 0
+	if character:GetAttribute("Downed") == true or character:GetAttribute("IsDowned") == true or character:GetAttribute("Knocked") == true then
+		return true
+	end
+
+	local exactBodyName = localPlayer.Name .. " Body"
+	local charactersFolder = Workspace:FindFirstChild("Characters")
+	if charactersFolder and charactersFolder:FindFirstChild(exactBodyName) then
+		return true
+	end
+
+	return false
 end
 
 local function attemptAutoSelfRevive()
@@ -183,8 +232,8 @@ local function attemptAutoSelfRevive()
 		if not hasHealingItemInInventoryOrCharacter() then
 			local foundItem = findHealingItemOnMap()
 			if foundItem then
-				requestItemToHotbar(foundItem)
-				task.wait(0.2)
+				acquireHealingItem(foundItem)
+				task.wait(0.15)
 			end
 		end
 
@@ -195,7 +244,7 @@ local function attemptAutoSelfRevive()
 		warn("[AutoSelfRevive] Lỗi khi thực hiện tự cứu:", err)
 	end
 
-	task.delay(0.5, function()
+	task.delay(0.4, function()
 		isProcessingRevive = false
 	end)
 end
@@ -225,7 +274,7 @@ function AutoSelfRevive.Start()
 	syncUi()
 	task.spawn(function()
 		while isRunning do
-			if AutoSelfRevive.Enabled and isPlayerDead() then
+			if AutoSelfRevive.Enabled and isPlayerDownedOrDead() then
 				attemptAutoSelfRevive()
 			end
 			task.wait(AutoSelfRevive.CheckInterval)
