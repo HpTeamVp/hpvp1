@@ -248,7 +248,7 @@ local function registerFloatingFeature(opts)
     btn.Active = true
     btn.Parent = FloatingGui
 
-    local corner = Instance.new("UICorner")
+    local corner = Instance.new("UICner")
     corner.CornerRadius = UDim.new(0, 10)
     corner.Parent = btn
 
@@ -441,12 +441,41 @@ LocalPlayer.CharacterAdded:Connect(function(char)
 end)
 
 -- =========================================================
--- MODULE: ALL MOD IM (TẮT HOẠT ĐỘNG MOD + ĐỨNG YÊN + BẤT ĐỘNG)
+-- MODULE: ALL MOD IM (TẮT HOẠT ĐỘNG MOD + ĐỨNG YÊN + BẤT ĐỘNG - TỐI ƯU CHỐNG LAG)
 -- =========================================================
 getgenv().AllModImActive = false
 local allModImRunning = false
-local allModImFrozenParts = {}
-local allModImHumanoidSnap = {}
+local allModImFrozenParts = setmetatable({}, { __mode = "k" })
+local allModImHumanoidSnap = setmetatable({}, { __mode = "k" })
+local allModImProcessedModels = setmetatable({}, { __mode = "k" })
+local allModImAddedConns = {}
+
+local ALL_MOD_IM_KEYWORDS = {
+    "wolf",
+    "alpha",
+    "bunny",
+    "cultist",
+    "crossbow",
+    "bear",
+    "polar",
+    "arctic",
+    "fox",
+    "mammoth",
+    "alien",
+    "elite",
+    "npc",
+    "mob",
+    "enemy",
+}
+
+local function disconnectAllModImListeners()
+    for _, conn in ipairs(allModImAddedConns) do
+        pcall(function()
+            conn:Disconnect()
+        end)
+    end
+    table.clear(allModImAddedConns)
+end
 
 local function isMobOrNpcModel(model)
     if not model or not model:IsA("Model") or model == LocalPlayer.Character then
@@ -459,20 +488,46 @@ local function isMobOrNpcModel(model)
         return true
     end
     local n = tostring(model.Name or ""):lower()
-    if n:find("wolf", 1, true) or n:find("alpha", 1, true) or n:find("bunny", 1, true)
-        or n:find("cultist", 1, true) or n:find("crossbow", 1, true) or n:find("bear", 1, true)
-        or n:find("polar", 1, true) or n:find("arctic", 1, true) or n:find("fox", 1, true)
-        or n:find("mammoth", 1, true) or n:find("alien", 1, true) or n:find("elite", 1, true)
-        or n:find("npc", 1, true) or n:find("mob", 1, true) or n:find("enemy", 1, true) then
-        return true
+    for _, kw in ipairs(ALL_MOD_IM_KEYWORDS) do
+        if n:find(kw, 1, true) then
+            return true
+        end
     end
     return false
 end
 
-local function freezeSingleMobModel(model)
+local function freezeMobPart(part)
+    if not part or not part:IsA("BasePart") or not part.Parent then
+        return
+    end
+    pcall(function()
+        if allModImFrozenParts[part] == nil then
+            allModImFrozenParts[part] = {
+                Anchored = part.Anchored,
+                AssemblyLinearVelocity = part.AssemblyLinearVelocity,
+                AssemblyAngularVelocity = part.AssemblyAngularVelocity,
+            }
+        end
+        if not part.Anchored then
+            part.Anchored = true
+        end
+        if part.AssemblyLinearVelocity ~= Vector3.zero then
+            part.AssemblyLinearVelocity = Vector3.zero
+        end
+        if part.AssemblyAngularVelocity ~= Vector3.zero then
+            part.AssemblyAngularVelocity = Vector3.zero
+        end
+    end)
+end
+
+local function freezeSingleMobModel(model, forceReapply)
+    if not getgenv().AllModImActive then
+        return
+    end
     if not isMobOrNpcModel(model) then
         return
     end
+
     local hum = model:FindFirstChildOfClass("Humanoid")
     if hum then
         pcall(function()
@@ -484,28 +539,72 @@ local function freezeSingleMobModel(model)
                     AutoRotate = hum.AutoRotate,
                 }
             end
-            hum.WalkSpeed = 0
-            hum.JumpPower = 0
-            hum.JumpHeight = 0
-            hum.AutoRotate = false
+            if hum.WalkSpeed ~= 0 then hum.WalkSpeed = 0 end
+            if hum.JumpPower ~= 0 then hum.JumpPower = 0 end
+            if hum.JumpHeight ~= 0 then hum.JumpHeight = 0 end
+            if hum.AutoRotate ~= false then hum.AutoRotate = false end
         end)
     end
-    for _, desc in ipairs(model:GetDescendants()) do
-        if desc:IsA("BasePart") then
-            pcall(function()
-                if allModImFrozenParts[desc] == nil then
-                    allModImFrozenParts[desc] = {
-                        Anchored = desc.Anchored,
-                        AssemblyLinearVelocity = desc.AssemblyLinearVelocity,
-                        AssemblyAngularVelocity = desc.AssemblyAngularVelocity,
-                    }
-                end
-                desc.AssemblyLinearVelocity = Vector3.zero
-                desc.AssemblyAngularVelocity = Vector3.zero
-                desc.Anchored = true
-            end)
+
+    if not allModImProcessedModels[model] or forceReapply then
+        allModImProcessedModels[model] = true
+        for _, desc in ipairs(model:GetDescendants()) do
+            if not getgenv().AllModImActive then
+                break
+            end
+            if desc:IsA("BasePart") then
+                freezeMobPart(desc)
+            end
+        end
+    else
+        local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+        if root and root:IsA("BasePart") then
+            freezeMobPart(root)
         end
     end
+end
+
+local function bindAllModImWatchers()
+    disconnectAllModImListeners()
+
+    local charsFolder = Workspace:FindFirstChild("Characters")
+    if charsFolder then
+        table.insert(allModImAddedConns, charsFolder.ChildAdded:Connect(function(child)
+            if getgenv().AllModImActive and child:IsA("Model") then
+                task.defer(function()
+                    if getgenv().AllModImActive and child.Parent then
+                        freezeSingleMobModel(child, true)
+                    end
+                end)
+            end
+        end))
+        table.insert(allModImAddedConns, charsFolder.DescendantAdded:Connect(function(desc)
+            if getgenv().AllModImActive and desc:IsA("BasePart") then
+                local ancestorModel = desc:FindFirstAncestorOfClass("Model")
+                if ancestorModel and isMobOrNpcModel(ancestorModel) then
+                    freezeMobPart(desc)
+                end
+            end
+        end))
+    end
+
+    table.insert(allModImAddedConns, Workspace.DescendantAdded:Connect(function(desc)
+        if not getgenv().AllModImActive then
+            return
+        end
+        if desc:IsA("Model") and isMobOrNpcModel(desc) then
+            task.defer(function()
+                if getgenv().AllModImActive and desc.Parent then
+                    freezeSingleMobModel(desc, true)
+                end
+            end)
+        elseif desc:IsA("BasePart") then
+            local ancestorModel = desc:FindFirstAncestorOfClass("Model")
+            if ancestorModel and isMobOrNpcModel(ancestorModel) then
+                freezeMobPart(desc)
+            end
+        end
+    end))
 end
 
 local function restoreAllFrozenMobs()
@@ -533,6 +632,38 @@ local function restoreAllFrozenMobs()
         allModImHumanoidSnap[hum] = nil
     end
     table.clear(allModImHumanoidSnap)
+    table.clear(allModImProcessedModels)
+end
+
+local function scanAllModImInChunks()
+    local charsFolder = Workspace:FindFirstChild("Characters")
+    if charsFolder then
+        for _, model in ipairs(charsFolder:GetChildren()) do
+            if not getgenv().AllModImActive then
+                return
+            end
+            if model:IsA("Model") then
+                freezeSingleMobModel(model, false)
+            end
+        end
+    end
+
+    local allDesc = Workspace:GetDescendants()
+    local step = 0
+    for i = 1, #allDesc do
+        if not getgenv().AllModImActive then
+            return
+        end
+        local desc = allDesc[i]
+        if desc and desc.Parent and desc:IsA("Model") and isMobOrNpcModel(desc) then
+            freezeSingleMobModel(desc, false)
+            step += 1
+            if step >= 8 then
+                step = 0
+                task.wait()
+            end
+        end
+    end
 end
 
 local function setAllModImState(state)
@@ -552,31 +683,21 @@ local function setAllModImState(state)
             end
         end)
 
+        bindAllModImWatchers()
+
         if not allModImRunning then
             allModImRunning = true
             task.spawn(function()
                 while getgenv().AllModImActive do
-                    pcall(function()
-                        local charsFolder = Workspace:FindFirstChild("Characters")
-                        if charsFolder then
-                            for _, model in ipairs(charsFolder:GetChildren()) do
-                                if not getgenv().AllModImActive then break end
-                                freezeSingleMobModel(model)
-                            end
-                        end
-                        for _, desc in ipairs(Workspace:GetDescendants()) do
-                            if not getgenv().AllModImActive then break end
-                            if desc:IsA("Model") and isMobOrNpcModel(desc) then
-                                freezeSingleMobModel(desc)
-                            end
-                        end
-                    end)
-                    task.wait(0.25)
+                    pcall(scanAllModImInChunks)
+                    task.wait(0.75)
                 end
+                disconnectAllModImListeners()
                 allModImRunning = false
             end)
         end
     else
+        disconnectAllModImListeners()
         restoreAllFrozenMobs()
     end
 
@@ -1070,338 +1191,6 @@ local function setTreeKillAura(state)
 	end
 end
 
--- =========================================================
--- HIỆN HP CÂY Ở THÂN CÂY (BILLBOARDGUI + ĐỌC HP ĐA NGUỒN)
--- =========================================================
-local TREE_HP_MAX_DISTANCE = 120
-local TREE_HP_MAX_TARGETS = 5
-local TREE_HP_REFRESH_INTERVAL = 0.2
-local TREE_HP_GUI_NAME = "HKM_TreeHpBillboard"
-
-getgenv().TreeHpDisplayActive = false
-local treeHpDisplayRunning = false
-local treeHpBillboards = {}
-
-local function clearAllTreeHpBillboards()
-	for model, bb in pairs(treeHpBillboards) do
-		if bb then
-			pcall(function()
-				bb:Destroy()
-			end)
-		end
-		treeHpBillboards[model] = nil
-	end
-	table.clear(treeHpBillboards)
-end
-
-local function getTreeTrunkPart(treeModel)
-	if not treeModel or not treeModel.Parent then
-		return nil
-	end
-	if treeModel:IsA("BasePart") then
-		return treeModel
-	end
-	if treeModel:IsA("Model") then
-		local trunk = treeModel:FindFirstChild("Trunk")
-		if trunk and trunk:IsA("BasePart") then
-			return trunk
-		end
-		for _, child in ipairs(treeModel:GetChildren()) do
-			if child:IsA("BasePart") then
-				local cn = tostring(child.Name):lower()
-				if cn:find("trunk", 1, true) or cn:find("wood", 1, true) then
-					return child
-				end
-			end
-		end
-		if treeModel.PrimaryPart and treeModel.PrimaryPart:IsA("BasePart") then
-			return treeModel.PrimaryPart
-		end
-		return treeModel:FindFirstChildWhichIsA("BasePart", true)
-	end
-	return nil
-end
-
-local function extractTreeHealthValues(treeModel, trunkPart)
-	local targets = { treeModel }
-	if trunkPart and trunkPart ~= treeModel then
-		table.insert(targets, trunkPart)
-	end
-
-	local hpAttrKeys = { "Health", "HP", "Hp", "CurrentHealth", "CurrentHP", "TreeHealth", "Durability" }
-	local maxAttrKeys = { "MaxHealth", "MaxHP", "MaxHp", "MaxTreeHealth", "MaxDurability" }
-
-	for _, inst in ipairs(targets) do
-		if inst and inst.Parent then
-			local curHp, maxHp = nil, nil
-			for _, k in ipairs(hpAttrKeys) do
-				local v = inst:GetAttribute(k)
-				if type(v) == "number" then
-					curHp = v
-					break
-				end
-			end
-			for _, k in ipairs(maxAttrKeys) do
-				local v = inst:GetAttribute(k)
-				if type(v) == "number" then
-					maxHp = v
-					break
-				end
-			end
-			if curHp ~= nil then
-				return curHp, maxHp
-			end
-
-			for _, child in ipairs(inst:GetChildren()) do
-				if child:IsA("NumberValue") or child:IsA("IntValue") then
-					local cn = child.Name:lower()
-					if cn == "health" or cn == "hp" or cn == "currenthealth" or cn == "treehealth" or cn == "durability" then
-						curHp = child.Value
-					elseif cn == "maxhealth" or cn == "maxhp" or cn == "maxtreehealth" or cn == "maxdurability" then
-						maxHp = child.Value
-					end
-				end
-			end
-			if curHp ~= nil then
-				return curHp, maxHp
-			end
-		end
-	end
-
-	return nil, nil
-end
-
-local function isTreeTrunkInLineOfSight(trunkPart, treeModel)
-	if not trunkPart or not trunkPart.Parent then
-		return false
-	end
-	local cam = Workspace.CurrentCamera or Camera
-	if not cam then
-		return false
-	end
-
-	local targetPos = trunkPart.Position
-	local viewPt, onScreen = cam:WorldToViewportPoint(targetPos)
-	if not onScreen or viewPt.Z <= 0 then
-		return false
-	end
-
-	local rayOrigin = cam.CFrame.Position
-	local rayVec = targetPos - rayOrigin
-	local dist = rayVec.Magnitude
-	if dist <= 0.01 then
-		return true
-	end
-
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	local ignoreList = {}
-	if LocalPlayer.Character then
-		table.insert(ignoreList, LocalPlayer.Character)
-	end
-	if treeModel then
-		table.insert(ignoreList, treeModel)
-	end
-	params.FilterDescendantsInstances = ignoreList
-
-	local hit = Workspace:Raycast(rayOrigin, rayVec.Unit * dist, params)
-	if not hit then
-		return true
-	end
-	if hit.Instance == trunkPart or (treeModel and hit.Instance:IsDescendantOf(treeModel)) then
-		return true
-	end
-	return false
-end
-
-local function updateSingleTreeHpBillboard(treeModel, trunkPart)
-	if not treeModel or not treeModel.Parent or not trunkPart or not trunkPart.Parent then
-		return
-	end
-
-	local bb = treeHpBillboards[treeModel]
-	if not bb or not bb.Parent or bb.Adornee ~= trunkPart then
-		if bb then
-			pcall(function()
-				bb:Destroy()
-			end)
-		end
-		local existing = trunkPart:FindFirstChild(TREE_HP_GUI_NAME)
-		if existing then
-			pcall(function()
-				existing:Destroy()
-			end)
-		end
-
-		bb = Instance.new("BillboardGui")
-		bb.Name = TREE_HP_GUI_NAME
-		bb.Adornee = trunkPart
-		bb.Size = UDim2.fromOffset(115, 32)
-		bb.StudsOffset = Vector3.new(0, 1.5, 0)
-		bb.AlwaysOnTop = true
-		bb.MaxDistance = TREE_HP_MAX_DISTANCE
-		bb.Parent = trunkPart
-
-		local bg = Instance.new("Frame")
-		bg.Name = "Bg"
-		bg.Size = UDim2.fromScale(1, 1)
-		bg.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
-		bg.BackgroundTransparency = 0.22
-		bg.BorderSizePixel = 0
-		bg.Parent = bb
-
-		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(0, 6)
-		corner.Parent = bg
-
-		local stroke = Instance.new("UIStroke")
-		stroke.Thickness = 1.2
-		stroke.Color = Color3.fromRGB(0, 0, 0)
-		stroke.Parent = bg
-
-		local barBg = Instance.new("Frame")
-		barBg.Name = "BarBg"
-		barBg.Size = UDim2.new(1, -10, 0, 5)
-		barBg.Position = UDim2.new(0, 5, 1, -8)
-		barBg.BackgroundColor3 = Color3.fromRGB(45, 48, 58)
-		barBg.BorderSizePixel = 0
-		barBg.Parent = bg
-
-		local barFill = Instance.new("Frame")
-		barFill.Name = "BarFill"
-		barFill.Size = UDim2.fromScale(1, 1)
-		barFill.BackgroundColor3 = Color3.fromRGB(68, 214, 114)
-		barFill.BorderSizePixel = 0
-		barFill.Parent = barBg
-
-		local lbl = Instance.new("TextLabel")
-		lbl.Name = "HpLabel"
-		lbl.Size = UDim2.new(1, -8, 0, 18)
-		lbl.Position = UDim2.fromOffset(4, 2)
-		lbl.BackgroundTransparency = 1
-		lbl.Font = Enum.Font.GothamBold
-		lbl.TextSize = 11
-		lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-		lbl.TextStrokeTransparency = 0.35
-		lbl.Text = "HP: ?"
-		lbl.Parent = bg
-
-		treeHpBillboards[treeModel] = bb
-	end
-
-	local curHp, maxHp = extractTreeHealthValues(treeModel, trunkPart)
-	local bg = bb:FindFirstChild("Bg")
-	local lbl = bg and bg:FindFirstChild("HpLabel")
-	local barBg = bg and bg:FindFirstChild("BarBg")
-	local barFill = barBg and barBg:FindFirstChild("BarFill")
-
-	if curHp ~= nil then
-		local curInt = math.max(0, math.floor(curHp + 0.5))
-		if maxHp and maxHp > 0 then
-			local maxInt = math.max(1, math.floor(maxHp + 0.5))
-			local ratio = math.clamp(curHp / maxHp, 0, 1)
-			if lbl then
-				lbl.Text = string.format("HP: %d / %d", curInt, maxInt)
-			end
-			if barFill then
-				barFill.Size = UDim2.fromScale(ratio, 1)
-				if ratio > 0.5 then
-					barFill.BackgroundColor3 = Color3.fromRGB(68, 214, 114)
-				elseif ratio > 0.25 then
-					barFill.BackgroundColor3 = Color3.fromRGB(245, 190, 55)
-				else
-					barFill.BackgroundColor3 = Color3.fromRGB(235, 72, 72)
-				end
-			end
-		else
-			if lbl then
-				lbl.Text = string.format("HP: %d", curInt)
-			end
-			if barFill then
-				barFill.Size = UDim2.fromScale(curInt > 0 and 1 or 0, 1)
-				barFill.BackgroundColor3 = Color3.fromRGB(68, 214, 114)
-			end
-		end
-	else
-		if lbl then
-			lbl.Text = "HP: N/A"
-		end
-		if barFill then
-			barFill.Size = UDim2.fromScale(1, 1)
-			barFill.BackgroundColor3 = Color3.fromRGB(115, 165, 245)
-		end
-	end
-end
-
-local function setTreeHpDisplay(state)
-	local nextState = (state == true)
-	getgenv().TreeHpDisplayActive = nextState
-	if type(refreshAllFloatingButtons) == "function" then
-		refreshAllFloatingButtons()
-	end
-	if not nextState then
-		clearAllTreeHpBillboards()
-		return
-	end
-	if not treeHpDisplayRunning then
-		treeHpDisplayRunning = true
-		refreshTreeKillAuraCache(true)
-		task.spawn(function()
-			while getgenv().TreeHpDisplayActive do
-				pcall(function()
-					local char = LocalPlayer.Character
-					local hrp = char and char:FindFirstChild("HumanoidRootPart")
-					local originPos = hrp and hrp.Position
-					local pool = refreshTreeKillAuraCache(false)
-					local candidates = {}
-					local visibleSet = {}
-
-					for _, model in ipairs(pool) do
-						if model and model.Parent then
-							local trunk = getTreeTrunkPart(model)
-							if trunk and trunk.Parent then
-								local dist = originPos and (trunk.Position - originPos).Magnitude or 0
-								if dist <= TREE_HP_MAX_DISTANCE and isTreeTrunkInLineOfSight(trunk, model) then
-									table.insert(candidates, {
-										model = model,
-										trunk = trunk,
-										dist = dist,
-									})
-								end
-							end
-						end
-					end
-
-					table.sort(candidates, function(a, b)
-						return a.dist < b.dist
-					end)
-
-					local limit = math.min(#candidates, TREE_HP_MAX_TARGETS)
-					for i = 1, limit do
-						local item = candidates[i]
-						visibleSet[item.model] = true
-						updateSingleTreeHpBillboard(item.model, item.trunk)
-					end
-
-					for model, bb in pairs(treeHpBillboards) do
-						if not visibleSet[model] or not model or not model.Parent then
-							if bb then
-								pcall(function()
-									bb:Destroy()
-								end)
-							end
-							treeHpBillboards[model] = nil
-						end
-					end
-				end)
-				task.wait(TREE_HP_REFRESH_INTERVAL)
-			end
-			clearAllTreeHpBillboards()
-			treeHpDisplayRunning = false
-		end)
-	end
-end
-
 safeCall(Tabs.Main, "Section", { Title = "Kill Aura (Tối Đa 150)" })
 
 safeCall(Tabs.Main, "Toggle", {
@@ -1428,15 +1217,6 @@ safeCall(Tabs.Main, "Toggle", {
         setTreeKillAura(state)
     end
 })
-
-safeCall(Tabs.Main, "Toggle", {
-    Title = "Hiện HP Cây",
-    Default = false,
-    Callback = function(state)
-        setTreeHpDisplay(state)
-    end
-})
-
 
 safeCall(Tabs.Main, "Section", { Title = "NPC God Mode" })
 
@@ -2778,14 +2558,6 @@ function KhacTab:Init(root)
 			end)
 		end
 
-		local function isProtectedBillboard(o)
-			if not o or not o.Parent then return false end
-			if o.Name == "HKM_TreeHpBillboard" or o:FindFirstAncestor("HKM_TreeHpBillboard") then
-				return true
-			end
-			return false
-		end
-
 		local function reduceObjectGraphics(o)
 			if not alive or not o or not o.Parent then return end
 			if seenObjs[o] then return end
@@ -2827,7 +2599,7 @@ function KhacTab:Init(root)
 					o:Destroy()
 				end)
 			elseif o:IsA("BillboardGui") or o:IsA("SurfaceGui") then
-				if not isProtectedBillboard(o) and o.Enabled then
+				if o.Enabled then
 					recordProp(o, "Enabled", true)
 					o.Enabled = false
 				end
@@ -3211,13 +2983,6 @@ local floatDefinitions = {
         setState = function(state) getgenv().AutoPlantSaplings = (state == true); refreshAllFloatingButtons() end
     },
     {
-        id = "TreeHpDisplay",
-        label = "Hiện HP Cây",
-        defaultPos = UDim2.fromOffset(350, 370),
-        getState = function() return getgenv().TreeHpDisplayActive == true end,
-        setState = function(state) setTreeHpDisplay(state == true) end
-    },
-    {
         id = "AutoFuelCampfire",
         label = "Châm Lửa Trại",
         defaultPos = UDim2.fromOffset(215, 70),
@@ -3490,7 +3255,6 @@ local function turnOffAllFeaturesOnExit()
     getgenv().AutoDaysAutoCookEnabled = false
     getgenv().KillAuraActive = false
     getgenv().TreeKillAuraActive = false
-    setTreeHpDisplay(false)
     hitboxSettings.Wolf = false
     hitboxSettings.Bunny = false
     hitboxSettings.Cultist = false
