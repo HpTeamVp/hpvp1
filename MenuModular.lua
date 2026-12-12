@@ -2973,13 +2973,6 @@ local floatDefinitions = {
         setState = function(state) setKillAura(state == true) end
     },
     {
-        id = "KillAuraNoId",
-        label = "Kill Aura No ID",
-        defaultPos = UDim2.fromOffset(215, 420),
-        getState = function() return getgenv().KillAuraNoIdTestActive == true end,
-        setState = function(state) setKillAuraNoIdTest(state == true) end
-    },
-    {
         id = "TreeKillAura",
         label = "Kill Aura Cây",
         defaultPos = UDim2.fromOffset(215, 370),
@@ -3257,11 +3250,6 @@ end
 
 -- Đồng bộ giao diện nút nổi theo trạng thái mặc định ban đầu của các chức năng
 refreshAllFloatingButtons()
-
--- Hiển thị sẵn nút nổi riêng cho Kill Aura No ID để test trực tiếp trên màn hình
-if FloatingRegistry["KillAuraNoId"] then
-    FloatingRegistry["KillAuraNoId"].setFloatingVisible(true)
-end
 
 -- =========================================================
 -- TỰ ĐỘNG TẮT TẤT CẢ CHỨC NĂNG KHI ẤN THOÁT MENU (KHÔNG BÁO KHI THU NHỎ -)
