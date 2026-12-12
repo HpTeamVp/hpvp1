@@ -1209,7 +1209,7 @@ end)
 
 safeCall(Tabs.Main, "Section", { Title = "Tự Động Châm Lửa Trại" })
 
-local CAMPFIRE_FUEL_ITEMS = {"Log", "Coal", "Fuel Canister", "Oil Barrel", "Biofuel"}
+local CAMPFIRE_FUEL_ITEMS = {"Log", "Coal", "Fuel Canister", "Oil Barrel", "Biofuel", "Crossbow Cultist", "Cultist"}
 getgenv().AutoFuelCampfireList = {}
 getgenv().AutoFuelCampfireOn = false
 
@@ -1805,7 +1805,7 @@ safeCall(Tabs.Bring, "Button", {
 safeCall(Tabs.Hitbox, "Section", { Title = "Mở Rộng Vùng Đánh Quái" })
 
 local hitboxSettings = {
-    Wolf = false, Bunny = false, Cultist = false, Bear = false,
+    Wolf = false, Bunny = false, Cultist = false, CrossbowCultist = false, Bear = false,
     PolarBear = false, ArcticFox = false, Mammoth = false, Alien = false,
     AlienElite = false, Show = false, Size = 10
 }
@@ -1818,6 +1818,7 @@ local function updateHitboxForModel(model)
         (hitboxSettings.Wolf and (name:find("wolf") or name:find("alpha"))) or
         (hitboxSettings.Bunny and name:find("bunny")) or
         (hitboxSettings.Cultist and (name:find("cultist") or name:find("cross"))) or
+        (hitboxSettings.CrossbowCultist and (name:find("crossbow") or name:find("cross"))) or
         (hitboxSettings.Bear and name:find("bear")) or
         (hitboxSettings.PolarBear and name:find("polar")) or
         (hitboxSettings.ArcticFox and (name:find("arctic") or name:find("fox"))) or
@@ -1852,6 +1853,7 @@ end)
 safeCall(Tabs.Hitbox, "Toggle", {Title = "Mở Rộng Hitbox Sói", Default = false, Callback = function(val) hitboxSettings.Wolf = val; refreshAllFloatingButtons() end})
 safeCall(Tabs.Hitbox, "Toggle", {Title = "Mở Rộng Hitbox Thỏ", Default = false, Callback = function(val) hitboxSettings.Bunny = val; refreshAllFloatingButtons() end})
 safeCall(Tabs.Hitbox, "Toggle", {Title = "Mở Rộng Hitbox Giáo Đồ", Default = false, Callback = function(val) hitboxSettings.Cultist = val; refreshAllFloatingButtons() end})
+safeCall(Tabs.Hitbox, "Toggle", {Title = "Mở Rộng Hitbox Giáo Đồ Nỏ", Default = false, Callback = function(val) hitboxSettings.CrossbowCultist = val; refreshAllFloatingButtons() end})
 safeCall(Tabs.Hitbox, "Toggle", {Title = "Mở Rộng Hitbox Gấu", Default = false, Callback = function(val) hitboxSettings.Bear = val; refreshAllFloatingButtons() end})
 safeCall(Tabs.Hitbox, "Toggle", {Title = "Mở Rộng Hitbox Gấu Bắc Cực", Default = false, Callback = function(val) hitboxSettings.PolarBear = val; refreshAllFloatingButtons() end})
 safeCall(Tabs.Hitbox, "Toggle", {Title = "Mở Rộng Hitbox Cáo Tuyết", Default = false, Callback = function(val) hitboxSettings.ArcticFox = val; refreshAllFloatingButtons() end})
@@ -2976,6 +2978,13 @@ local floatDefinitions = {
         setState = function(state) hitboxSettings.Cultist = (state == true); refreshAllFloatingButtons() end
     },
     {
+        id = "HitboxCrossbowCultist",
+        label = "Hitbox Giáo Đồ Nỏ",
+        defaultPos = UDim2.fromOffset(485, 370),
+        getState = function() return hitboxSettings.CrossbowCultist == true end,
+        setState = function(state) hitboxSettings.CrossbowCultist = (state == true); refreshAllFloatingButtons() end
+    },
+    {
         id = "HitboxBear",
         label = "Hitbox Gấu",
         defaultPos = UDim2.fromOffset(350, 170),
@@ -3175,6 +3184,7 @@ local function turnOffAllFeaturesOnExit()
     hitboxSettings.Wolf = false
     hitboxSettings.Bunny = false
     hitboxSettings.Cultist = false
+    hitboxSettings.CrossbowCultist = false
     hitboxSettings.Bear = false
     hitboxSettings.PolarBear = false
     hitboxSettings.ArcticFox = false
