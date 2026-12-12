@@ -606,14 +606,14 @@ local function setKillAuraRadius(val)
 end
 
 -- =========================================================
--- KILL AURA CÂY (NO-HOLD, LỌC AXE, TỰ TĂNG ID, TỐI ƯU CHỐNG DELAY MÀN)
+-- KILL AURA CÂY (NO-HOLD, LỌC AXE, TỰ TĂNG ID, MƯỢT MÀN TỐI ĐA)
 -- =========================================================
-local TREE_MAX_RANGE = 120
-local TREE_MAX_TARGETS = 3
-local TREE_LOOP_DELAY = 0.09
-local TREE_CACHE_INTERVAL = 1.6
-local TREE_MIN_FORCE_RESCAN = 1.2
-local TREE_MAX_INFLIGHT = 6
+local TREE_MAX_RANGE = 115
+local TREE_MAX_TARGETS = 2
+local TREE_LOOP_DELAY = 0.14
+local TREE_CACHE_INTERVAL = 2.8
+local TREE_MIN_FORCE_RESCAN = 2.0
+local TREE_MAX_INFLIGHT = 3
 local TREE_ID_SUFFIX = "_8982038982"
 
 getgenv().TreeKillAuraActive = false
@@ -689,7 +689,7 @@ local function fakeEquipTreeAxe(equipRemote, axeObj)
 		return
 	end
 	local now = os.clock()
-	if axeObj == lastTreeEquippedAxe and (now - lastTreeEquipTime) < 1.5 then
+	if axeObj == lastTreeEquippedAxe and (now - lastTreeEquipTime) < 2.0 then
 		return
 	end
 	lastTreeEquippedAxe = axeObj
@@ -794,7 +794,7 @@ local function refreshTreeKillAuraCache(force)
 	for _, root in ipairs(roots) do
 		for _, desc in ipairs(root:GetDescendants()) do
 			step += 1
-			if step >= 300 then
+			if step >= 120 then
 				step = 0
 				task.wait()
 			end
@@ -831,14 +831,16 @@ local function getNearestTreeKillAuraTargets(originPos, maxDist, maxCount)
 		return {}
 	end
 	local found = {}
+	local sqMaxDist = maxDist * maxDist
 
 	for _, model in ipairs(pool) do
 		if model and model.Parent then
 			local cf = getTreeKillAuraPivotCFrame(model)
 			if cf then
-				local dist = (cf.Position - originPos).Magnitude
-				if dist <= maxDist then
-					table.insert(found, { model = model, cf = cf, dist = dist })
+				local delta = cf.Position - originPos
+				local sqDist = delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z
+				if sqDist <= sqMaxDist then
+					table.insert(found, { model = model, cf = cf, dist = math.sqrt(sqDist) })
 				end
 			end
 		end
@@ -878,37 +880,39 @@ local function setTreeKillAura(state)
 		task.spawn(function()
 			while getgenv().TreeKillAuraActive do
 				pcall(function()
-					local char = LocalPlayer.Character
-					local hrp = char and char:FindFirstChild("HumanoidRootPart")
-					local dmgRemote, equipRemote = getTreeKillAuraRemotes()
-					if hrp and hrp:IsA("BasePart") and dmgRemote then
-						local axeObj = findTreeAxeObj()
-						if axeObj then
-							fakeEquipTreeAxe(equipRemote, axeObj)
-							local targets = getNearestTreeKillAuraTargets(hrp.Position, TREE_MAX_RANGE, TREE_MAX_TARGETS)
-							for _, entry in ipairs(targets) do
-								if not getgenv().TreeKillAuraActive then
-									break
-								end
-								if treeInFlightCalls >= TREE_MAX_INFLIGHT then
-									break
-								end
-								if entry.model and entry.model.Parent then
-									local dmgId = nextTreeDamageId()
-									local hitCf = buildTreeNearHitCFrame(entry.cf, hrp)
-									treeInFlightCalls += 1
-									task.spawn(function()
-										pcall(function()
-											dmgRemote:InvokeServer(
-												entry.model,
-												axeObj,
-												dmgId,
-												hitCf,
-												false
-											)
+					if treeInFlightCalls < TREE_MAX_INFLIGHT then
+						local char = LocalPlayer.Character
+						local hrp = char and char:FindFirstChild("HumanoidRootPart")
+						local dmgRemote, equipRemote = getTreeKillAuraRemotes()
+						if hrp and hrp:IsA("BasePart") and dmgRemote then
+							local axeObj = findTreeAxeObj()
+							if axeObj then
+								fakeEquipTreeAxe(equipRemote, axeObj)
+								local targets = getNearestTreeKillAuraTargets(hrp.Position, TREE_MAX_RANGE, TREE_MAX_TARGETS)
+								for _, entry in ipairs(targets) do
+									if not getgenv().TreeKillAuraActive then
+										break
+									end
+									if treeInFlightCalls >= TREE_MAX_INFLIGHT then
+										break
+									end
+									if entry.model and entry.model.Parent then
+										local dmgId = nextTreeDamageId()
+										local hitCf = buildTreeNearHitCFrame(entry.cf, hrp)
+										treeInFlightCalls += 1
+										task.spawn(function()
+											pcall(function()
+												dmgRemote:InvokeServer(
+													entry.model,
+													axeObj,
+													dmgId,
+													hitCf,
+													false
+												)
+											end)
+											treeInFlightCalls = math.max(0, treeInFlightCalls - 1)
 										end)
-										treeInFlightCalls = math.max(0, treeInFlightCalls - 1)
-									end)
+									end
 								end
 							end
 						end
