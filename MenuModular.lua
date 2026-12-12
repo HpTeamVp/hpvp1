@@ -204,7 +204,7 @@ local function makeFreeDraggable(guiObject, onFinishDrag)
     end)
 
     guiObject.InputChanged:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType.Touch then
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
             if dragging and (activeInput == nil or activeInput == input) then
                 activeInput = input
             end
@@ -1628,11 +1628,12 @@ safeCall(Tabs.Main, "Toggle", {
 })
 
 -- =========================================================
--- AUTO CỨU NGƯỜI KHÁC (TĂNG TỐC LẤY BANDAGE / MEDKIT + CỨU NHANH)
+-- AUTO CỨU NGƯỜI KHÁC (QUÉT & LẤY BĂNG GẠT TOÀN MAP KHÔNG GIỚI HẠN)
 -- =========================================================
 getgenv().AutoRevivePlayersActive = false
 local autoReviveRunning = false
 local autoReviveSignalConn = nil
+local autoReviveItemConn = nil
 local autoReviveBurstToken = 0
 
 local REVIVE_PRIORITY_NAMES = { "Bandage", "MedKit" }
@@ -1640,6 +1641,16 @@ local REVIVE_PRIORITY_NAMES = { "Bandage", "MedKit" }
 local function isReviveItemName(name)
     local lower = tostring(name or ""):lower()
     return lower:find("bandage", 1, true) ~= nil or lower:find("medkit", 1, true) ~= nil
+end
+
+local function isValidReviveItemInstance(obj)
+    if not obj or not obj.Parent then
+        return false
+    end
+    if not isReviveItemName(obj.Name) then
+        return false
+    end
+    return obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Folder") or obj:IsA("Configuration") or obj:IsA("Accessory")
 end
 
 local function hasReviveItemInBag()
@@ -1665,74 +1676,165 @@ local function hasReviveItemInBag()
     return false
 end
 
-local function findFastReviveCandidate()
+local function scoreReviveItem(obj)
+    local name = tostring(obj and obj.Name or "")
+    local lower = name:lower()
+    local score = 100
+    if name == "Bandage" then
+        score = 1
+    elseif name == "MedKit" then
+        score = 2
+    elseif lower:find("bandage", 1, true) then
+        score = 5
+    elseif lower:find("medkit", 1, true) then
+        score = 6
+    end
+    if obj and obj.Parent == ReplicatedStorage:FindFirstChild("TempStorage") then
+        score -= 1
+    end
+    return score
+end
+
+local function collectFullMapReviveCandidates()
+    local candidates = {}
+    local seen = {}
+
+    local function tryAdd(obj)
+        if obj and obj.Parent and not seen[obj] and isValidReviveItemInstance(obj) then
+            seen[obj] = true
+            table.insert(candidates, {
+                obj = obj,
+                prio = scoreReviveItem(obj),
+            })
+        end
+    end
+
     local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
     if tempStorage then
         for _, exactName in ipairs(REVIVE_PRIORITY_NAMES) do
-            local direct = tempStorage:FindFirstChild(exactName)
-            if direct and direct.Parent then
-                return direct
-            end
-        end
-        for _, child in ipairs(tempStorage:GetChildren()) do
-            if child and child.Parent and isReviveItemName(child.Name) then
-                return child
-            end
+            tryAdd(tempStorage:FindFirstChild(exactName))
         end
         for _, desc in ipairs(tempStorage:GetDescendants()) do
-            if desc and desc.Parent and isReviveItemName(desc.Name) then
-                return desc
-            end
+            tryAdd(desc)
         end
     end
 
     local itemsFolder = Workspace:FindFirstChild("Items")
     if itemsFolder then
         for _, exactName in ipairs(REVIVE_PRIORITY_NAMES) do
-            local direct = itemsFolder:FindFirstChild(exactName)
-            if direct and direct.Parent then
-                return direct
-            end
+            tryAdd(itemsFolder:FindFirstChild(exactName))
         end
-        for _, child in ipairs(itemsFolder:GetChildren()) do
-            if child and child.Parent and isReviveItemName(child.Name) then
-                return child
+        for _, desc in ipairs(itemsFolder:GetDescendants()) do
+            tryAdd(desc)
+        end
+    end
+
+    local mapFolder = Workspace:FindFirstChild("Map")
+    if mapFolder then
+        for _, desc in ipairs(mapFolder:GetDescendants()) do
+            tryAdd(desc)
+        end
+    end
+
+    local charsFolder = Workspace:FindFirstChild("Characters")
+    if charsFolder then
+        for _, desc in ipairs(charsFolder:GetDescendants()) do
+            if not desc:IsDescendantOf(LocalPlayer.Character or script) then
+                tryAdd(desc)
             end
         end
     end
 
-    return nil
+    for _, desc in ipairs(Workspace:GetDescendants()) do
+        if desc:IsDescendantOf(LocalPlayer.Character or script) then
+            continue
+        end
+        if itemsFolder and desc:IsDescendantOf(itemsFolder) then
+            continue
+        end
+        if mapFolder and desc:IsDescendantOf(mapFolder) then
+            continue
+        end
+        if charsFolder and desc:IsDescendantOf(charsFolder) then
+            continue
+        end
+        tryAdd(desc)
+    end
+
+    table.sort(candidates, function(a, b)
+        if a.prio ~= b.prio then
+            return a.prio < b.prio
+        end
+        return tostring(a.obj.Name) < tostring(b.obj.Name)
+    end)
+
+    local ordered = {}
+    for _, entry in ipairs(candidates) do
+        table.insert(ordered, entry.obj)
+    end
+    return ordered
 end
 
-local function fastPullReviveItem(requestHotbar, candidate)
-    if not requestHotbar or not candidate or not candidate.Parent then
+local function fastPullReviveItem(remoteEvents, candidate)
+    if not candidate or not candidate.Parent then
         return
     end
-    if requestHotbar:IsA("RemoteFunction") then
-        task.spawn(function()
-            pcall(function()
-                requestHotbar:InvokeServer(candidate)
+    local requestHotbar = remoteEvents and remoteEvents:FindFirstChild("RequestHotbarItem")
+    local startDrag = remoteEvents and remoteEvents:FindFirstChild("RequestStartDraggingItem")
+    local stopDrag = remoteEvents and remoteEvents:FindFirstChild("StopDraggingItem")
+
+    if requestHotbar then
+        if requestHotbar:IsA("RemoteFunction") then
+            task.spawn(function()
+                pcall(function()
+                    requestHotbar:InvokeServer(candidate)
+                end)
             end)
-        end)
-    elseif requestHotbar:IsA("RemoteEvent") then
+        elseif requestHotbar:IsA("RemoteEvent") then
+            pcall(function()
+                requestHotbar:FireServer(candidate)
+            end)
+        end
+    end
+
+    if startDrag and startDrag:IsA("RemoteEvent") then
         pcall(function()
-            requestHotbar:FireServer(candidate)
+            startDrag:FireServer(candidate)
+        end)
+    end
+    if stopDrag and stopDrag:IsA("RemoteEvent") then
+        pcall(function()
+            stopDrag:FireServer(candidate)
         end)
     end
 end
 
 local function findAllDownedBodies()
     local found = {}
-    local charsFolder = Workspace:FindFirstChild("Characters")
-    if not charsFolder then
-        return found
-    end
+    local seen = {}
     local selfBodyName = LocalPlayer.Name .. " Body"
-    for _, child in ipairs(charsFolder:GetChildren()) do
-        if child and child.Parent and child.Name ~= selfBodyName and child.Name:sub(-5) == " Body" then
-            table.insert(found, child)
+
+    local function tryBody(obj)
+        if obj and obj.Parent and not seen[obj] and obj.Name ~= selfBodyName and obj.Name:sub(-5) == " Body" then
+            seen[obj] = true
+            table.insert(found, obj)
         end
     end
+
+    local charsFolder = Workspace:FindFirstChild("Characters")
+    if charsFolder then
+        for _, child in ipairs(charsFolder:GetChildren()) do
+            tryBody(child)
+        end
+        for _, desc in ipairs(charsFolder:GetDescendants()) do
+            tryBody(desc)
+        end
+    end
+
+    for _, desc in ipairs(Workspace:GetDescendants()) do
+        tryBody(desc)
+    end
+
     return found
 end
 
@@ -1746,10 +1848,16 @@ local function reviveSingleBodyFast(body, remoteEvents)
     end
 
     if not hasReviveItemInBag() then
-        local requestHotbar = remoteEvents:FindFirstChild("RequestHotbarItem")
-        local candidate = findFastReviveCandidate()
-        if requestHotbar and candidate then
-            fastPullReviveItem(requestHotbar, candidate)
+        local candidates = collectFullMapReviveCandidates()
+        local maxTry = math.min(#candidates, 5)
+        for i = 1, maxTry do
+            local cand = candidates[i]
+            if cand and cand.Parent then
+                fastPullReviveItem(remoteEvents, cand)
+            end
+        end
+
+        if maxTry > 0 then
             local deadline = os.clock() + 0.25
             while getgenv().AutoRevivePlayersActive and body.Parent and os.clock() < deadline do
                 if hasReviveItemInBag() then
@@ -1786,27 +1894,48 @@ local function runAutoReviveBurst(token)
     end
 end
 
-local function bindDownedBodyFastWatcher()
+local function disconnectAutoReviveWatchers()
     if autoReviveSignalConn then
         pcall(function() autoReviveSignalConn:Disconnect() end)
         autoReviveSignalConn = nil
     end
-    local charsFolder = Workspace:FindFirstChild("Characters")
-    if charsFolder then
-        autoReviveSignalConn = charsFolder.ChildAdded:Connect(function(child)
-            if getgenv().AutoRevivePlayersActive and child and child:IsA("Instance") then
-                local selfBodyName = LocalPlayer.Name .. " Body"
-                if child.Name ~= selfBodyName and child.Name:sub(-5) == " Body" then
-                    autoReviveBurstToken += 1
-                    local tok = autoReviveBurstToken
-                    task.spawn(function()
-                        task.wait(0.02)
-                        runAutoReviveBurst(tok)
-                    end)
-                end
-            end
-        end)
+    if autoReviveItemConn then
+        pcall(function() autoReviveItemConn:Disconnect() end)
+        autoReviveItemConn = nil
     end
+end
+
+local function bindDownedBodyFastWatcher()
+    disconnectAutoReviveWatchers()
+
+    local selfBodyName = LocalPlayer.Name .. " Body"
+    local charsFolder = Workspace:FindFirstChild("Characters")
+    local watchTarget = charsFolder or Workspace
+
+    autoReviveSignalConn = watchTarget.DescendantAdded:Connect(function(desc)
+        if getgenv().AutoRevivePlayersActive and desc and desc.Name ~= selfBodyName and desc.Name:sub(-5) == " Body" then
+            autoReviveBurstToken += 1
+            local tok = autoReviveBurstToken
+            task.spawn(function()
+                task.wait(0.02)
+                runAutoReviveBurst(tok)
+            end)
+        end
+    end)
+
+    autoReviveItemConn = Workspace.DescendantAdded:Connect(function(desc)
+        if getgenv().AutoRevivePlayersActive and desc and isReviveItemName(desc.Name) then
+            local bodies = findAllDownedBodies()
+            if #bodies > 0 then
+                autoReviveBurstToken += 1
+                local tok = autoReviveBurstToken
+                task.spawn(function()
+                    task.wait(0.02)
+                    runAutoReviveBurst(tok)
+                end)
+            end
+        end
+    end)
 end
 
 local function setAutoRevivePlayers(state)
@@ -1818,10 +1947,7 @@ local function setAutoRevivePlayers(state)
     end
 
     if not nextState then
-        if autoReviveSignalConn then
-            pcall(function() autoReviveSignalConn:Disconnect() end)
-            autoReviveSignalConn = nil
-        end
+        disconnectAutoReviveWatchers()
         return
     end
 
@@ -1848,10 +1974,7 @@ local function setAutoRevivePlayers(state)
                     task.wait(0.18)
                 end
             end
-            if autoReviveSignalConn then
-                pcall(function() autoReviveSignalConn:Disconnect() end)
-                autoReviveSignalConn = nil
-            end
+            disconnectAutoReviveWatchers()
             autoReviveRunning = false
         end)
     end
@@ -3498,6 +3621,7 @@ local function turnOffAllFeaturesOnExit()
     AUTO_CONSUME_ENABLED = false
     stopAutoCollect()
     getgenv().AutoRevivePlayersActive = false
+    disconnectAutoReviveWatchers()
     autoOpenChests = false
     autoDaysActive = false
     getgenv().AutoDaysAutoCookEnabled = false
