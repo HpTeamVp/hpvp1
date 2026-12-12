@@ -204,7 +204,7 @@ local function makeFreeDraggable(guiObject, onFinishDrag)
     end)
 
     guiObject.InputChanged:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType.Touch then
             if dragging and (activeInput == nil or activeInput == input) then
                 activeInput = input
             end
@@ -1628,22 +1628,18 @@ safeCall(Tabs.Main, "Toggle", {
 })
 
 -- =========================================================
--- AUTO CỨU NGƯỜI KHÁC (TỰ LẤY BANDAGE / MEDKIT TỪ MAP + CỨU TỪ XA)
+-- AUTO CỨU NGƯỜI KHÁC (TĂNG TỐC LẤY BANDAGE / MEDKIT + CỨU NHANH)
 -- =========================================================
 getgenv().AutoRevivePlayersActive = false
 local autoReviveRunning = false
+local autoReviveSignalConn = nil
+local autoReviveBurstToken = 0
 
-local REVIVE_ITEM_NAMES = { "Bandage", "MedKit" }
-local REVIVE_ITEM_KEYWORDS = { "bandage", "medkit" }
+local REVIVE_PRIORITY_NAMES = { "Bandage", "MedKit" }
 
 local function isReviveItemName(name)
     local lower = tostring(name or ""):lower()
-    for _, kw in ipairs(REVIVE_ITEM_KEYWORDS) do
-        if lower:find(kw, 1, true) then
-            return true
-        end
-    end
-    return false
+    return lower:find("bandage", 1, true) ~= nil or lower:find("medkit", 1, true) ~= nil
 end
 
 local function hasReviveItemInBag()
@@ -1654,8 +1650,13 @@ local function hasReviveItemInBag()
     }
     for _, container in ipairs(containers) do
         if container then
-            for _, child in ipairs(container:GetDescendants()) do
+            for _, child in ipairs(container:GetChildren()) do
                 if isReviveItemName(child.Name) then
+                    return true
+                end
+            end
+            for _, desc in ipairs(container:GetDescendants()) do
+                if isReviveItemName(desc.Name) then
                     return true
                 end
             end
@@ -1664,158 +1665,192 @@ local function hasReviveItemInBag()
     return false
 end
 
-local function collectReviveItemCandidates()
-    local candidates = {}
-    local seen = {}
-
-    local function pushCandidate(obj)
-        if obj and obj.Parent and not seen[obj] and isReviveItemName(obj.Name) then
-            seen[obj] = true
-            table.insert(candidates, obj)
-        end
-    end
-
+local function findFastReviveCandidate()
     local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
     if tempStorage then
-        for _, itemName in ipairs(REVIVE_ITEM_NAMES) do
-            local direct = tempStorage:FindFirstChild(itemName)
-            if direct then
-                pushCandidate(direct)
+        for _, exactName in ipairs(REVIVE_PRIORITY_NAMES) do
+            local direct = tempStorage:FindFirstChild(exactName)
+            if direct and direct.Parent then
+                return direct
+            end
+        end
+        for _, child in ipairs(tempStorage:GetChildren()) do
+            if child and child.Parent and isReviveItemName(child.Name) then
+                return child
             end
         end
         for _, desc in ipairs(tempStorage:GetDescendants()) do
-            pushCandidate(desc)
+            if desc and desc.Parent and isReviveItemName(desc.Name) then
+                return desc
+            end
         end
     end
 
     local itemsFolder = Workspace:FindFirstChild("Items")
     if itemsFolder then
-        for _, itemName in ipairs(REVIVE_ITEM_NAMES) do
-            local direct = itemsFolder:FindFirstChild(itemName)
-            if direct then
-                pushCandidate(direct)
+        for _, exactName in ipairs(REVIVE_PRIORITY_NAMES) do
+            local direct = itemsFolder:FindFirstChild(exactName)
+            if direct and direct.Parent then
+                return direct
             end
         end
         for _, child in ipairs(itemsFolder:GetChildren()) do
-            pushCandidate(child)
-        end
-    end
-
-    return candidates
-end
-
-local function triggerRemoteWithItem(remote, item)
-    if not remote or not item then
-        return false
-    end
-
-    if remote:IsA("RemoteFunction") then
-        local ok = pcall(function()
-            remote:InvokeServer(item)
-        end)
-        if ok then
-            return true
-        end
-        pcall(function()
-            remote:InvokeServer({ item })
-        end)
-        return true
-    elseif remote:IsA("RemoteEvent") then
-        local ok = pcall(function()
-            remote:FireServer(item)
-        end)
-        if ok then
-            return true
-        end
-        pcall(function()
-            remote:FireServer({ item })
-        end)
-        return true
-    end
-
-    return false
-end
-
-local function acquireReviveItemFromMap()
-    if hasReviveItemInBag() then
-        return true
-    end
-
-    local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-    local requestHotbar = remoteEvents and remoteEvents:FindFirstChild("RequestHotbarItem")
-    local equipHandle = remoteEvents and remoteEvents:FindFirstChild("EquipItemHandle")
-    local candidates = collectReviveItemCandidates()
-
-    for _, candidate in ipairs(candidates) do
-        if candidate and candidate.Parent then
-            if requestHotbar then
-                triggerRemoteWithItem(requestHotbar, candidate)
-                task.wait(0.2)
+            if child and child.Parent and isReviveItemName(child.Name) then
+                return child
             end
-
-            if equipHandle and equipHandle:IsA("RemoteEvent") then
-                pcall(function()
-                    equipHandle:FireServer("FireAllClients", candidate)
-                end)
-                task.wait(0.1)
-            end
-
-            if hasReviveItemInBag() then
-                return true
-            end
-        end
-    end
-
-    return hasReviveItemInBag()
-end
-
-local function findDownedPlayerBody()
-    local charsFolder = Workspace:FindFirstChild("Characters")
-    if not charsFolder then
-        return nil
-    end
-
-    local selfBodyName = LocalPlayer.Name .. " Body"
-    for _, child in ipairs(charsFolder:GetChildren()) do
-        if child and child.Parent and child.Name ~= selfBodyName and child.Name:sub(-5) == " Body" then
-            return child
         end
     end
 
     return nil
 end
 
+local function fastPullReviveItem(requestHotbar, candidate)
+    if not requestHotbar or not candidate or not candidate.Parent then
+        return
+    end
+    if requestHotbar:IsA("RemoteFunction") then
+        task.spawn(function()
+            pcall(function()
+                requestHotbar:InvokeServer(candidate)
+            end)
+        end)
+    elseif requestHotbar:IsA("RemoteEvent") then
+        pcall(function()
+            requestHotbar:FireServer(candidate)
+        end)
+    end
+end
+
+local function findAllDownedBodies()
+    local found = {}
+    local charsFolder = Workspace:FindFirstChild("Characters")
+    if not charsFolder then
+        return found
+    end
+    local selfBodyName = LocalPlayer.Name .. " Body"
+    for _, child in ipairs(charsFolder:GetChildren()) do
+        if child and child.Parent and child.Name ~= selfBodyName and child.Name:sub(-5) == " Body" then
+            table.insert(found, child)
+        end
+    end
+    return found
+end
+
+local function reviveSingleBodyFast(body, remoteEvents)
+    if not body or not body.Parent or not remoteEvents then
+        return
+    end
+    local requestRevive = remoteEvents:FindFirstChild("RequestRevivePlayer")
+    if not requestRevive or not requestRevive:IsA("RemoteEvent") then
+        return
+    end
+
+    if not hasReviveItemInBag() then
+        local requestHotbar = remoteEvents:FindFirstChild("RequestHotbarItem")
+        local candidate = findFastReviveCandidate()
+        if requestHotbar and candidate then
+            fastPullReviveItem(requestHotbar, candidate)
+            local deadline = os.clock() + 0.25
+            while getgenv().AutoRevivePlayersActive and body.Parent and os.clock() < deadline do
+                if hasReviveItemInBag() then
+                    break
+                end
+                task.wait(0.02)
+            end
+        end
+    end
+
+    if body.Parent then
+        pcall(function()
+            requestRevive:FireServer(body)
+        end)
+    end
+end
+
+local function runAutoReviveBurst(token)
+    if not getgenv().AutoRevivePlayersActive then
+        return
+    end
+    local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
+    if not remoteEvents then
+        return
+    end
+    local bodies = findAllDownedBodies()
+    for _, body in ipairs(bodies) do
+        if not getgenv().AutoRevivePlayersActive or token ~= autoReviveBurstToken then
+            break
+        end
+        if body and body.Parent then
+            reviveSingleBodyFast(body, remoteEvents)
+        end
+    end
+end
+
+local function bindDownedBodyFastWatcher()
+    if autoReviveSignalConn then
+        pcall(function() autoReviveSignalConn:Disconnect() end)
+        autoReviveSignalConn = nil
+    end
+    local charsFolder = Workspace:FindFirstChild("Characters")
+    if charsFolder then
+        autoReviveSignalConn = charsFolder.ChildAdded:Connect(function(child)
+            if getgenv().AutoRevivePlayersActive and child and child:IsA("Instance") then
+                local selfBodyName = LocalPlayer.Name .. " Body"
+                if child.Name ~= selfBodyName and child.Name:sub(-5) == " Body" then
+                    autoReviveBurstToken += 1
+                    local tok = autoReviveBurstToken
+                    task.spawn(function()
+                        task.wait(0.02)
+                        runAutoReviveBurst(tok)
+                    end)
+                end
+            end
+        end)
+    end
+end
+
 local function setAutoRevivePlayers(state)
     local nextState = (state == true)
     getgenv().AutoRevivePlayersActive = nextState
+    autoReviveBurstToken += 1
     if type(refreshAllFloatingButtons) == "function" then
         refreshAllFloatingButtons()
     end
 
-    if nextState and not autoReviveRunning then
+    if not nextState then
+        if autoReviveSignalConn then
+            pcall(function() autoReviveSignalConn:Disconnect() end)
+            autoReviveSignalConn = nil
+        end
+        return
+    end
+
+    bindDownedBodyFastWatcher()
+
+    if not autoReviveRunning then
         autoReviveRunning = true
         task.spawn(function()
             while getgenv().AutoRevivePlayersActive do
-                local targetBody = findDownedPlayerBody()
-                if targetBody and targetBody.Parent then
-                    local hasItem = acquireReviveItemFromMap()
-                    local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-                    local requestRevive = remoteEvents and remoteEvents:FindFirstChild("RequestRevivePlayer")
-                    if requestRevive and requestRevive:IsA("RemoteEvent") and targetBody.Parent then
-                        if hasItem then
-                            pcall(function()
-                                requestRevive:FireServer(targetBody)
-                            end)
-                        else
-                            pcall(function()
-                                requestRevive:FireServer(targetBody)
-                            end)
+                local tok = autoReviveBurstToken
+                local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
+                local bodies = remoteEvents and findAllDownedBodies() or {}
+                if #bodies > 0 then
+                    for _, body in ipairs(bodies) do
+                        if not getgenv().AutoRevivePlayersActive or tok ~= autoReviveBurstToken then
+                            break
+                        end
+                        if body and body.Parent then
+                            reviveSingleBodyFast(body, remoteEvents)
                         end
                     end
-                    task.wait(0.55)
+                    task.wait(0.08)
                 else
-                    task.wait(0.4)
+                    task.wait(0.18)
                 end
+            end
+            if autoReviveSignalConn then
+                pcall(function() autoReviveSignalConn:Disconnect() end)
+                autoReviveSignalConn = nil
             end
             autoReviveRunning = false
         end)
