@@ -444,6 +444,7 @@ end)
 -- TAB CHÍNH (GODMODE NPC TRÊN FARM CÂY)
 -- =========================================================
 -- =================================================================
+-- =================================================================
 -- KILL AURA (ĐỘC LẬP - TỐI ĐA 150 - KHÔNG ID CỐ ĐỊNH - KHÔNG ƯU TIÊN)
 -- =================================================================
 local killAuraRemoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents") or ReplicatedStorage:WaitForChild("RemoteEvents", 10)
@@ -605,21 +606,25 @@ local function setKillAuraRadius(val)
 end
 
 -- =========================================================
--- KILL AURA CÂY (NO-HOLD, LỌC AXE, TỰ TĂNG ID, CACHE CHỐNG LAG)
+-- KILL AURA CÂY (NO-HOLD, LỌC AXE, TỰ TĂNG ID, TỐI ƯU CHỐNG DELAY MÀN)
 -- =========================================================
 local TREE_MAX_RANGE = 120
-local TREE_MAX_TARGETS = 5
-local TREE_LOOP_DELAY = 0.025
-local TREE_CACHE_INTERVAL = 0.5
+local TREE_MAX_TARGETS = 3
+local TREE_LOOP_DELAY = 0.09
+local TREE_CACHE_INTERVAL = 1.6
+local TREE_MIN_FORCE_RESCAN = 1.2
+local TREE_MAX_INFLIGHT = 6
 local TREE_ID_SUFFIX = "_8982038982"
 
 getgenv().TreeKillAuraActive = false
 local treeKillAuraRunning = false
+local treeScannerRunning = false
 local treeHitCounter = 1
 local cachedTreeTargets = {}
 local lastTreeCacheTime = 0
 local lastTreeEquippedAxe = nil
 local lastTreeEquipTime = 0
+local treeInFlightCalls = 0
 
 local TREE_KILL_AURA_KEYWORDS = {
 	"tree",
@@ -755,8 +760,14 @@ end
 
 local function refreshTreeKillAuraCache(force)
 	local now = os.clock()
-	if not force and (now - lastTreeCacheTime) < TREE_CACHE_INTERVAL and #cachedTreeTargets > 0 then
-		return cachedTreeTargets
+	if force then
+		if (now - lastTreeCacheTime) < TREE_MIN_FORCE_RESCAN and #cachedTreeTargets > 0 then
+			return cachedTreeTargets
+		end
+	else
+		if (now - lastTreeCacheTime) < TREE_CACHE_INTERVAL and #cachedTreeTargets > 0 then
+			return cachedTreeTargets
+		end
 	end
 	lastTreeCacheTime = now
 
@@ -779,8 +790,14 @@ local function refreshTreeKillAuraCache(force)
 		table.insert(roots, Workspace)
 	end
 
+	local step = 0
 	for _, root in ipairs(roots) do
 		for _, desc in ipairs(root:GetDescendants()) do
+			step += 1
+			if step >= 300 then
+				step = 0
+				task.wait()
+			end
 			if not seen[desc] and isTreeKillAuraCandidate(desc) then
 				seen[desc] = true
 				table.insert(list, desc)
@@ -792,8 +809,27 @@ local function refreshTreeKillAuraCache(force)
 	return cachedTreeTargets
 end
 
+local function startTreeCacheWorker()
+	if treeScannerRunning then
+		return
+	end
+	treeScannerRunning = true
+	task.spawn(function()
+		while getgenv().TreeKillAuraActive do
+			pcall(function()
+				refreshTreeKillAuraCache(false)
+			end)
+			task.wait(TREE_CACHE_INTERVAL)
+		end
+		treeScannerRunning = false
+	end)
+end
+
 local function getNearestTreeKillAuraTargets(originPos, maxDist, maxCount)
-	local pool = refreshTreeKillAuraCache(false)
+	local pool = cachedTreeTargets
+	if #pool == 0 then
+		return {}
+	end
 	local found = {}
 
 	for _, model in ipairs(pool) do
@@ -803,21 +839,6 @@ local function getNearestTreeKillAuraTargets(originPos, maxDist, maxCount)
 				local dist = (cf.Position - originPos).Magnitude
 				if dist <= maxDist then
 					table.insert(found, { model = model, cf = cf, dist = dist })
-				end
-			end
-		end
-	end
-
-	if #found == 0 then
-		pool = refreshTreeKillAuraCache(true)
-		for _, model in ipairs(pool) do
-			if model and model.Parent then
-				local cf = getTreeKillAuraPivotCFrame(model)
-				if cf then
-					local dist = (cf.Position - originPos).Magnitude
-					if dist <= maxDist then
-						table.insert(found, { model = model, cf = cf, dist = dist })
-					end
 				end
 			end
 		end
@@ -853,7 +874,7 @@ local function setTreeKillAura(state)
 	end
 	if getgenv().TreeKillAuraActive and not treeKillAuraRunning then
 		treeKillAuraRunning = true
-		refreshTreeKillAuraCache(true)
+		startTreeCacheWorker()
 		task.spawn(function()
 			while getgenv().TreeKillAuraActive do
 				pcall(function()
@@ -869,9 +890,13 @@ local function setTreeKillAura(state)
 								if not getgenv().TreeKillAuraActive then
 									break
 								end
+								if treeInFlightCalls >= TREE_MAX_INFLIGHT then
+									break
+								end
 								if entry.model and entry.model.Parent then
 									local dmgId = nextTreeDamageId()
 									local hitCf = buildTreeNearHitCFrame(entry.cf, hrp)
+									treeInFlightCalls += 1
 									task.spawn(function()
 										pcall(function()
 											dmgRemote:InvokeServer(
@@ -882,6 +907,7 @@ local function setTreeKillAura(state)
 												false
 											)
 										end)
+										treeInFlightCalls = math.max(0, treeInFlightCalls - 1)
 									end)
 								end
 							end
@@ -2943,6 +2969,13 @@ local floatDefinitions = {
         setState = function(state) setKillAura(state == true) end
     },
     {
+        id = "KillAuraNoId",
+        label = "Kill Aura No ID",
+        defaultPos = UDim2.fromOffset(215, 420),
+        getState = function() return getgenv().KillAuraNoIdTestActive == true end,
+        setState = function(state) setKillAuraNoIdTest(state == true) end
+    },
+    {
         id = "TreeKillAura",
         label = "Kill Aura Cây",
         defaultPos = UDim2.fromOffset(215, 370),
@@ -3221,6 +3254,11 @@ end
 -- Đồng bộ giao diện nút nổi theo trạng thái mặc định ban đầu của các chức năng
 refreshAllFloatingButtons()
 
+-- Hiển thị sẵn nút nổi riêng cho Kill Aura No ID để test trực tiếp trên màn hình
+if FloatingRegistry["KillAuraNoId"] then
+    FloatingRegistry["KillAuraNoId"].setFloatingVisible(true)
+end
+
 -- =========================================================
 -- TỰ ĐỘNG TẮT TẤT CẢ CHỨC NĂNG KHI ẤN THOÁT MENU (KHÔNG BÁO KHI THU NHỎ -)
 -- =========================================================
@@ -3241,7 +3279,7 @@ local function turnOffAllFeaturesOnExit()
     autoDaysActive = false
     getgenv().AutoDaysAutoCookEnabled = false
     getgenv().KillAuraActive = false
-    getgenv().TreeKillAuraActive = false
+        getgenv().TreeKillAuraActive = false
     setTreeHpDisplay(false)
     hitboxSettings.Wolf = false
     hitboxSettings.Bunny = false
