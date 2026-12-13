@@ -68,7 +68,6 @@ local function loadWindUI()
     return nil
 end
 
-local WindUI = loadWindUI()
 local Players = game:GetService("Players")
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
@@ -91,22 +90,33 @@ local function notifyMenuStatus(title, text)
 end
 
 local function getSafeGuiParents()
-    local parents = { PlayerGui }
+    local parents = {}
+    local seen = {}
+    local function addParent(p)
+        if p and not seen[p] then
+            seen[p] = true
+            table.insert(parents, p)
+        end
+    end
     pcall(function()
         if type(gethui) == "function" then
-            local hui = gethui()
-            if hui and hui ~= PlayerGui then
-                table.insert(parents, hui)
-            end
+            addParent(gethui())
         end
     end)
+    addParent(PlayerGui)
     pcall(function()
-        if CoreGui and CoreGui ~= PlayerGui then
-            table.insert(parents, CoreGui)
-        end
+        addParent(CoreGui)
     end)
     return parents
 end
+
+local Window = nil
+local FallbackGui = nil
+local FallbackMainFrame = nil
+local FallbackTabButtonsFrame = nil
+local FallbackContentFrame = nil
+local FallbackTabPages = {}
+local FallbackActiveTab = nil
 
 local function forceShowAllMenuGuis()
     pcall(function()
@@ -126,7 +136,7 @@ local function forceShowAllMenuGuis()
                     local lowerName = g.Name:lower()
                     if lowerName:find("windui") or lowerName:find("hoangkim") or g:FindFirstChild("Window", true) then
                         g.Enabled = true
-                        g.DisplayOrder = math.max(g.DisplayOrder or 0, 150)
+                        g.DisplayOrder = math.max(g.DisplayOrder or 0, 260)
                         for _, desc in ipairs(g:GetDescendants()) do
                             if desc:IsA("GuiObject") and desc.Name == "Window" then
                                 desc.Visible = true
@@ -137,9 +147,13 @@ local function forceShowAllMenuGuis()
             end
         end)
     end
+    if FallbackMainFrame and FallbackMainFrame.Parent then
+        FallbackMainFrame.Visible = true
+    end
 end
 
-local Window = nil
+local WindUI = loadWindUI()
+
 if WindUI then
     local okWin, winRes = pcall(function()
         return WindUI:CreateWindow({
@@ -196,12 +210,16 @@ task.spawn(function()
     end
 end)
 
-local FallbackGui = nil
-local FallbackMainFrame = nil
-local FallbackTabButtonsFrame = nil
-local FallbackContentFrame = nil
-local FallbackTabPages = {}
-local FallbackActiveTab = nil
+local function resolvePrimaryGuiParent()
+    local parent = PlayerGui
+    pcall(function()
+        if type(gethui) == "function" then
+            local h = gethui()
+            if h then parent = h end
+        end
+    end)
+    return parent
+end
 
 local function ensureFallbackMenu()
     if Window and type(Window.Tab) == "function" then
@@ -211,13 +229,7 @@ local function ensureFallbackMenu()
         return true
     end
 
-    local parent = PlayerGui
-    pcall(function()
-        if type(gethui) == "function" then
-            local h = gethui()
-            if h then parent = h end
-        end
-    end)
+    local parent = resolvePrimaryGuiParent()
 
     local oldFb = parent:FindFirstChild("HoangKimFallbackMenuGui")
     if oldFb then oldFb:Destroy() end
@@ -226,7 +238,7 @@ local function ensureFallbackMenu()
     sg.Name = "HoangKimFallbackMenuGui"
     sg.ResetOnSpawn = false
     sg.IgnoreGuiInset = true
-    sg.DisplayOrder = 220
+    sg.DisplayOrder = 260
     sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     sg.Parent = parent
 
@@ -238,6 +250,7 @@ local function ensureFallbackMenu()
     frame.BorderSizePixel = 0
     frame.Active = true
     frame.Draggable = true
+    frame.Visible = true
     frame.Parent = sg
 
     local fc = Instance.new("UICorner")
@@ -304,7 +317,6 @@ local function ensureFallbackMenu()
     FallbackTabButtonsFrame = leftBar
     FallbackContentFrame = rightArea
 
-    -- Reopen chip so menu can always be toggled back open
     local reopenBtn = Instance.new("TextButton")
     reopenBtn.Name = "HKM_ReopenMenuBtn"
     reopenBtn.Size = UDim2.fromOffset(112, 34)
@@ -552,8 +564,9 @@ local traderPos = Vector3.new(-37.08, 6.98, -16.33)
 -- =========================================================
 local FeatureControllers = {}
 local FloatingRegistry = {}
+local primaryGuiParent = resolvePrimaryGuiParent()
 
-local existingFloatGui = PlayerGui:FindFirstChild("HoangKimFloatingButtonsGui")
+local existingFloatGui = primaryGuiParent:FindFirstChild("HoangKimFloatingButtonsGui") or PlayerGui:FindFirstChild("HoangKimFloatingButtonsGui")
 if existingFloatGui then
     existingFloatGui:Destroy()
 end
@@ -564,7 +577,7 @@ FloatingGui.ResetOnSpawn = false
 FloatingGui.IgnoreGuiInset = true
 FloatingGui.DisplayOrder = 250
 FloatingGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-FloatingGui.Parent = PlayerGui
+FloatingGui.Parent = primaryGuiParent
 
 local function makeFreeDraggable(guiObject, onFinishDrag)
     local dragging = false
@@ -4706,6 +4719,7 @@ for _, def in ipairs(floatDefinitions) do
 end
 
 refreshAllFloatingButtons()
+task.defer(forceShowAllMenuGuis)
 
 -- =========================================================
 -- TỰ ĐỘNG TẮT TẤT CẢ CHỨC NĂNG KHI ẤN THOÁT MENU (KHÔNG BÁO KHI THU NHỎ -)
@@ -4792,7 +4806,7 @@ hookMenuExitSignal()
 -- =========================================================
 -- 2 NÚT MŨI TÊN LÊN/XUỐNG ĐỘC LẬP BÊN PHẢI (CHỈ HIỆN KHI FLY AIR ON)
 -- =========================================================
-local existingAltGui = PlayerGui:FindFirstChild("HoangKimFlyAirButtonsGui")
+local existingAltGui = primaryGuiParent:FindFirstChild("HoangKimFlyAirButtonsGui") or PlayerGui:FindFirstChild("HoangKimFlyAirButtonsGui")
 if existingAltGui then
     existingAltGui:Destroy()
 end
@@ -4803,7 +4817,7 @@ FlyAirButtonsGui.ResetOnSpawn = false
 FlyAirButtonsGui.IgnoreGuiInset = true
 FlyAirButtonsGui.DisplayOrder = 300
 FlyAirButtonsGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-FlyAirButtonsGui.Parent = PlayerGui
+FlyAirButtonsGui.Parent = primaryGuiParent
 
 local BtnUpAlt = Instance.new("TextButton")
 BtnUpAlt.Name = "HKM_FlyAir_Up"
