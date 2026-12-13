@@ -375,6 +375,7 @@ local godHumConns = {}
 local BLOCKED_NPC_REMOTES = {
     ClientTriggerNPCAttack = true,
     NPCProjectileDamagePlayer = true,
+    CheckLightningDamage = true,
 }
 
 local function godNotify(title, text)
@@ -714,6 +715,7 @@ local function setAllModImState(state)
             if BLOCKED_NPC_REMOTES then
                 BLOCKED_NPC_REMOTES.ClientTriggerNPCAttack = true
                 BLOCKED_NPC_REMOTES.NPCProjectileDamagePlayer = true
+                BLOCKED_NPC_REMOTES.CheckLightningDamage = true
             end
         end)
         pcall(function()
@@ -774,6 +776,7 @@ local KILL_AURA_WEAPON_KEYWORDS = {
 	"axe",
 	"chainsaw",
 	"spear",
+	"poison spear",
 	"sword",
 	"katana",
 	"morningstar",
@@ -783,6 +786,13 @@ local KILL_AURA_WEAPON_KEYWORDS = {
 	"knife",
 	"hammer",
 	"scythe",
+}
+
+local KILL_AURA_PRIORITY_KEYWORDS = {
+	"sword",
+	"poison spear",
+	"morningstar",
+	"spear",
 }
 
 local function normalizeKillAuraRadius(val)
@@ -821,16 +831,27 @@ local function getAnyKillAuraToolNoId()
 		LocalPlayer:FindFirstChild("Backpack"),
 		LocalPlayer.Character,
 	}
-	for _, container in ipairs(containers) do
-		if container then
-			for _, item in ipairs(container:GetChildren()) do
-				if isKillAuraCandidateTool(item) then
-					return item
+	local fallbackTool = nil
+
+	for _, priorityKw in ipairs(KILL_AURA_PRIORITY_KEYWORDS) do
+		for _, container in ipairs(containers) do
+			if container then
+				for _, item in ipairs(container:GetChildren()) do
+					if isKillAuraCandidateTool(item) then
+						local lowerName = tostring(item.Name or ""):lower()
+						if lowerName:find(priorityKw, 1, true) then
+							return item
+						end
+						if not fallbackTool then
+							fallbackTool = item
+						end
+					end
 				end
 			end
 		end
 	end
-	return nil
+
+	return fallbackTool
 end
 
 local function equipKillAuraTool(tool)
@@ -1346,36 +1367,9 @@ task.spawn(function()
     end
 end)
 
-safeCall(Tabs.Main, "Section", { Title = "Tự Động Châm Lửa Trại" })
-
 local CAMPFIRE_FUEL_ITEMS = {"Log", "Coal", "Fuel Canister", "Oil Barrel", "Biofuel", "Crossbow Cultist", "Cultist"}
 getgenv().AutoFuelCampfireList = {}
 getgenv().AutoFuelCampfireOn = false
-
-safeCall(Tabs.Main, "Dropdown", {
-    Title = "Chọn Nguyên Liệu Châm Lửa Trại",
-    Values = CAMPFIRE_FUEL_ITEMS,
-    Value = {},
-    Multi = true,
-    AllowNone = true,
-    Callback = function(selected)
-        getgenv().AutoFuelCampfireList = {}
-        if type(selected) == "table" then
-            for _, item in ipairs(selected) do
-                getgenv().AutoFuelCampfireList[item] = true
-            end
-        end
-    end
-})
-
-safeCall(Tabs.Main, "Toggle", {
-    Title = "Bật Tự Động Châm Lửa Trại",
-    Default = false,
-    Callback = function(state)
-        getgenv().AutoFuelCampfireOn = state
-        refreshAllFloatingButtons()
-    end
-})
 
 local campfireDropPos = Vector3.new(0, 19, 0)
 
@@ -1419,8 +1413,6 @@ task.spawn(function()
     end
 end)
 
-safeCall(Tabs.Main, "Section", { Title = "Máy Nén Vật Phẩm Tự Động" })
-
 local itemsToCompress = {
     "Bolt", "Sheet Metal", "UFO Junk", "UFO Component", "Broken Fan",
     "Log", "Broken Radio", "Broken Microwave", "Tyre", "Metal Chair",
@@ -1430,31 +1422,6 @@ local itemsToCompress = {
 getgenv().AutoWoodCompressList = {}
 getgenv().AutoWoodCompressOn = false
 local woodCutterPos = Vector3.new(21.15, 19, -6.12)
-
-safeCall(Tabs.Main, "Dropdown", {
-    Title = "Chọn Vật Phẩm Tự Động Nén",
-    Values = itemsToCompress,
-    Value = {},
-    Multi = true,
-    AllowNone = true,
-    Callback = function(selected)
-        getgenv().AutoWoodCompressList = {}
-        if type(selected) == "table" then
-            for _, item in ipairs(selected) do
-                getgenv().AutoWoodCompressList[item] = true
-            end
-        end
-    end
-})
-
-safeCall(Tabs.Main, "Toggle", {
-    Title = "Bật Tự Động Nén Vật Phẩm",
-    Default = false,
-    Callback = function(state)
-        getgenv().AutoWoodCompressOn = state
-        refreshAllFloatingButtons()
-    end
-})
 
 task.spawn(function()
     while true do
@@ -2204,17 +2171,27 @@ local function isMatchingEquipName(name, exactTarget)
     return lower == targetLower or lower:find(targetLower, 1, true) ~= nil
 end
 
-local function isValidEquipInstance(obj, exactTarget)
+local function matchesRequiredEquipClass(obj, requiredClass)
+    if not requiredClass or requiredClass == "" then
+        return true
+    end
+    return typeof(obj) == "Instance" and obj:IsA(requiredClass)
+end
+
+local function isValidEquipInstance(obj, exactTarget, requiredClass)
     if not obj or not obj.Parent then
         return false
     end
     if not isMatchingEquipName(obj.Name, exactTarget) then
         return false
     end
+    if requiredClass and requiredClass ~= "" then
+        return obj:IsA(requiredClass)
+    end
     return obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Folder") or obj:IsA("Configuration") or obj:IsA("Accessory")
 end
 
-local function hasEquipItemInBag(exactTarget)
+local function hasEquipItemInBag(exactTarget, requiredClass)
     local containers = {
         LocalPlayer:FindFirstChild("Inventory"),
         LocalPlayer:FindFirstChild("Backpack"),
@@ -2223,12 +2200,12 @@ local function hasEquipItemInBag(exactTarget)
     for _, container in ipairs(containers) do
         if container then
             for _, child in ipairs(container:GetChildren()) do
-                if isMatchingEquipName(child.Name, exactTarget) then
+                if isMatchingEquipName(child.Name, exactTarget) and matchesRequiredEquipClass(child, requiredClass) then
                     return true
                 end
             end
             for _, desc in ipairs(container:GetDescendants()) do
-                if isMatchingEquipName(desc.Name, exactTarget) then
+                if isMatchingEquipName(desc.Name, exactTarget) and matchesRequiredEquipClass(desc, requiredClass) then
                     return true
                 end
             end
@@ -2246,12 +2223,12 @@ local function scoreEquipItem(obj, exactTarget)
     return score
 end
 
-local function collectFullMapEquipCandidates(exactTarget)
+local function collectFullMapEquipCandidates(exactTarget, requiredClass)
     local candidates = {}
     local seen = {}
 
     local function tryAdd(obj)
-        if obj and obj.Parent and not seen[obj] and isValidEquipInstance(obj, exactTarget) then
+        if obj and obj.Parent and not seen[obj] and isValidEquipInstance(obj, exactTarget, requiredClass) then
             seen[obj] = true
             table.insert(candidates, {
                 obj = obj,
@@ -2322,22 +2299,23 @@ local function collectFullMapEquipCandidates(exactTarget)
     return ordered
 end
 
-local function pullEquipItemToBagOnce(exactTarget)
-    if autoEquipBusyMap[exactTarget] then
+local function pullEquipItemToBagOnce(exactTarget, requiredClass)
+    local busyKey = tostring(exactTarget or "") .. "::" .. tostring(requiredClass or "")
+    if autoEquipBusyMap[busyKey] then
         return
     end
-    autoEquipBusyMap[exactTarget] = true
+    autoEquipBusyMap[busyKey] = true
     task.spawn(function()
         pcall(function()
             local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
             if not remoteEvents then
                 return
             end
-            if hasEquipItemInBag(exactTarget) then
+            if hasEquipItemInBag(exactTarget, requiredClass) then
                 return
             end
 
-            local candidates = collectFullMapEquipCandidates(exactTarget)
+            local candidates = collectFullMapEquipCandidates(exactTarget, requiredClass)
             local maxTry = math.min(#candidates, 5)
             for i = 1, maxTry do
                 local cand = candidates[i]
@@ -2349,14 +2327,14 @@ local function pullEquipItemToBagOnce(exactTarget)
             if maxTry > 0 then
                 local deadline = os.clock() + 0.35
                 while os.clock() < deadline do
-                    if hasEquipItemInBag(exactTarget) then
+                    if hasEquipItemInBag(exactTarget, requiredClass) then
                         break
                     end
                     task.wait(0.02)
                 end
             end
         end)
-        autoEquipBusyMap[exactTarget] = nil
+        autoEquipBusyMap[busyKey] = nil
     end)
 end
 
@@ -2381,6 +2359,9 @@ local AUTO_EQUIP_BUTTONS = {
     { Title = "Lấy Strong Axe Về Túi", Item = "Strong Axe" },
     { Title = "Lấy Túi Khổng Lồ Về Túi", Item = "Giant Sack" },
     { Title = "Lấy Giáo Về Túi", Item = "Spear" },
+    { Title = "Lấy Giáo Độc Về Túi", Item = "Poison Spear" },
+    { Title = "Lấy Bẫy Về Túi", Item = "Defense Blueprint" },
+    { Title = "Lấy Xu Về Túi", Item = "Coin Stack", Class = "Model" },
     { Title = "Lấy Băng Gạt Về Túi", Item = "Bandage" },
     { Title = "Lấy MedKit Về Túi", Item = "MedKit" },
 }
@@ -2389,7 +2370,7 @@ for _, entry in ipairs(AUTO_EQUIP_BUTTONS) do
     safeCall(Tabs.AutoEquip, "Button", {
         Title = entry.Title,
         Callback = function()
-            pullEquipItemToBagOnce(entry.Item)
+            pullEquipItemToBagOnce(entry.Item, entry.Class)
         end
     })
 end
@@ -2493,7 +2474,45 @@ safeCall(Tabs.Bring, "Toggle", {
     end
 })
 
-local function openSpecialItemChests(itemsFolder)
+local function isLocatedChestInstance(inst)
+    if not inst or not inst.Parent then
+        return false
+    end
+    local name = tostring(inst.Name or "")
+    if name:find("Chest", 1, true) or name:find("chest", 1, true) or name:lower():find("chest", 1, true) then
+        return inst:IsA("Model") or inst:IsA("BasePart") or inst:IsA("Folder")
+    end
+    return false
+end
+
+local function locateChestTargets(itemsFolder)
+    local targets = {}
+    local seen = {}
+
+    local function tryAdd(obj)
+        if obj and obj.Parent and not seen[obj] and isLocatedChestInstance(obj) then
+            seen[obj] = true
+            table.insert(targets, obj)
+        end
+    end
+
+    if itemsFolder then
+        for _, child in ipairs(itemsFolder:GetChildren()) do
+            tryAdd(child)
+        end
+        for _, desc in ipairs(itemsFolder:GetDescendants()) do
+            tryAdd(desc)
+        end
+    end
+
+    for _, desc in ipairs(Workspace:GetDescendants()) do
+        tryAdd(desc)
+    end
+
+    return targets
+end
+
+local function openSpecialItemChests(itemsFolder, chestTargets)
     local remotes = ReplicatedStorage:FindFirstChild("RemoteEvents")
     local reqOpenChest = remotes and remotes:FindFirstChild("RequestOpenItemChest")
     if not reqOpenChest or not reqOpenChest:IsA("RemoteEvent") then
@@ -2510,19 +2529,8 @@ local function openSpecialItemChests(itemsFolder)
         end
     end
 
-    if itemsFolder then
-        tryOpen(itemsFolder:FindFirstChild("Stronghold Diamond Chest"))
-        for _, child in ipairs(itemsFolder:GetChildren()) do
-            if child.Name == "Stronghold Diamond Chest" then
-                tryOpen(child)
-            end
-        end
-    end
-
-    for _, desc in ipairs(Workspace:GetDescendants()) do
-        if desc.Name == "Stronghold Diamond Chest" then
-            tryOpen(desc)
-        end
+    for _, chestObj in ipairs(chestTargets or locateChestTargets(itemsFolder)) do
+        tryOpen(chestObj)
     end
 end
 
@@ -2531,17 +2539,16 @@ task.spawn(function()
         if autoOpenChests then
             pcall(function()
                 local itemsFolder = Workspace:FindFirstChild("Items")
-                openSpecialItemChests(itemsFolder)
-                if itemsFolder and fireproximityprompt then
-                    for _, chest in ipairs(itemsFolder:GetChildren()) do
+                local locatedChests = locateChestTargets(itemsFolder)
+                openSpecialItemChests(itemsFolder, locatedChests)
+                if fireproximityprompt then
+                    for _, chest in ipairs(locatedChests) do
                         if not autoOpenChests then break end
-                        if chest:IsA("Model") and chest.Name:match("^Item Chest%d*$") then
-                            local prompt = chest:FindFirstChildWhichIsA("ProximityPrompt", true)
-                            if prompt and prompt.Enabled then
-                                pcall(function()
-                                    fireproximityprompt(prompt, 3)
-                                end)
-                            end
+                        local prompt = chest:FindFirstChildWhichIsA("ProximityPrompt", true)
+                        if prompt and prompt.Enabled then
+                            pcall(function()
+                                fireproximityprompt(prompt, 3)
+                            end)
                         end
                     end
                 end
@@ -2906,6 +2913,60 @@ safeCall(Tabs.AutoDays, "Toggle", {
     Default = false,
     Callback = function(state)
         setAutoDaysState(state)
+    end
+})
+
+safeCall(Tabs.AutoDays, "Section", { Title = "Tự Động Châm Lửa Trại" })
+
+safeCall(Tabs.AutoDays, "Dropdown", {
+    Title = "Chọn Nguyên Liệu Châm Lửa Trại",
+    Values = CAMPFIRE_FUEL_ITEMS,
+    Value = {},
+    Multi = true,
+    AllowNone = true,
+    Callback = function(selected)
+        getgenv().AutoFuelCampfireList = {}
+        if type(selected) == "table" then
+            for _, item in ipairs(selected) do
+                getgenv().AutoFuelCampfireList[item] = true
+            end
+        end
+    end
+})
+
+safeCall(Tabs.AutoDays, "Toggle", {
+    Title = "Bật Tự Động Châm Lửa Trại",
+    Default = false,
+    Callback = function(state)
+        getgenv().AutoFuelCampfireOn = state
+        refreshAllFloatingButtons()
+    end
+})
+
+safeCall(Tabs.AutoDays, "Section", { Title = "Máy Nén Vật Phẩm Tự Động" })
+
+safeCall(Tabs.AutoDays, "Dropdown", {
+    Title = "Chọn Vật Phẩm Tự Động Nén",
+    Values = itemsToCompress,
+    Value = {},
+    Multi = true,
+    AllowNone = true,
+    Callback = function(selected)
+        getgenv().AutoWoodCompressList = {}
+        if type(selected) == "table" then
+            for _, item in ipairs(selected) do
+                getgenv().AutoWoodCompressList[item] = true
+            end
+        end
+    end
+})
+
+safeCall(Tabs.AutoDays, "Toggle", {
+    Title = "Bật Tự Động Nén Vật Phẩm",
+    Default = false,
+    Callback = function(state)
+        getgenv().AutoWoodCompressOn = state
+        refreshAllFloatingButtons()
     end
 })
 
