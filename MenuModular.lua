@@ -2742,25 +2742,23 @@ safeCall(Tabs.Bring, "Toggle", {
     end
 })
 
-local function isIgnoredFairyTreeChest(obj)
-    local cur = obj
-    while cur and cur ~= game do
-        local name = tostring(cur.Name or "")
-        local lower = name:lower()
-        if name == "Fairy Tree Chest" or lower == "fairy tree chest" or lower:find("fairy tree chest", 1, true) then
-            return true
-        end
-        cur = cur.Parent
+local function isLocatedChestInstance(inst)
+    if not inst or not inst.Parent then
+        return false
+    end
+    local name = tostring(inst.Name or "")
+    if name:find("Chest", 1, true) or name:find("chest", 1, true) or name:lower():find("chest", 1, true) then
+        return inst:IsA("Model") or inst:IsA("BasePart") or inst:IsA("Folder")
     end
     return false
 end
 
-local function collectChestTargets(itemsFolder)
+local function locateChestTargets(itemsFolder)
     local targets = {}
     local seen = {}
 
     local function tryAdd(obj)
-        if obj and obj.Parent and not seen[obj] and not isIgnoredFairyTreeChest(obj) and (obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Folder")) then
+        if obj and obj.Parent and not seen[obj] and isLocatedChestInstance(obj) then
             seen[obj] = true
             table.insert(targets, obj)
         end
@@ -2776,13 +2774,7 @@ local function collectChestTargets(itemsFolder)
     end
 
     for _, desc in ipairs(Workspace:GetDescendants()) do
-        if desc:IsA("ProximityPrompt") and desc.Parent and not isIgnoredFairyTreeChest(desc) and not isIgnoredFairyTreeChest(desc.Parent) then
-            tryAdd(desc.Parent)
-            local modelAncestor = desc:FindFirstAncestorOfClass("Model")
-            if modelAncestor then
-                tryAdd(modelAncestor)
-            end
-        end
+        tryAdd(desc)
     end
 
     return targets
@@ -2797,7 +2789,7 @@ local function openSpecialItemChests(itemsFolder, chestTargets)
 
     local seen = {}
     local function tryOpen(chestObj)
-        if chestObj and chestObj.Parent and not seen[chestObj] and not isIgnoredFairyTreeChest(chestObj) then
+        if chestObj and chestObj.Parent and not seen[chestObj] then
             seen[chestObj] = true
             pcall(function()
                 reqOpenChest:FireServer(chestObj)
@@ -2805,7 +2797,7 @@ local function openSpecialItemChests(itemsFolder, chestTargets)
         end
     end
 
-    for _, chestObj in ipairs(chestTargets or collectChestTargets(itemsFolder)) do
+    for _, chestObj in ipairs(chestTargets or locateChestTargets(itemsFolder)) do
         tryOpen(chestObj)
     end
 end
@@ -2815,18 +2807,16 @@ task.spawn(function()
         if autoOpenChests then
             pcall(function()
                 local itemsFolder = Workspace:FindFirstChild("Items")
-                local chestTargets = collectChestTargets(itemsFolder)
-                openSpecialItemChests(itemsFolder, chestTargets)
+                local locatedChests = locateChestTargets(itemsFolder)
+                openSpecialItemChests(itemsFolder, locatedChests)
                 if fireproximityprompt then
-                    for _, chest in ipairs(chestTargets) do
+                    for _, chest in ipairs(locatedChests) do
                         if not autoOpenChests then break end
-                        if not isIgnoredFairyTreeChest(chest) then
-                            local prompt = chest:FindFirstChildWhichIsA("ProximityPrompt", true)
-                            if prompt and prompt.Enabled and not isIgnoredFairyTreeChest(prompt) then
-                                pcall(function()
-                                    fireproximityprompt(prompt, 3)
-                                end)
-                            end
+                        local prompt = chest:FindFirstChildWhichIsA("ProximityPrompt", true)
+                        if prompt and prompt.Enabled then
+                            pcall(function()
+                                fireproximityprompt(prompt, 3)
+                            end)
                         end
                     end
                 end
