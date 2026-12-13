@@ -1229,6 +1229,27 @@ local function setTreeKillAura(state)
 	end
 end
 
+getgenv().AutoPlantSaplings = false
+
+local SAPLING_KEYWORDS = {
+    "Sapling",
+    "Snowy Sapling",
+}
+
+local function isSaplingItem(item)
+    if not item then
+        return false
+    end
+    local name = tostring(item.Name or "")
+    local lower = name:lower()
+    for _, kw in ipairs(SAPLING_KEYWORDS) do
+        if name == kw or lower:find(kw:lower(), 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
 safeCall(Tabs.Main, "Section", { Title = "Kill Aura (Tối Đa 150)" })
 
 safeCall(Tabs.Main, "Toggle", {
@@ -1253,6 +1274,15 @@ safeCall(Tabs.Main, "Toggle", {
     Default = false,
     Callback = function(state)
         setTreeKillAura(state)
+    end
+})
+
+safeCall(Tabs.Main, "Toggle", {
+    Title = "Tự Động Trồng Cây Non",
+    Default = false,
+    Callback = function(state)
+        getgenv().AutoPlantSaplings = state
+        refreshAllFloatingButtons()
     end
 })
 
@@ -1284,36 +1314,6 @@ safeCall(Tabs.Main, "Button", {
             loadstring(game:HttpGet("https://raw.githubusercontent.com/ewiuy438/treefarm.github.io/refs/heads/main/ere.lua"))()
         end)
     end,
-})
-
-getgenv().AutoPlantSaplings = false
-
-local SAPLING_KEYWORDS = {
-    "Sapling",
-    "Snowy Sapling",
-}
-
-local function isSaplingItem(item)
-    if not item then
-        return false
-    end
-    local name = tostring(item.Name or "")
-    local lower = name:lower()
-    for _, kw in ipairs(SAPLING_KEYWORDS) do
-        if name == kw or lower:find(kw:lower(), 1, true) then
-            return true
-        end
-    end
-    return false
-end
-
-safeCall(Tabs.Main, "Toggle", {
-    Title = "Tự Động Trồng Cây Non",
-    Default = false,
-    Callback = function(state)
-        getgenv().AutoPlantSaplings = state
-        refreshAllFloatingButtons()
-    end
 })
 
 task.spawn(function()
@@ -2357,7 +2357,7 @@ task.spawn(function()
 end)
 
 local BRING_OPTIONS = {
-    "Kéo Tất Cả Vật Phẩm", "Tự Động Nướng Thịt", "Kéo Gỗ", "Kéo Trẻ Lạc", "Súng Lục (Revolver)",
+    "Kéo Tất Cả Vật Phẩm", "Kéo Cây Non", "Tự Động Nướng Thịt", "Kéo Gỗ", "Kéo Trẻ Lạc", "Súng Lục (Revolver)",
     "Súng Trường (Rifle)", "Đạn Súng Trường", "Đạn Súng Lục", "Kiếm Katana", "Cưa Máy", "Chùy Gai (Morningstar)",
     "Súng ShotGun Chiến Thuật", "Phi Tiêu Kunai", "Khiên Chống Bạo Động", "Giáo (Spear)", "Rìu Tốt", "Rìu Mạnh", "Giáp Da",
     "Giáp Sắt", "Giáp Gai", "Chồng Tiền Xu", "Băng Gạc", "Hộp Cứu Thương", "Túi Tốt", "Túi Khổng Lồ",
@@ -2378,6 +2378,29 @@ BRING_CALLBACKS["Kéo Tất Cả Vật Phẩm"] = function()
         local part = item:FindFirstChildWhichIsA("BasePart") or (item:IsA("BasePart") and item)
         if part then
             pcall(function() part.CFrame = hrp.CFrame + Vector3.new(0, 3, 0) end)
+        end
+    end
+end
+
+BRING_CALLBACKS["Kéo Cây Non"] = function()
+    local items = Workspace:FindFirstChild("Items")
+    local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+    if not items or not hrp then return end
+    local idx = 0
+    for _, item in ipairs(items:GetChildren()) do
+        if isSaplingItem(item) then
+            local part = item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart") or (item:IsA("BasePart") and item)
+            if part then
+                idx += 1
+                local offset = Vector3.new(((idx % 5) - 2) * 1.5, 2.5, (math.floor(idx / 5) % 5 - 2) * 1.5)
+                pcall(function()
+                    if item:IsA("Model") and item.PrimaryPart then
+                        item:SetPrimaryPartCFrame(hrp.CFrame + offset)
+                    else
+                        part.CFrame = hrp.CFrame + offset
+                    end
+                end)
+            end
         end
     end
 end
