@@ -179,15 +179,37 @@ local Tabs = {
     OnOff = safeCreateTab("floating", "toggle-right")
 }
 
+local UiToggleSetters = {}
+
 local function safeCall(obj, method, opts)
     if not obj then return nil end
     local ok, res = pcall(function()
         return obj[method](obj, opts)
     end)
     if ok then
+        if method == "Toggle" and type(opts) == "table" and type(opts.Title) == "string" and res then
+            local setter = nil
+            if type(res.Set) == "function" then
+                setter = function(v) pcall(function() res:Set(v == true) end) end
+            elseif type(res.Update) == "function" then
+                setter = function(v) pcall(function() res:Update(v == true) end) end
+            elseif type(res.SetValue) == "function" then
+                setter = function(v) pcall(function() res:SetValue(v == true) end) end
+            end
+            if setter then
+                UiToggleSetters[opts.Title] = setter
+            end
+        end
         return res
     end
     return nil
+end
+
+local function syncUiToggle(title, val)
+    local fn = UiToggleSetters[title]
+    if type(fn) == "function" then
+        pcall(fn, val == true)
+    end
 end
 
 local traderPos = Vector3.new(-37.08, 6.98, -16.33)
@@ -473,11 +495,13 @@ local function setNpcGodMode(state, showNotify)
         if shouldNotify and not wasAlreadyOn then
             godNotify("God Mode", "NPC + Projectile damage blocked.")
         end
+        syncUiToggle("Bật Godmode NPC", true)
         refreshAllFloatingButtons()
         return true
     else
         godActive = false
         disconnectCharListeners()
+        syncUiToggle("Bật Godmode NPC", false)
         refreshAllFloatingButtons()
         return false
     end
@@ -3949,6 +3973,10 @@ function KhacTab:Init(root)
 		end)
 	end)
 
+	KhacState:Bind("Speed", function(on)
+		syncUiToggle("Speed", on == true)
+	end)
+
 	local khacCharFlags = { "Speed", "FlyAir", "FlyDron", "FlyDown", "NoClip", "JumpingAir", "PlayerBarrier" }
 	root:Add(LocalPlayer.CharacterAdded:Connect(function(char)
 		KhacNoClip.snap = {}
@@ -3989,6 +4017,9 @@ KhacTab.PageDef = {
 
 local khacRootMaid = KhacMaid.new()
 KhacTab:Init(khacRootMaid)
+pcall(function()
+	KhacState:Set("Speed", true)
+end)
 
 safeCall(Tabs.Khac, "Section", { Title = "Tiện Ích & Di Chuyển (Độc Lập)" })
 
@@ -4343,12 +4374,21 @@ refreshAllFloatingButtons()
 -- =========================================================
 -- TRẠNG THÁI MẶC ĐỊNH KHI KHỞI ĐỘNG (GODMODE = TRUE, SPEED = TRUE; CHỈ HOẠT ĐỘNG KHI ON)
 -- =========================================================
+pcall(function()
+    setNpcGodMode(true, false)
+end)
+pcall(function()
+    KhacState:Set("Speed", true)
+end)
+
 task.defer(function()
     pcall(function()
         setNpcGodMode(true, false)
+        syncUiToggle("Bật Godmode NPC", true)
     end)
     pcall(function()
         KhacState:Set("Speed", true)
+        syncUiToggle("Speed", true)
     end)
     pcall(function()
         for id, _ in pairs(DEFAULT_VISIBLE_FLOATING_IDS) do
