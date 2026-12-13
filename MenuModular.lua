@@ -756,8 +756,8 @@ local KillAuraToolDamageObject = killAuraRemoteEvents and (killAuraRemoteEvents:
 local KillAuraEquipItemHandle = killAuraRemoteEvents and (killAuraRemoteEvents:FindFirstChild("EquipItemHandle") or killAuraRemoteEvents:WaitForChild("EquipItemHandle", 10))
 
 local KILL_AURA_MIN_RADIUS = 0
-local KILL_AURA_MAX_RADIUS = 150
-local KILL_AURA_DEFAULT_RADIUS = 100
+local KILL_AURA_MAX_RADIUS = 200
+local KILL_AURA_DEFAULT_RADIUS = 200
 local KILL_AURA_LOOP_DELAY = 0.1
 local KILL_AURA_EQUIP_COOLDOWN = 1.5
 local KILL_AURA_NO_ID_SUFFIX = "_8982038982"
@@ -912,7 +912,7 @@ end
 -- =========================================================
 -- KILL AURA CÂY (NO-HOLD, LỌC AXE, TỰ TĂNG ID, 10 CÂY CÙNG LÚC, TỐC ĐỘ CAO, KHÔNG CACHE)
 -- =========================================================
-local TREE_MAX_RANGE = 115
+local TREE_MAX_RANGE = 200
 local TREE_MAX_TARGETS = 10
 local TREE_LOOP_DELAY = 0.015
 local TREE_MAX_INFLIGHT = 20
@@ -1198,7 +1198,7 @@ local function isSaplingItem(item)
     return false
 end
 
-safeCall(Tabs.Main, "Section", { Title = "Kill Aura (Tối Đa 150)" })
+safeCall(Tabs.Main, "Section", { Title = "Kill Aura (Tối Đa 200)" })
 
 safeCall(Tabs.Main, "Toggle", {
     Title = "Bật Kill Aura",
@@ -1210,7 +1210,7 @@ safeCall(Tabs.Main, "Toggle", {
 
 safeCall(Tabs.Main, "Slider", {
     Title = "Bán Kính Kill Aura",
-    Value = { Min = 0, Max = 150, Default = 100 },
+    Value = { Min = 0, Max = 200, Default = 200 },
     Step = 1,
     Callback = function(val)
         setKillAuraRadius(val)
