@@ -2165,6 +2165,191 @@ local function setAutoTakeDiamonds(state)
     end
 end
 
+getgenv().AutoCollectCoinsActive = false
+local autoCollectCoinsRunning = false
+
+local function getNilCoinStackInstances()
+    local results = {}
+    if type(getnilinstances) ~= "function" then
+        return results
+    end
+    local ok, nilList = pcall(getnilinstances)
+    if not ok or type(nilList) ~= "table" then
+        return results
+    end
+    for _, inst in ipairs(nilList) do
+        if typeof(inst) == "Instance" and inst.ClassName == "Model" and inst.Name == "Coin Stack" then
+            table.insert(results, inst)
+        end
+    end
+    return results
+end
+
+local function collectFullMapCoinStackCandidates()
+    local candidates = {}
+    local seen = {}
+
+    local function tryAdd(obj)
+        if typeof(obj) == "Instance" and not seen[obj] and obj.ClassName == "Model" and tostring(obj.Name) == "Coin Stack" then
+            if obj:IsDescendantOf(LocalPlayer.Character or script) then
+                return
+            end
+            seen[obj] = true
+            table.insert(candidates, obj)
+        end
+    end
+
+    local itemsFolder = Workspace:FindFirstChild("Items")
+    if itemsFolder then
+        for _, desc in ipairs(itemsFolder:GetDescendants()) do
+            tryAdd(desc)
+        end
+    end
+
+    local mapFolder = Workspace:FindFirstChild("Map")
+    if mapFolder then
+        for _, desc in ipairs(mapFolder:GetDescendants()) do
+            tryAdd(desc)
+        end
+    end
+
+    local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
+    if tempStorage then
+        for _, desc in ipairs(tempStorage:GetDescendants()) do
+            tryAdd(desc)
+        end
+    end
+
+    for _, desc in ipairs(Workspace:GetDescendants()) do
+        tryAdd(desc)
+    end
+
+    for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
+        tryAdd(desc)
+    end
+
+    for _, nilInst in ipairs(getNilCoinStackInstances()) do
+        tryAdd(nilInst)
+    end
+
+    return candidates
+end
+
+local function fireCollectCoinsBatch(remoteEvents, targets)
+    if not remoteEvents then
+        return false
+    end
+    local collectCoinsRemote = remoteEvents:FindFirstChild("RequestCollectCoints")
+    if not collectCoinsRemote then
+        return false
+    end
+
+    local function invokeOrFire(coinObj)
+        if collectCoinsRemote:IsA("RemoteFunction") then
+            task.spawn(function()
+                pcall(function()
+                    collectCoinsRemote:InvokeServer(coinObj)
+                end)
+            end)
+            return true
+        elseif collectCoinsRemote:IsA("RemoteEvent") then
+            pcall(function()
+                collectCoinsRemote:FireServer(coinObj)
+            end)
+            return true
+        end
+        return false
+    end
+
+    local firedAny = false
+    if type(targets) == "table" and #targets > 0 then
+        for _, coinObj in ipairs(targets) do
+            if typeof(coinObj) == "Instance" then
+                if invokeOrFire(coinObj) then
+                    firedAny = true
+                end
+            end
+        end
+    end
+
+    if not firedAny then
+        local nilCoin = nil
+        local nilList = getNilCoinStackInstances()
+        if #nilList > 0 then
+            nilCoin = nilList[1]
+        end
+        if collectCoinsRemote:IsA("RemoteFunction") then
+            task.spawn(function()
+                pcall(function()
+                    if nilCoin then
+                        collectCoinsRemote:InvokeServer(nilCoin)
+                    else
+                        collectCoinsRemote:InvokeServer()
+                    end
+                end)
+            end)
+            firedAny = true
+        elseif collectCoinsRemote:IsA("RemoteEvent") then
+            pcall(function()
+                if nilCoin then
+                    collectCoinsRemote:FireServer(nilCoin)
+                else
+                    collectCoinsRemote:FireServer()
+                end
+            end)
+            firedAny = true
+        end
+    end
+
+    return firedAny
+end
+
+local function pullCoinStacksToBagOnce()
+    if autoEquipBusyMap["Coin Stack"] then
+        return
+    end
+    autoEquipBusyMap["Coin Stack"] = true
+    task.spawn(function()
+        pcall(function()
+            local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
+            if not remoteEvents then
+                return
+            end
+            local coins = collectFullMapCoinStackCandidates()
+            fireCollectCoinsBatch(remoteEvents, coins)
+        end)
+        autoEquipBusyMap["Coin Stack"] = nil
+    end)
+end
+
+local function setAutoCollectCoins(state)
+    local nextState = (state == true)
+    getgenv().AutoCollectCoinsActive = nextState
+    if type(refreshAllFloatingButtons) == "function" then
+        refreshAllFloatingButtons()
+    end
+
+    if nextState then
+        pullCoinStacksToBagOnce()
+        if not autoCollectCoinsRunning then
+            autoCollectCoinsRunning = true
+            task.spawn(function()
+                while getgenv().AutoCollectCoinsActive do
+                    pcall(function()
+                        local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
+                        if remoteEvents then
+                            local coins = collectFullMapCoinStackCandidates()
+                            fireCollectCoinsBatch(remoteEvents, coins)
+                        end
+                    end)
+                    task.wait(0.35)
+                end
+                autoCollectCoinsRunning = false
+            end)
+        end
+    end
+end
+
 local function isMatchingEquipName(name, exactTarget)
     local lower = tostring(name or ""):lower()
     local targetLower = tostring(exactTarget or ""):lower()
@@ -2355,13 +2540,27 @@ safeCall(Tabs.AutoEquip, "Toggle", {
     end
 })
 
+safeCall(Tabs.AutoEquip, "Button", {
+    Title = "Lấy Xu Về Túi (Toàn Map)",
+    Callback = function()
+        pullCoinStacksToBagOnce()
+    end
+})
+
+safeCall(Tabs.AutoEquip, "Toggle", {
+    Title = "Tự Động Lấy Xu (Toàn Map)",
+    Default = false,
+    Callback = function(state)
+        setAutoCollectCoins(state)
+    end
+})
+
 local AUTO_EQUIP_BUTTONS = {
     { Title = "Lấy Strong Axe Về Túi", Item = "Strong Axe" },
     { Title = "Lấy Túi Khổng Lồ Về Túi", Item = "Giant Sack" },
     { Title = "Lấy Giáo Về Túi", Item = "Spear" },
     { Title = "Lấy Giáo Độc Về Túi", Item = "Poison Spear" },
     { Title = "Lấy Bẫy Về Túi", Item = "Defense Blueprint" },
-    { Title = "Lấy Xu Về Túi", Item = "Coin Stack", Class = "Model" },
     { Title = "Lấy Băng Gạt Về Túi", Item = "Bandage" },
     { Title = "Lấy MedKit Về Túi", Item = "MedKit" },
 }
@@ -3922,6 +4121,13 @@ local floatDefinitions = {
         getState = function() return getgenv().AutoTakeDiamondsActive == true end,
         setState = function(state) setAutoTakeDiamonds(state == true) end
     },
+    {
+        id = "AutoCollectCoins",
+        label = "Lấy Xu",
+        defaultPos = UDim2.fromOffset(620, 470),
+        getState = function() return getgenv().AutoCollectCoinsActive == true end,
+        setState = function(state) setAutoCollectCoins(state == true) end
+    },
 
     -- Auto Farm
     {
@@ -4157,6 +4363,7 @@ local function turnOffAllFeaturesOnExit()
     setAllModImState(false)
     setNpcGodMode(false, false)
     setAutoTakeDiamonds(false)
+    setAutoCollectCoins(false)
 
     getgenv().AutoPlantSaplings = false
     getgenv().AutoFuelCampfireOn = false
