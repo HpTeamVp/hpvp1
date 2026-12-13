@@ -438,25 +438,49 @@ local function ensureHooks()
     end
 
     local ok = pcall(function()
-        godNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-            if
-                godActive
-                and getnamecallmethod() == "FireServer"
-                and typeof(self) == "Instance"
-                and BLOCKED_NPC_REMOTES[self.Name]
-            then
+        if type(hookmetamethod) == "function" then
+            godNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+                if
+                    godActive
+                    and getnamecallmethod() == "FireServer"
+                    and typeof(self) == "Instance"
+                    and BLOCKED_NPC_REMOTES[self.Name]
+                then
+                    return nil
+                end
+                if godNamecall then
+                    return godNamecall(self, ...)
+                end
                 return nil
-            end
-            if godNamecall then
-                return godNamecall(self, ...)
-            end
-            return nil
-        end)
+            end)
+        else
+            error("hookmetamethod not a function")
+        end
     end)
 
     if not ok then
-        godNotify("God Mode", "hookmetamethod unavailable.")
-        return false
+        pcall(function()
+            if type(getrawmetatable) == "function" and type(hookfunction) == "function" then
+                local mt = getrawmetatable(game)
+                local rawNc = mt and rawget(mt, "__namecall")
+                if type(rawNc) == "function" then
+                    godNamecall = hookfunction(rawNc, function(self, ...)
+                        if
+                            godActive
+                            and typeof(self) == "Instance"
+                            and BLOCKED_NPC_REMOTES[self.Name]
+                        then
+                            local okM, m = pcall(getnamecallmethod)
+                            if okM and m == "FireServer" then
+                                return nil
+                            end
+                        end
+                        return godNamecall(self, ...)
+                    end)
+                    ok = true
+                end
+            end
+        end)
     end
 
     hookInstalled = true
@@ -3473,6 +3497,9 @@ function KhacTab:Init(root)
 		local _, _, hum = khacMe()
 		local origWs = (hum and hum.WalkSpeed > 0 and hum.WalkSpeed ~= KhacState.Cfg.WalkSpeed) and hum.WalkSpeed or 16
 		KhacState.Snap["WalkSpeed"] = { v = origWs }
+		if hum and hum.Health > 0 then
+			pcall(function() hum.WalkSpeed = KhacState.Cfg.WalkSpeed end)
+		end
 		m:Add(RunService.Heartbeat:Connect(function()
 			if not KhacState:Get("Speed") then return end
 			local _, _, h = khacMe()
@@ -4353,13 +4380,14 @@ local DEFAULT_VISIBLE_FLOATING_IDS = {
     AutoOpenChest = true,
 }
 
+local FloatingTabToggleObjs = {}
 for _, def in ipairs(floatDefinitions) do
     local entry = registerFloatingFeature(def)
     local startVisible = DEFAULT_VISIBLE_FLOATING_IDS[def.id] == true
     if entry and startVisible then
         entry.setFloatingVisible(true)
     end
-    safeCall(Tabs.OnOff, "Toggle", {
+    local togObj = safeCall(Tabs.OnOff, "Toggle", {
         Title = "Nút Nổi: " .. def.label,
         Default = startVisible,
         Callback = function(vis)
@@ -4369,6 +4397,16 @@ for _, def in ipairs(floatDefinitions) do
             end
         end
     })
+    if togObj then
+        FloatingTabToggleObjs[def.id] = togObj
+        if startVisible then
+            pcall(function()
+                if type(togObj.Set) == "function" then togObj:Set(true)
+                elseif type(togObj.Update) == "function" then togObj:Update(true)
+                elseif type(togObj.SetValue) == "function" then togObj:SetValue(true) end
+            end)
+        end
+    end
 end
 
 refreshAllFloatingButtons()
@@ -4383,26 +4421,88 @@ pcall(function()
     KhacState:Set("Speed", true)
 end)
 
-task.defer(function()
-    task.wait(0.15)
+
+local function forceSyncGodAndSpeedFloating()
     pcall(function()
-        godActive = true
-        setNpcGodMode(true, false)
-        syncUiToggle("Bật Godmode NPC", true)
-    end)
-    pcall(function()
-        KhacState:Set("Speed", true, true)
-        syncUiToggle("Speed", true)
-    end)
-    pcall(function()
-        for id, _ in pairs(DEFAULT_VISIBLE_FLOATING_IDS) do
-            local entry = FloatingRegistry[id]
-            if entry then
-                entry.setFloatingVisible(true)
-            end
+        if FloatingGui then
+            FloatingGui.Enabled = true
+            FloatingGui.DisplayOrder = 999999
         end
-        refreshAllFloatingButtons()
     end)
+
+    local targetIds = { "NpcGodMode", "Speed" }
+    local fallbackPositions = {
+        NpcGodMode = UDim2.fromOffset(16, 75),
+        Speed = UDim2.fromOffset(16, 125),
+    }
+
+    for _, fid in ipairs(targetIds) do
+        local entry = FloatingRegistry[fid]
+        if entry then
+            pcall(function()
+                if entry.button then
+                    entry.button.Position = fallbackPositions[fid] or entry.defaultPos
+                    entry.button.ZIndex = 50
+                end
+                entry.setFloatingVisible(true)
+                entry.refreshBtn()
+            end)
+        end
+
+        local tObj = FloatingTabToggleObjs[fid]
+        if tObj then
+            pcall(function()
+                if type(tObj.Set) == "function" then
+                    tObj:Set(true)
+                elseif type(tObj.Update) == "function" then
+                    tObj:Update(true)
+                elseif type(tObj.SetValue) == "function" then
+                    tObj:SetValue(true)
+                end
+                if tObj.Value == false and type(tObj.Toggle) == "function" then
+                    tObj:Toggle()
+                elseif tObj.Value == false then
+                    tObj.Value = true
+                end
+            end)
+        end
+    end
+end
+
+task.defer(function()
+    for _, waitSec in ipairs({ 0.15, 0.5, 1.2, 2.5 }) do
+        task.wait(waitSec)
+        pcall(function()
+            godActive = true
+            setNpcGodMode(true, false)
+            syncUiToggle("Bật Godmode NPC", true)
+        end)
+        pcall(function()
+            KhacState:Set("Speed", true, true)
+            syncUiToggle("Speed", true)
+        end)
+        pcall(function()
+            for id, _ in pairs(DEFAULT_VISIBLE_FLOATING_IDS) do
+                local entry = FloatingRegistry[id]
+                if entry then
+                    entry.setFloatingVisible(true)
+                end
+                local tObj = FloatingTabToggleObjs[id]
+                if tObj then
+                    pcall(function()
+                        if type(tObj.Set) == "function" then tObj:Set(true)
+                        elseif type(tObj.Update) == "function" then tObj:Update(true)
+                        elseif type(tObj.SetValue) == "function" then tObj:SetValue(true) end
+                        if tObj.Value == false and type(tObj.Toggle) == "function" then
+                            tObj:Toggle()
+                        end
+                    end)
+                end
+            end
+            refreshAllFloatingButtons()
+            forceSyncGodAndSpeedFloating()
+        end)
+    end
 end)
 
 -- =========================================================
