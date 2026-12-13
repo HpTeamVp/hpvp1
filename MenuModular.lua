@@ -101,6 +101,13 @@ if WindUI then
     end)
     if okWin and winRes then
         Window = winRes
+        pcall(function()
+            if type(Window.Open) == "function" then
+                Window:Open()
+            elseif type(Window.Show) == "function" then
+                Window:Show()
+            end
+        end)
     else
         warn("[WindUI] CreateWindow err:", tostring(winRes))
         notifyMenuStatus("HOÀNG KIM MODER", "Tạo cửa sổ WindUI thất bại. Kiểm tra Console.")
@@ -1372,7 +1379,7 @@ safeCall(Tabs.Main, "Section", { Title = "NPC God Mode" })
 
 safeCall(Tabs.Main, "Toggle", {
     Title = "Bật Godmode NPC",
-    Default = true,
+    Default = false,
     Callback = function(state)
         setNpcGodMode(state, true)
     end
@@ -2690,7 +2697,7 @@ safeCall(Tabs.Bring, "Toggle", {
     Title = "Tự Động Mở Rương",
     Default = false,
     Callback = function(state)
-        autoOpenChests = state
+        autoOpenChests = (state == true)
         refreshAllFloatingButtons()
     end
 })
@@ -4045,7 +4052,7 @@ KhacTab.PageDef = {
 local khacRootMaid = KhacMaid.new()
 KhacTab:Init(khacRootMaid)
 pcall(function()
-	KhacState:Set("Speed", true)
+	KhacState:Set("Speed", false)
 end)
 
 safeCall(Tabs.Khac, "Section", { Title = "Tiện Ích & Di Chuyển (Độc Lập)" })
@@ -4368,17 +4375,7 @@ safeCall(Tabs.OnOff, "Button", {
 
 safeCall(Tabs.OnOff, "Section", { Title = "Bật / Tắt Nút Nổi Từng Chức Năng" })
 
-local DEFAULT_VISIBLE_FLOATING_IDS = {
-    NpcGodMode = true,
-    Speed = true,
-    AutoRevivePlayers = true,
-    KillAura = true,
-    TreeKillAura = true,
-    FlyAir = true,
-    NoClip = true,
-    AutoPlantSaplings = true,
-    AutoOpenChest = true,
-}
+local DEFAULT_VISIBLE_FLOATING_IDS = {}
 
 local FloatingTabToggleObjs = {}
 for _, def in ipairs(floatDefinitions) do
@@ -4412,97 +4409,19 @@ end
 refreshAllFloatingButtons()
 
 -- =========================================================
--- TRẠNG THÁI MẶC ĐỊNH KHI KHỞI ĐỘNG (GODMODE = TRUE, SPEED = TRUE; CHỈ HOẠT ĐỘNG KHI ON)
+-- TRẠNG THÁI MẶC ĐỊNH KHI KHỞI ĐỘNG: TẤT CẢ TẮT (OFF), BẬT ON MỚI HOẠT ĐỘNG
 -- =========================================================
 pcall(function()
-    setNpcGodMode(true, false)
+    godActive = false
+    setNpcGodMode(false, false)
+    syncUiToggle("Bật Godmode NPC", false)
 end)
 pcall(function()
-    KhacState:Set("Speed", true)
+    KhacState:Set("Speed", false, true)
+    syncUiToggle("Speed", false)
 end)
-
-
-local function forceSyncGodAndSpeedFloating()
-    pcall(function()
-        if FloatingGui then
-            FloatingGui.Enabled = true
-            FloatingGui.DisplayOrder = 999999
-        end
-    end)
-
-    local targetIds = { "NpcGodMode", "Speed" }
-    local fallbackPositions = {
-        NpcGodMode = UDim2.fromOffset(16, 75),
-        Speed = UDim2.fromOffset(16, 125),
-    }
-
-    for _, fid in ipairs(targetIds) do
-        local entry = FloatingRegistry[fid]
-        if entry then
-            pcall(function()
-                if entry.button then
-                    entry.button.Position = fallbackPositions[fid] or entry.defaultPos
-                    entry.button.ZIndex = 50
-                end
-                entry.setFloatingVisible(true)
-                entry.refreshBtn()
-            end)
-        end
-
-        local tObj = FloatingTabToggleObjs[fid]
-        if tObj then
-            pcall(function()
-                if type(tObj.Set) == "function" then
-                    tObj:Set(true)
-                elseif type(tObj.Update) == "function" then
-                    tObj:Update(true)
-                elseif type(tObj.SetValue) == "function" then
-                    tObj:SetValue(true)
-                end
-                if tObj.Value == false and type(tObj.Toggle) == "function" then
-                    tObj:Toggle()
-                elseif tObj.Value == false then
-                    tObj.Value = true
-                end
-            end)
-        end
-    end
-end
-
-task.defer(function()
-    for _, waitSec in ipairs({ 0.15, 0.5, 1.2, 2.5 }) do
-        task.wait(waitSec)
-        pcall(function()
-            godActive = true
-            setNpcGodMode(true, false)
-            syncUiToggle("Bật Godmode NPC", true)
-        end)
-        pcall(function()
-            KhacState:Set("Speed", true, true)
-            syncUiToggle("Speed", true)
-        end)
-        pcall(function()
-            for id, _ in pairs(DEFAULT_VISIBLE_FLOATING_IDS) do
-                local entry = FloatingRegistry[id]
-                if entry then
-                    entry.setFloatingVisible(true)
-                end
-                local tObj = FloatingTabToggleObjs[id]
-                if tObj then
-                    pcall(function()
-                        if type(tObj.Set) == "function" then tObj:Set(true)
-                        elseif type(tObj.Update) == "function" then tObj:Update(true)
-                        elseif type(tObj.SetValue) == "function" then tObj:SetValue(true) end
-                        if tObj.Value == false and type(tObj.Toggle) == "function" then
-                            tObj:Toggle()
-                        end
-                    end)
-                end
-            end
-            refreshAllFloatingButtons()
-            forceSyncGodAndSpeedFloating()
-        end)
-    end
+pcall(function()
+    refreshAllFloatingButtons()
 end)
 
 -- =========================================================
