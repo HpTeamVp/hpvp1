@@ -136,6 +136,7 @@ else
     notifyMenuStatus("HOÀNG KIM MODER", "Không tải được WindUI. Kiểm tra mạng/HttpGet.")
 end
 
+do
 local function applyBlackBorderRecursively(rootInstance)
     if not rootInstance then return end
     for _, obj in ipairs(rootInstance:GetDescendants()) do
@@ -167,6 +168,8 @@ task.spawn(function()
         end)
     end
 end)
+
+end
 
 local dummyTab = {}
 setmetatable(dummyTab, {
@@ -837,6 +840,8 @@ end
 -- =========================================================
 -- TAB CHÍNH (GODMODE NPC TRÊN FARM CÂY)
 -- =========================================================
+local setKillAura, setKillAuraRadius
+do
 -- =================================================================
 -- KILL AURA (ĐỘC LẬP - TỐI ĐA 150 - KHÔNG ID CỐ ĐỊNH - KHÔNG ƯU TIÊN)
 -- =================================================================
@@ -960,7 +965,7 @@ local function equipKillAuraTool(tool)
 	end)
 end
 
-local function setKillAura(state)
+setKillAura = function(state)
 	local nextState = (state == true)
 	getgenv().KillAuraActive = nextState
 	if type(refreshAllFloatingButtons) == "function" then
@@ -1013,10 +1018,14 @@ local function setKillAura(state)
 	end
 end
 
-local function setKillAuraRadius(val)
+setKillAuraRadius = function(val)
 	getgenv().KillAuraRadius = normalizeKillAuraRadius(val)
 end
 
+end
+
+local setTreeKillAura
+do
 -- =========================================================
 -- KILL AURA CÂY (NO-HOLD, LỌC AXE, TỰ TĂNG ID, MƯỢT MÀN TỐI ĐA)
 -- =========================================================
@@ -1281,7 +1290,7 @@ local function buildTreeNearHitCFrame(treeCf, hrp)
 	return CFrame.lookAt(hitPos, treeCf.Position)
 end
 
-local function setTreeKillAura(state)
+setTreeKillAura = function(state)
 	getgenv().TreeKillAuraActive = (state == true)
 	if type(refreshAllFloatingButtons) == "function" then
 		refreshAllFloatingButtons()
@@ -1335,6 +1344,7 @@ local function setTreeKillAura(state)
 			treeKillAuraRunning = false
 		end)
 	end
+end
 end
 
 getgenv().AutoPlantSaplings = false
@@ -1738,6 +1748,8 @@ safeCall(Tabs.Main, "Toggle", {
     end
 })
 
+local setAutoRevivePlayers, disconnectAutoReviveWatchers
+do
 -- =========================================================
 -- AUTO CỨU NGƯỜI KHÁC (QUÉT & LẤY BĂNG GẠT TOÀN MAP KHÔNG GIỚI HẠN)
 -- =========================================================
@@ -2005,7 +2017,7 @@ local function runAutoReviveBurst(token)
     end
 end
 
-local function disconnectAutoReviveWatchers()
+disconnectAutoReviveWatchers = function()
     if autoReviveSignalConn then
         pcall(function() autoReviveSignalConn:Disconnect() end)
         autoReviveSignalConn = nil
@@ -2049,7 +2061,7 @@ local function bindDownedBodyFastWatcher()
     end)
 end
 
-local function setAutoRevivePlayers(state)
+setAutoRevivePlayers = function(state)
     local nextState = (state == true)
     getgenv().AutoRevivePlayersActive = nextState
     autoReviveBurstToken += 1
@@ -2101,6 +2113,10 @@ safeCall(Tabs.Main, "Toggle", {
     end
 })
 
+end
+
+local setAutoTakeDiamonds
+do
 -- =========================================================
 -- TAB AUTO TRANG BỊ (LẤY VẬT PHẨM & KIM CƯƠNG TOÀN MAP KHÔNG GIỚI HẠN KHOẢNG CÁCH)
 -- =========================================================
@@ -2224,7 +2240,7 @@ local function pullDiamondsToBagOnce()
     end)
 end
 
-local function setAutoTakeDiamonds(state)
+setAutoTakeDiamonds = function(state)
     local nextState = (state == true)
     getgenv().AutoTakeDiamondsActive = nextState
     if type(refreshAllFloatingButtons) == "function" then
@@ -2622,6 +2638,9 @@ for _, entry in ipairs(AUTO_EQUIP_BUTTONS) do
     })
 end
 
+end
+
+do
 -- =========================================================
 -- TAB DỊCH CHUYỂN
 -- =========================================================
@@ -2704,6 +2723,8 @@ safeCall(Tabs.Teleport, "Button", {
         end)
     end
 })
+
+end
 
 -- =========================================================
 -- TAB KÉO VẬT PHẨM
@@ -4105,6 +4126,7 @@ for _, item in ipairs(KhacTab.PageDef[2]) do
 	end
 end
 
+do
 -- =========================================================
 -- ĐĂNG KÝ NÚT NỔI & TAB ON/OFF CHO CÁC CHỨC NĂNG CÒN LẠI
 -- =========================================================
@@ -4432,6 +4454,8 @@ end
 
 refreshAllFloatingButtons()
 
+end
+
 -- =========================================================
 -- TRẠNG THÁI MẶC ĐỊNH KHI KHỞI ĐỘNG: TẤT CẢ TẮT (OFF), BẬT ON MỚI HOẠT ĐỘNG
 -- =========================================================
@@ -4526,6 +4550,7 @@ end
 
 hookMenuExitSignal()
 
+do
 -- =========================================================
 -- 2 NÚT MŨI TÊN LÊN/XUỐNG ĐỘC LẬP BÊN PHẢI (CHỈ HIỆN KHI FLY AIR ON)
 -- =========================================================
@@ -4703,4 +4728,5 @@ turnOffAllFeaturesOnExit = function()
         pcall(function() FlyAirButtonsGui:Destroy() end)
     end
     oldTurnOff()
+end
 end
