@@ -137,6 +137,7 @@ local Tabs = {
     Bring = safeCreateTab("Kéo Vật Phẩm", "package"),
     Teleport = safeCreateTab("Tele", "rocket"),
     Khac = safeCreateTab("Khác", "sliders"),
+    AutoEquip = safeCreateTab("Auto Trang Bị", "shield"),
     OnOff = safeCreateTab("floating", "toggle-right")
 }
 
@@ -1990,6 +1991,181 @@ safeCall(Tabs.Main, "Toggle", {
     end
 })
 
+
+-- =========================================================
+-- TAB AUTO TRANG BỊ (LẤY STRONG AXE TOÀN MAP KHÔNG GIỚI HẠN KHOẢNG CÁCH)
+-- =========================================================
+local strongAxePullBusy = false
+
+local function isStrongAxeName(name)
+    local lower = tostring(name or ""):lower()
+    return lower == "strong axe" or lower:find("strong axe", 1, true) ~= nil
+end
+
+local function isValidStrongAxeInstance(obj)
+    if not obj or not obj.Parent then
+        return false
+    end
+    if not isStrongAxeName(obj.Name) then
+        return false
+    end
+    return obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Folder") or obj:IsA("Configuration") or obj:IsA("Accessory")
+end
+
+local function hasStrongAxeInBag()
+    local containers = {
+        LocalPlayer:FindFirstChild("Inventory"),
+        LocalPlayer:FindFirstChild("Backpack"),
+        LocalPlayer.Character,
+    }
+    for _, container in ipairs(containers) do
+        if container then
+            for _, child in ipairs(container:GetChildren()) do
+                if isStrongAxeName(child.Name) then
+                    return true
+                end
+            end
+            for _, desc in ipairs(container:GetDescendants()) do
+                if isStrongAxeName(desc.Name) then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
+local function scoreStrongAxeItem(obj)
+    local name = tostring(obj and obj.Name or "")
+    local score = (name == "Strong Axe") and 1 or 5
+    if obj and obj.Parent == ReplicatedStorage:FindFirstChild("TempStorage") then
+        score -= 1
+    end
+    return score
+end
+
+local function collectFullMapStrongAxeCandidates()
+    local candidates = {}
+    local seen = {}
+
+    local function tryAdd(obj)
+        if obj and obj.Parent and not seen[obj] and isValidStrongAxeInstance(obj) then
+            seen[obj] = true
+            table.insert(candidates, {
+                obj = obj,
+                prio = scoreStrongAxeItem(obj),
+            })
+        end
+    end
+
+    local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
+    if tempStorage then
+        tryAdd(tempStorage:FindFirstChild("Strong Axe"))
+        for _, desc in ipairs(tempStorage:GetDescendants()) do
+            tryAdd(desc)
+        end
+    end
+
+    local itemsFolder = Workspace:FindFirstChild("Items")
+    if itemsFolder then
+        tryAdd(itemsFolder:FindFirstChild("Strong Axe"))
+        for _, desc in ipairs(itemsFolder:GetDescendants()) do
+            tryAdd(desc)
+        end
+    end
+
+    local mapFolder = Workspace:FindFirstChild("Map")
+    if mapFolder then
+        for _, desc in ipairs(mapFolder:GetDescendants()) do
+            tryAdd(desc)
+        end
+    end
+
+    local charsFolder = Workspace:FindFirstChild("Characters")
+    if charsFolder then
+        for _, desc in ipairs(charsFolder:GetDescendants()) do
+            if not desc:IsDescendantOf(LocalPlayer.Character or script) then
+                tryAdd(desc)
+            end
+        end
+    end
+
+    for _, desc in ipairs(Workspace:GetDescendants()) do
+        if desc:IsDescendantOf(LocalPlayer.Character or script) then
+            continue
+        end
+        if itemsFolder and desc:IsDescendantOf(itemsFolder) then
+            continue
+        end
+        if mapFolder and desc:IsDescendantOf(mapFolder) then
+            continue
+        end
+        if charsFolder and desc:IsDescendantOf(charsFolder) then
+            continue
+        end
+        tryAdd(desc)
+    end
+
+    table.sort(candidates, function(a, b)
+        if a.prio ~= b.prio then
+            return a.prio < b.prio
+        end
+        return tostring(a.obj.Name) < tostring(b.obj.Name)
+    end)
+
+    local ordered = {}
+    for _, entry in ipairs(candidates) do
+        table.insert(ordered, entry.obj)
+    end
+    return ordered
+end
+
+local function pullStrongAxeToBagOnce()
+    if strongAxePullBusy then
+        return
+    end
+    strongAxePullBusy = true
+    task.spawn(function()
+        pcall(function()
+            local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
+            if not remoteEvents then
+                return
+            end
+            if hasStrongAxeInBag() then
+                return
+            end
+
+            local candidates = collectFullMapStrongAxeCandidates()
+            local maxTry = math.min(#candidates, 5)
+            for i = 1, maxTry do
+                local cand = candidates[i]
+                if cand and cand.Parent then
+                    fastPullReviveItem(remoteEvents, cand)
+                end
+            end
+
+            if maxTry > 0 then
+                local deadline = os.clock() + 0.35
+                while os.clock() < deadline do
+                    if hasStrongAxeInBag() then
+                        break
+                    end
+                    task.wait(0.02)
+                end
+            end
+        end)
+        strongAxePullBusy = false
+    end)
+end
+
+safeCall(Tabs.AutoEquip, "Section", { Title = "Auto Trang Bị (Toàn Map)" })
+
+safeCall(Tabs.AutoEquip, "Button", {
+    Title = "Lấy Strong Axe Về Túi",
+    Callback = function()
+        pullStrongAxeToBagOnce()
+    end
+})
 
 -- =========================================================
 -- TAB DỊCH CHUYỂN
