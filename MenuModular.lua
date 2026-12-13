@@ -1275,7 +1275,7 @@ safeCall(Tabs.Main, "Section", { Title = "Kill Aura (Tối Đa 150)" })
 
 safeCall(Tabs.Main, "Toggle", {
     Title = "Bật Kill Aura",
-    Default = false,
+    Default = true,
     Callback = function(state)
         setKillAura(state)
     end
@@ -1292,7 +1292,7 @@ safeCall(Tabs.Main, "Slider", {
 
 safeCall(Tabs.Main, "Toggle", {
     Title = "Bật Kill Aura Cây",
-    Default = false,
+    Default = true,
     Callback = function(state)
         setTreeKillAura(state)
     end
@@ -1300,7 +1300,7 @@ safeCall(Tabs.Main, "Toggle", {
 
 safeCall(Tabs.Main, "Toggle", {
     Title = "Tự Động Trồng Cây Non",
-    Default = false,
+    Default = true,
     Callback = function(state)
         getgenv().AutoPlantSaplings = state
         refreshAllFloatingButtons()
@@ -1311,7 +1311,7 @@ safeCall(Tabs.Main, "Section", { Title = "NPC God Mode" })
 
 safeCall(Tabs.Main, "Toggle", {
     Title = "Bật Godmode NPC",
-    Default = false,
+    Default = true,
     Callback = function(state)
         setNpcGodMode(state, true)
     end
@@ -2008,7 +2008,7 @@ safeCall(Tabs.Main, "Section", { Title = "Tự Động Cứu Người Khác" })
 
 safeCall(Tabs.Main, "Toggle", {
     Title = "Bật Auto Cứu Người Khác",
-    Default = false,
+    Default = true,
     Callback = function(state)
         setAutoRevivePlayers(state)
     end
@@ -2165,9 +2165,6 @@ local function setAutoTakeDiamonds(state)
     end
 end
 
-getgenv().AutoCollectCoinsActive = false
-local autoCollectCoinsRunning = false
-
 local function getNilCoinStackInstances()
     local results = {}
     if type(getnilinstances) ~= "function" then
@@ -2320,34 +2317,6 @@ local function pullCoinStacksToBagOnce()
         end)
         autoEquipBusyMap["Coin Stack"] = nil
     end)
-end
-
-local function setAutoCollectCoins(state)
-    local nextState = (state == true)
-    getgenv().AutoCollectCoinsActive = nextState
-    if type(refreshAllFloatingButtons) == "function" then
-        refreshAllFloatingButtons()
-    end
-
-    if nextState then
-        pullCoinStacksToBagOnce()
-        if not autoCollectCoinsRunning then
-            autoCollectCoinsRunning = true
-            task.spawn(function()
-                while getgenv().AutoCollectCoinsActive do
-                    pcall(function()
-                        local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-                        if remoteEvents then
-                            local coins = collectFullMapCoinStackCandidates()
-                            fireCollectCoinsBatch(remoteEvents, coins)
-                        end
-                    end)
-                    task.wait(0.35)
-                end
-                autoCollectCoinsRunning = false
-            end)
-        end
-    end
 end
 
 local function isMatchingEquipName(name, exactTarget)
@@ -2547,14 +2516,6 @@ safeCall(Tabs.AutoEquip, "Button", {
     end
 })
 
-safeCall(Tabs.AutoEquip, "Toggle", {
-    Title = "Tự Động Lấy Xu (Toàn Map)",
-    Default = false,
-    Callback = function(state)
-        setAutoCollectCoins(state)
-    end
-})
-
 local AUTO_EQUIP_BUTTONS = {
     { Title = "Lấy Strong Axe Về Túi", Item = "Strong Axe" },
     { Title = "Lấy Túi Khổng Lồ Về Túi", Item = "Giant Sack" },
@@ -2666,7 +2627,7 @@ local autoOpenChests = false
 
 safeCall(Tabs.Bring, "Toggle", {
     Title = "Tự Động Mở Rương",
-    Default = false,
+    Default = true,
     Callback = function(state)
         autoOpenChests = state
         refreshAllFloatingButtons()
@@ -3269,7 +3230,7 @@ local KhacState = {
 		BarrierSize = 14,
 		DownDepth = 8,
 		DroneHeight = 6,
-		FlySpeed = 50,
+		FlySpeed = 100,
 		WalkSpeed = 50,
 	},
 	Range = {
@@ -4121,13 +4082,6 @@ local floatDefinitions = {
         getState = function() return getgenv().AutoTakeDiamondsActive == true end,
         setState = function(state) setAutoTakeDiamonds(state == true) end
     },
-    {
-        id = "AutoCollectCoins",
-        label = "Lấy Xu",
-        defaultPos = UDim2.fromOffset(620, 470),
-        getState = function() return getgenv().AutoCollectCoinsActive == true end,
-        setState = function(state) setAutoCollectCoins(state == true) end
-    },
 
     -- Auto Farm
     {
@@ -4335,21 +4289,77 @@ safeCall(Tabs.OnOff, "Button", {
 
 safeCall(Tabs.OnOff, "Section", { Title = "Bật / Tắt Nút Nổi Từng Chức Năng" })
 
+local DEFAULT_VISIBLE_FLOATING_IDS = {
+    AutoRevivePlayers = true,
+    KillAura = true,
+    TreeKillAura = true,
+    FlyAir = true,
+    NoClip = true,
+    AutoPlantSaplings = true,
+    AutoOpenChest = true,
+}
+
 for _, def in ipairs(floatDefinitions) do
-    registerFloatingFeature(def)
+    local entry = registerFloatingFeature(def)
+    local startVisible = DEFAULT_VISIBLE_FLOATING_IDS[def.id] == true
+    if entry and startVisible then
+        entry.setFloatingVisible(true)
+    end
     safeCall(Tabs.OnOff, "Toggle", {
         Title = "Nút Nổi: " .. def.label,
-        Default = false,
+        Default = startVisible,
         Callback = function(vis)
-            local entry = FloatingRegistry[def.id]
-            if entry then
-                entry.setFloatingVisible(vis)
+            local e = FloatingRegistry[def.id]
+            if e then
+                e.setFloatingVisible(vis)
             end
         end
     })
 end
 
 refreshAllFloatingButtons()
+
+-- =========================================================
+-- TRẠNG THÁI MẶC ĐỊNH KHI KHỞI ĐỘNG
+-- =========================================================
+task.defer(function()
+    pcall(function()
+        setNpcGodMode(true, false)
+    end)
+    pcall(function()
+        KhacState:Set("Speed", true)
+    end)
+    pcall(function()
+        KhacState:Set("FlyAir", true)
+    end)
+    pcall(function()
+        KhacState:Set("NoClip", true)
+    end)
+    pcall(function()
+        getgenv().AutoPlantSaplings = true
+    end)
+    pcall(function()
+        autoOpenChests = true
+    end)
+    pcall(function()
+        setKillAura(true)
+    end)
+    pcall(function()
+        setTreeKillAura(true)
+    end)
+    pcall(function()
+        setAutoRevivePlayers(true)
+    end)
+    pcall(function()
+        for id, _ in pairs(DEFAULT_VISIBLE_FLOATING_IDS) do
+            local entry = FloatingRegistry[id]
+            if entry then
+                entry.setFloatingVisible(true)
+            end
+        end
+        refreshAllFloatingButtons()
+    end)
+end)
 
 -- =========================================================
 -- TỰ ĐỘNG TẮT TẤT CẢ CHỨC NĂNG KHI ẤN THOÁT MENU (KHÔNG BÁO KHI THU NHỎ -)
@@ -4363,7 +4373,6 @@ local function turnOffAllFeaturesOnExit()
     setAllModImState(false)
     setNpcGodMode(false, false)
     setAutoTakeDiamonds(false)
-    setAutoCollectCoins(false)
 
     getgenv().AutoPlantSaplings = false
     getgenv().AutoFuelCampfireOn = false
