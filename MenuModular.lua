@@ -910,27 +910,25 @@ local function setKillAuraRadius(val)
 end
 
 -- =========================================================
--- KILL AURA CÂY (NO-HOLD, 10 CÂY CÙNG LÚC, PHẠM VI 150, SIÊU MƯỢT CHỐNG DELAY/LAG)
+-- KILL AURA CÂY (NO-HOLD, LỌC AXE, TỰ TĂNG ID, MƯỢT MÀN TỐI ĐA)
 -- =========================================================
-local TREE_MAX_RANGE = 150
-local TREE_MAX_TARGETS = 10
-local TREE_LOOP_DELAY = 0.02
-local TREE_CACHE_INTERVAL = 2.0
-local TREE_MIN_FORCE_RESCAN = 1.0
-local TREE_MAX_INFLIGHT = 24
+local TREE_MAX_RANGE = 115
+local TREE_MAX_TARGETS = 5
+local TREE_LOOP_DELAY = 0.04
+local TREE_CACHE_INTERVAL = 2.8
+local TREE_MIN_FORCE_RESCAN = 2.0
+local TREE_MAX_INFLIGHT = 10
 local TREE_ID_SUFFIX = "_8982038982"
 
 getgenv().TreeKillAuraActive = false
 local treeKillAuraRunning = false
 local treeScannerRunning = false
 local treeHitCounter = 1
-local cachedTreeEntries = {}
-local cachedTreeLookup = setmetatable({}, { __mode = "k" })
+local cachedTreeTargets = {}
 local lastTreeCacheTime = 0
 local lastTreeEquippedAxe = nil
 local lastTreeEquipTime = 0
 local treeInFlightCalls = 0
-local treeWatchConns = {}
 
 local TREE_KILL_AURA_KEYWORDS = {
 	"tree",
@@ -1036,85 +1034,49 @@ local function isTreeKillAuraCandidate(obj)
 	return false
 end
 
-local function resolveTreeAnchorPart(treeModel)
+local function getTreeKillAuraPivotCFrame(treeModel)
 	if not treeModel or not treeModel.Parent then
 		return nil
 	end
 	if treeModel:IsA("Model") then
 		local trunk = treeModel:FindFirstChild("Trunk")
 		if trunk and trunk:IsA("BasePart") then
-			return trunk
+			return trunk.CFrame
 		end
 		if treeModel.PrimaryPart and treeModel.PrimaryPart:IsA("BasePart") then
-			return treeModel.PrimaryPart
+			return treeModel.PrimaryPart.CFrame
 		end
-		return treeModel:FindFirstChildWhichIsA("BasePart", true)
+		local part = treeModel:FindFirstChildWhichIsA("BasePart", true)
+		if part then
+			return part.CFrame
+		end
+		local ok, cf = pcall(function()
+			return treeModel:GetPivot()
+		end)
+		if ok then
+			return cf
+		end
 	elseif treeModel:IsA("BasePart") then
-		return treeModel
+		return treeModel.CFrame
 	end
 	return nil
-end
-
-local function addTreeEntryToCache(model)
-	if not model or not model.Parent or cachedTreeLookup[model] then
-		return
-	end
-	if not isTreeKillAuraCandidate(model) then
-		return
-	end
-	local part = resolveTreeAnchorPart(model)
-	cachedTreeLookup[model] = true
-	table.insert(cachedTreeEntries, {
-		model = model,
-		part = part,
-	})
-end
-
-local function disconnectTreeWatchers()
-	for _, conn in ipairs(treeWatchConns) do
-		pcall(function() conn:Disconnect() end)
-	end
-	table.clear(treeWatchConns)
-end
-
-local function bindTreeWatchers()
-	disconnectTreeWatchers()
-	local map = Workspace:FindFirstChild("Map")
-	local roots = {}
-	if map then
-		for _, fName in ipairs({ "Foliage", "Landmarks" }) do
-			local f = map:FindFirstChild(fName)
-			if f then table.insert(roots, f) end
-		end
-		if #roots == 0 then table.insert(roots, map) end
-	else
-		table.insert(roots, Workspace)
-	end
-
-	for _, root in ipairs(roots) do
-		table.insert(treeWatchConns, root.DescendantAdded:Connect(function(desc)
-			if getgenv().TreeKillAuraActive and desc:IsA("Model") then
-				addTreeEntryToCache(desc)
-			end
-		end))
-	end
 end
 
 local function refreshTreeKillAuraCache(force)
 	local now = os.clock()
 	if force then
-		if (now - lastTreeCacheTime) < TREE_MIN_FORCE_RESCAN and #cachedTreeEntries > 0 then
-			return cachedTreeEntries
+		if (now - lastTreeCacheTime) < TREE_MIN_FORCE_RESCAN and #cachedTreeTargets > 0 then
+			return cachedTreeTargets
 		end
 	else
-		if (now - lastTreeCacheTime) < TREE_CACHE_INTERVAL and #cachedTreeEntries > 0 then
-			return cachedTreeEntries
+		if (now - lastTreeCacheTime) < TREE_CACHE_INTERVAL and #cachedTreeTargets > 0 then
+			return cachedTreeTargets
 		end
 	end
 	lastTreeCacheTime = now
 
 	local list = {}
-	local seen = setmetatable({}, { __mode = "k" })
+	local seen = {}
 	local map = Workspace:FindFirstChild("Map")
 	local roots = {}
 
@@ -1135,27 +1097,20 @@ local function refreshTreeKillAuraCache(force)
 	local step = 0
 	for _, root in ipairs(roots) do
 		for _, desc in ipairs(root:GetDescendants()) do
-			if not getgenv().TreeKillAuraActive then
-				break
-			end
 			step += 1
-			if step >= 300 then
+			if step >= 120 then
 				step = 0
 				task.wait()
 			end
 			if not seen[desc] and isTreeKillAuraCandidate(desc) then
 				seen[desc] = true
-				table.insert(list, {
-					model = desc,
-					part = resolveTreeAnchorPart(desc),
-				})
+				table.insert(list, desc)
 			end
 		end
 	end
 
-	cachedTreeEntries = list
-	cachedTreeLookup = seen
-	return cachedTreeEntries
+	cachedTreeTargets = list
+	return cachedTreeTargets
 end
 
 local function startTreeCacheWorker()
@@ -1175,99 +1130,55 @@ local function startTreeCacheWorker()
 end
 
 local function getNearestTreeKillAuraTargets(originPos, maxDist, maxCount)
-	local pool = cachedTreeEntries
+	local pool = cachedTreeTargets
 	if #pool == 0 then
 		return {}
 	end
 	local found = {}
 	local sqMaxDist = maxDist * maxDist
-	local writeIdx = 0
 
-	for i = 1, #pool do
-		local entry = pool[i]
-		local model = entry and entry.model
+	for _, model in ipairs(pool) do
 		if model and model.Parent then
-			writeIdx += 1
-			if writeIdx ~= i then
-				pool[writeIdx] = entry
-			end
-			local part = entry.part
-			if not part or not part.Parent then
-				part = resolveTreeAnchorPart(model)
-				entry.part = part
-			end
-			local cf = part and part.CFrame or nil
-			if not cf then
-				local ok, pcf = pcall(function() return model:GetPivot() end)
-				if ok then cf = pcf end
-			end
+			local cf = getTreeKillAuraPivotCFrame(model)
 			if cf then
-				local pos = cf.Position
-				local dx = pos.X - originPos.X
-				local dy = pos.Y - originPos.Y
-				local dz = pos.Z - originPos.Z
-				local sqDist = dx * dx + dy * dy + dz * dz
+				local delta = cf.Position - originPos
+				local sqDist = delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z
 				if sqDist <= sqMaxDist then
-					found[#found + 1] = { model = model, cf = cf, sqDist = sqDist }
+					table.insert(found, { model = model, cf = cf, dist = math.sqrt(sqDist) })
 				end
 			end
-		elseif model then
-			cachedTreeLookup[model] = nil
 		end
 	end
 
-	for i = writeIdx + 1, #pool do
-		pool[i] = nil
-	end
+	table.sort(found, function(a, b)
+		return a.dist < b.dist
+	end)
 
-	if #found > 1 then
-		table.sort(found, function(a, b)
-			return a.sqDist < b.sqDist
-		end)
-	end
-
-	local limit = math.min(#found, maxCount)
-	local result = table.create(limit)
-	for i = 1, limit do
-		result[i] = found[i]
+	local result = {}
+	for i = 1, math.min(#found, maxCount) do
+		table.insert(result, found[i])
 	end
 	return result
 end
 
 local function buildTreeNearHitCFrame(treeCf, hrp)
-	local treePos = treeCf.Position
-	local hrpPos = hrp.Position
-	local dx = treePos.X - hrpPos.X
-	local dz = treePos.Z - hrpPos.Z
-	local flatMag = math.sqrt(dx * dx + dz * dz)
-	local flatDir
-	if flatMag > 0.01 then
-		flatDir = Vector3.new(dx / flatMag, 0, dz / flatMag)
+	local dir = treeCf.Position - hrp.Position
+	local flatDir = Vector3.new(dir.X, 0, dir.Z)
+	if flatDir.Magnitude > 0.01 then
+		flatDir = flatDir.Unit
 	else
 		flatDir = hrp.CFrame.LookVector
 	end
-	local reach = math.min((treePos - hrpPos).Magnitude, 6)
-	local hitPos = hrpPos + flatDir * reach
-	return CFrame.lookAt(hitPos, treePos)
+	local hitPos = hrp.Position + flatDir * math.min(dir.Magnitude, 6)
+	return CFrame.lookAt(hitPos, treeCf.Position)
 end
 
 local function setTreeKillAura(state)
-	local nextState = (state == true)
-	getgenv().TreeKillAuraActive = nextState
+	getgenv().TreeKillAuraActive = (state == true)
 	if type(refreshAllFloatingButtons) == "function" then
 		refreshAllFloatingButtons()
 	end
-	if not nextState then
-		disconnectTreeWatchers()
-		return
-	end
-
-	bindTreeWatchers()
-	task.spawn(function()
-		pcall(function() refreshTreeKillAuraCache(true) end)
-	end)
-
-	if not treeKillAuraRunning then
+	if getgenv().TreeKillAuraActive and not treeKillAuraRunning then
 		treeKillAuraRunning = true
 		startTreeCacheWorker()
 		task.spawn(function()
@@ -1313,7 +1224,6 @@ local function setTreeKillAura(state)
 				end)
 				task.wait(TREE_LOOP_DELAY)
 			end
-			disconnectTreeWatchers()
 			treeKillAuraRunning = false
 		end)
 	end
@@ -1436,187 +1346,7 @@ task.spawn(function()
     end
 end)
 
--- =========================================================
--- HỆ THỐNG CHÂM LỬA TRẠI & NÉN VẬT PHẨM TOÀN MAP KHÔNG GIỚI HẠN
--- =========================================================
-local campfireDropPos = Vector3.new(0, 19, 0)
-local woodCutterPos = Vector3.new(21.15, 19, -6.12)
-local inFlightMapTransfers = setmetatable({}, { __mode = "k" })
-
-local LIVE_CULTIST_FUEL_NAMES = {
-    ["Crossbow Cultist"] = true,
-    ["Cultist"] = true,
-}
-
-local function isAliveCultistTarget(obj)
-    local model = obj
-    if model and model:IsA("BasePart") and model.Parent and model.Parent:IsA("Model") then
-        model = model.Parent
-    end
-    if not model or not model:IsA("Model") or not LIVE_CULTIST_FUEL_NAMES[model.Name] then
-        return true
-    end
-
-    local lowerName = tostring(model.Name or ""):lower()
-    if lowerName:find("corpse", 1, true) or lowerName:find("dead", 1, true) or lowerName:find("body", 1, true) then
-        return false
-    end
-
-    local hum = model:FindFirstChildOfClass("Humanoid")
-    if hum then
-        local healthOk = tonumber(hum.Health)
-        if not healthOk or healthOk <= 0 then
-            return false
-        end
-        local stateOk = true
-        pcall(function()
-            local st = hum:GetState()
-            if st == Enum.HumanoidStateType.Dead then
-                stateOk = false
-            end
-        end)
-        if not stateOk then
-            return false
-        end
-    end
-
-    if model:GetAttribute("Dead") == true or model:GetAttribute("IsDead") == true or model:GetAttribute("Corpse") == true then
-        return false
-    end
-
-    return true
-end
-
-local function resolveMovableTarget(obj, requireAliveCultist)
-    if not obj or not obj.Parent then
-        return nil, nil
-    end
-    if requireAliveCultist and not isAliveCultistTarget(obj) then
-        return nil, nil
-    end
-    local target = obj
-    if target:IsA("BasePart") and target.Parent and target.Parent:IsA("Model") and target.Parent ~= Workspace and target.Parent.Name == target.Name then
-        target = target.Parent
-    end
-    if requireAliveCultist and not isAliveCultistTarget(target) then
-        return nil, nil
-    end
-    if target:IsA("Model") then
-        local part = target:FindFirstChild("HumanoidRootPart", true)
-            or target.PrimaryPart
-            or target:FindFirstChildWhichIsA("BasePart", true)
-            or target:FindFirstChild("Handle", true)
-        if not part or not part:IsA("BasePart") then
-            return nil, nil
-        end
-        if not target.PrimaryPart then
-            pcall(function() target.PrimaryPart = part end)
-        end
-        return target, part
-    elseif target:IsA("BasePart") then
-        return target, target
-    end
-    return nil, nil
-end
-
-local function moveItemToPosGlobal(rawObj, position, requireAliveCultist)
-    local target, part = resolveMovableTarget(rawObj, requireAliveCultist)
-    if not target or not part or inFlightMapTransfers[target] then
-        return
-    end
-    if requireAliveCultist and not isAliveCultistTarget(target) then
-        return
-    end
-    if Players:GetPlayerFromCharacter(target) or (LocalPlayer.Character and target:IsDescendantOf(LocalPlayer.Character)) then
-        return
-    end
-    if (part.Position - position).Magnitude <= 3.5 then
-        return
-    end
-
-    inFlightMapTransfers[target] = true
-    task.spawn(function()
-        pcall(function()
-            if requireAliveCultist and not isAliveCultistTarget(target) then
-                return
-            end
-            local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-            local startDrag = remoteEvents and remoteEvents:FindFirstChild("RequestStartDraggingItem")
-            local stopDrag = remoteEvents and remoteEvents:FindFirstChild("StopDraggingItem")
-
-            if startDrag then
-                startDrag:FireServer(target)
-            end
-            task.wait(0.03)
-
-            if target and target.Parent and (not requireAliveCultist or isAliveCultistTarget(target)) then
-                if target:IsA("Model") then
-                    pcall(function() target:PivotTo(CFrame.new(position)) end)
-                    if target.PrimaryPart then
-                        pcall(function() target:SetPrimaryPartCFrame(CFrame.new(position)) end)
-                    end
-                else
-                    part.CFrame = CFrame.new(position)
-                end
-                pcall(function()
-                    part.AssemblyLinearVelocity = Vector3.zero
-                    part.AssemblyAngularVelocity = Vector3.zero
-                end)
-            end
-
-            task.wait(0.03)
-            if stopDrag and target and target.Parent then
-                stopDrag:FireServer(target)
-            end
-        end)
-        inFlightMapTransfers[target] = nil
-    end)
-end
-
-local function collectFullMapNamedTargets(enabledNameMap, requireAliveCultist)
-    local matched = {}
-    local seen = setmetatable({}, { __mode = "k" })
-
-    local function checkInst(inst)
-        if not inst or not inst.Parent or not enabledNameMap[inst.Name] then
-            return
-        end
-        if requireAliveCultist and not isAliveCultistTarget(inst) then
-            return
-        end
-        local target = resolveMovableTarget(inst, requireAliveCultist)
-        if target and not seen[target] then
-            seen[target] = true
-            matched[#matched + 1] = target
-        end
-    end
-
-    local itemsFolder = Workspace:FindFirstChild("Items")
-    if itemsFolder then
-        for _, child in ipairs(itemsFolder:GetChildren()) do
-            checkInst(child)
-        end
-    end
-
-    local charsFolder = Workspace:FindFirstChild("Characters")
-    if charsFolder then
-        for _, child in ipairs(charsFolder:GetChildren()) do
-            checkInst(child)
-        end
-    end
-
-    local allDesc = Workspace:GetDescendants()
-    for i = 1, #allDesc do
-        checkInst(allDesc[i])
-        if i % 600 == 0 then
-            task.wait()
-        end
-    end
-
-    return matched
-end
-
-safeCall(Tabs.Main, "Section", { Title = "Tự Động Châm Lửa Trại (Toàn Map)" })
+safeCall(Tabs.Main, "Section", { Title = "Tự Động Châm Lửa Trại" })
 
 local CAMPFIRE_FUEL_ITEMS = {"Log", "Coal", "Fuel Canister", "Oil Barrel", "Biofuel", "Crossbow Cultist", "Cultist"}
 getgenv().AutoFuelCampfireList = {}
@@ -1647,25 +1377,49 @@ safeCall(Tabs.Main, "Toggle", {
     end
 })
 
+local campfireDropPos = Vector3.new(0, 19, 0)
+
+local function moveItemToPos(item, position)
+    local part = item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart") or item:FindFirstChild("Handle")
+    if not part then return end
+    if not item.PrimaryPart then pcall(function() item.PrimaryPart = part end) end
+    pcall(function()
+        local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
+        if remoteEvents and remoteEvents:FindFirstChild("RequestStartDraggingItem") then
+            remoteEvents.RequestStartDraggingItem:FireServer(item)
+        end
+        task.wait(0.05)
+        item:SetPrimaryPartCFrame(CFrame.new(position))
+        task.wait(0.05)
+        if remoteEvents and remoteEvents:FindFirstChild("StopDraggingItem") then
+            remoteEvents.StopDraggingItem:FireServer(item)
+        end
+    end)
+end
+
 task.spawn(function()
     while true do
-        if getgenv().AutoFuelCampfireOn and next(getgenv().AutoFuelCampfireList) ~= nil then
+        if getgenv().AutoFuelCampfireOn then
             pcall(function()
-                local targets = collectFullMapNamedTargets(getgenv().AutoFuelCampfireList, true)
-                for i = 1, #targets do
-                    if not getgenv().AutoFuelCampfireOn then break end
-                    moveItemToPosGlobal(targets[i], campfireDropPos, true)
-                    if i % 12 == 0 then
-                        task.wait(0.03)
+                local itemsFolder = Workspace:FindFirstChild("Items")
+                if itemsFolder then
+                    for itemName, enabled in pairs(getgenv().AutoFuelCampfireList) do
+                        if enabled then
+                            for _, item in ipairs(itemsFolder:GetChildren()) do
+                                if item.Name == itemName then
+                                    moveItemToPos(item, campfireDropPos)
+                                end
+                            end
+                        end
                     end
                 end
             end)
         end
-        task.wait(0.85)
+        task.wait(2)
     end
 end)
 
-safeCall(Tabs.Main, "Section", { Title = "Máy Nén Vật Phẩm Tự Động (Toàn Map)" })
+safeCall(Tabs.Main, "Section", { Title = "Máy Nén Vật Phẩm Tự Động" })
 
 local itemsToCompress = {
     "Bolt", "Sheet Metal", "UFO Junk", "UFO Component", "Broken Fan",
@@ -1675,6 +1429,7 @@ local itemsToCompress = {
 
 getgenv().AutoWoodCompressList = {}
 getgenv().AutoWoodCompressOn = false
+local woodCutterPos = Vector3.new(21.15, 19, -6.12)
 
 safeCall(Tabs.Main, "Dropdown", {
     Title = "Chọn Vật Phẩm Tự Động Nén",
@@ -1686,9 +1441,7 @@ safeCall(Tabs.Main, "Dropdown", {
         getgenv().AutoWoodCompressList = {}
         if type(selected) == "table" then
             for _, item in ipairs(selected) do
-                if item ~= "Rifle" then
-                    getgenv().AutoWoodCompressList[item] = true
-                end
+                getgenv().AutoWoodCompressList[item] = true
             end
         end
     end
@@ -1705,19 +1458,23 @@ safeCall(Tabs.Main, "Toggle", {
 
 task.spawn(function()
     while true do
-        if getgenv().AutoWoodCompressOn and next(getgenv().AutoWoodCompressList) ~= nil then
+        if getgenv().AutoWoodCompressOn then
             pcall(function()
-                local targets = collectFullMapNamedTargets(getgenv().AutoWoodCompressList, false)
-                for i = 1, #targets do
-                    if not getgenv().AutoWoodCompressOn then break end
-                    moveItemToPosGlobal(targets[i], woodCutterPos, false)
-                    if i % 12 == 0 then
-                        task.wait(0.03)
+                local itemsFolder = Workspace:FindFirstChild("Items")
+                if itemsFolder then
+                    for itemName, enabled in pairs(getgenv().AutoWoodCompressList) do
+                        if enabled then
+                            for _, item in ipairs(itemsFolder:GetChildren()) do
+                                if item.Name == itemName then
+                                    moveItemToPos(item, woodCutterPos)
+                                end
+                            end
+                        end
                     end
                 end
             end)
         end
-        task.wait(0.85)
+        task.wait(2)
     end
 end)
 
@@ -4359,7 +4116,6 @@ local function turnOffAllFeaturesOnExit()
     getgenv().AutoDaysAutoCookEnabled = false
     getgenv().KillAuraActive = false
     getgenv().TreeKillAuraActive = false
-    disconnectTreeWatchers()
     hitboxSettings.Wolf = false
     hitboxSettings.Bunny = false
     hitboxSettings.Cultist = false
