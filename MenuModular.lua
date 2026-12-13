@@ -302,7 +302,8 @@ local function registerFloatingFeature(opts)
             local ok, res = pcall(getState)
             if ok then active = (res == true) end
         end
-        btn.Text = label .. "\n" .. (active and "[ ON ]" or "[ OFF ]")
+        btn.Text = label .. "
+" .. (active and "[ ON ]" or "[ OFF ]")
         btn.BackgroundColor3 = active and Color3.fromRGB(34, 132, 78) or Color3.fromRGB(36, 39, 52)
         stroke.Color = Color3.fromRGB(0, 0, 0)
     end
@@ -910,17 +911,20 @@ local function setKillAuraRadius(val)
 end
 
 -- =========================================================
--- KILL AURA CÂY (KHOẢNG CÁCH 100 - TẤT CẢ CÂY TRONG 100 - TỐC ĐỘ CAO MƯỢT KHÔNG DELAY)
+-- KILL AURA CÂY (KHOẢNG CÁCH 90 - TỐI ĐA 4 CÂY - QUÉT 360 ĐỘ - TỐC ĐỘ CAO MƯỢT KHÔNG DELAY)
 -- =========================================================
-local TREE_MAX_RANGE = 100
+local TREE_MAX_RANGE = 90
+local TREE_MAX_TARGETS = 4
 local TREE_LOOP_DELAY = 0
 local TREE_SCAN_INTERVAL = 0.22
 local TREE_SCAN_YIELD_STEP = 220
 local TREE_MAX_INFLIGHT = 24
-local TREE_BATCH_LIMIT = 16
+local TREE_BATCH_LIMIT = TREE_MAX_TARGETS
 local TREE_ID_SUFFIX = "_8982038982"
 
 getgenv().TreeKillAuraActive = false
+getgenv().TreeKillAuraRadius = TREE_MAX_RANGE
+getgenv().TreeKillAuraMaxTrees = TREE_MAX_TARGETS
 local treeKillAuraRunning = false
 local treeHitCounter = 1
 local lastTreeEquippedAxe = nil
@@ -1176,7 +1180,7 @@ local function bindTreeCandidateWatchers()
 	end
 end
 
-local function getAllTreesInRange(originPos, maxDist)
+local function getAllTreesInRange(originPos, maxDist, maxCount)
 	local now = os.clock()
 	if #treeCandidateCache == 0 or (now - lastTreeScanTime) >= TREE_SCAN_INTERVAL then
 		refreshTreeCandidateCacheAsync()
@@ -1199,7 +1203,8 @@ local function getAllTreesInRange(originPos, maxDist)
 				local dz = cf.Position.Z - originPos.Z
 				local sqDist = dx * dx + dy * dy + dz * dz
 				if sqDist <= sqMaxDist then
-					table.insert(found, { model = model, cf = cf, sqDist = sqDist })
+					local angle360 = math.deg(math.atan2(dz, dx)) % 360
+					table.insert(found, { model = model, cf = cf, sqDist = sqDist, angle360 = angle360 })
 				end
 			end
 		end
@@ -1207,6 +1212,50 @@ local function getAllTreesInRange(originPos, maxDist)
 
 	treeCandidateCache = aliveCache
 	treeCandidateSet = aliveSet
+
+	-- Quét 360 độ quanh tâm người chơi: chia đều vùng góc 360° rồi sắp xếp theo khoảng cách
+	local limit = math.max(1, math.floor(tonumber(maxCount) or TREE_MAX_TARGETS))
+	if #found > limit then
+		local sectorBuckets = {}
+		for b = 1, limit do
+			sectorBuckets[b] = {}
+		end
+		local sectorSpan = 360 / limit
+		for _, entry in ipairs(found) do
+			local bucketIdx = math.clamp(math.floor((entry.angle360 or 0) / sectorSpan) + 1, 1, limit)
+			table.insert(sectorBuckets[bucketIdx], entry)
+		end
+		for b = 1, limit do
+			table.sort(sectorBuckets[b], function(a, bEntry)
+				return a.sqDist < bEntry.sqDist
+			end)
+		end
+
+		local selected = {}
+		local pickedSet = {}
+		for b = 1, limit do
+			if #sectorBuckets[b] > 0 and #selected < limit then
+				local chosen = sectorBuckets[b][1]
+				pickedSet[chosen.model] = true
+				table.insert(selected, chosen)
+			end
+		end
+		if #selected < limit then
+			table.sort(found, function(a, b)
+				return a.sqDist < b.sqDist
+			end)
+			for _, entry in ipairs(found) do
+				if not pickedSet[entry.model] then
+					pickedSet[entry.model] = true
+					table.insert(selected, entry)
+					if #selected >= limit then
+						break
+					end
+				end
+			end
+		end
+		found = selected
+	end
 
 	table.sort(found, function(a, b)
 		return a.sqDist < b.sqDist
@@ -1276,14 +1325,16 @@ local function setTreeKillAura(state)
 							local axeObj = findTreeAxeObj()
 							if axeObj then
 								fakeEquipTreeAxe(equipRemote, axeObj)
-								local targets = getAllTreesInRange(hrp.Position, TREE_MAX_RANGE)
+								local activeRange = tonumber(getgenv().TreeKillAuraRadius) or TREE_MAX_RANGE
+								local activeMaxTrees = math.max(1, math.floor(tonumber(getgenv().TreeKillAuraMaxTrees) or TREE_MAX_TARGETS))
+								local targets = getAllTreesInRange(hrp.Position, activeRange, activeMaxTrees)
 								local nTargets = #targets
 								if nTargets > 0 then
 									if treeTargetCursor > nTargets then
 										treeTargetCursor = 1
 									end
 									local availableSlots = TREE_MAX_INFLIGHT - treeInFlightCalls
-									local toSend = math.min(nTargets, TREE_BATCH_LIMIT, availableSlots)
+									local toSend = math.min(nTargets, activeMaxTrees, TREE_BATCH_LIMIT, availableSlots)
 									for _ = 1, toSend do
 										if not getgenv().TreeKillAuraActive or treeInFlightCalls >= TREE_MAX_INFLIGHT then
 											break
@@ -1369,7 +1420,7 @@ safeCall(Tabs.Main, "Slider", {
 })
 
 safeCall(Tabs.Main, "Toggle", {
-    Title = "Bật Kill Aura Cây",
+    Title = "Bật Kill Aura Cây (360° - 90 - 4 Cây)",
     Default = false,
     Callback = function(state)
         setTreeKillAura(state)
