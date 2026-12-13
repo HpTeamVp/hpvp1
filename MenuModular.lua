@@ -86,6 +86,28 @@ local function getSafeGuiParents()
     return parents
 end
 
+local function getResponsiveWindowSize()
+    local vp = (Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize) or Vector2.new(800, 450)
+    local w = math.clamp(math.floor(vp.X * 0.78), 320, 520)
+    local h = math.clamp(math.floor(vp.Y * 0.78), 230, 360)
+    return UDim2.fromOffset(w, h)
+end
+
+local function ensureWindowVisible(win)
+    if not win then return end
+    pcall(function()
+        if type(win.Open) == "function" then
+            win:Open()
+        end
+        if type(win.Show) == "function" then
+            win:Show()
+        end
+        if type(win.Restore) == "function" then
+            win:Restore()
+        end
+    end)
+end
+
 local Window = nil
 if WindUI then
     local okWin, winRes = pcall(function()
@@ -95,18 +117,15 @@ if WindUI then
             Icon = "star",
             Author = "Hoàng Kim Moder",
             Theme = "Dark",
-            Size = UDim2.fromOffset(500, 350),
+            Size = getResponsiveWindowSize(),
             HasOutline = true,
         })
     end)
     if okWin and winRes then
         Window = winRes
-        pcall(function()
-            if type(Window.Open) == "function" then
-                Window:Open()
-            elseif type(Window.Show) == "function" then
-                Window:Show()
-            end
+        ensureWindowVisible(Window)
+        task.delay(0.35, function()
+            ensureWindowVisible(Window)
         end)
     else
         warn("[WindUI] CreateWindow err:", tostring(winRes))
@@ -4376,6 +4395,11 @@ safeCall(Tabs.OnOff, "Button", {
 safeCall(Tabs.OnOff, "Section", { Title = "Bật / Tắt Nút Nổi Từng Chức Năng" })
 
 local DEFAULT_VISIBLE_FLOATING_IDS = {}
+if not Window then
+    for _, def in ipairs(floatDefinitions) do
+        DEFAULT_VISIBLE_FLOATING_IDS[def.id] = true
+    end
+end
 
 local FloatingTabToggleObjs = {}
 for _, def in ipairs(floatDefinitions) do
