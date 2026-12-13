@@ -2303,117 +2303,39 @@ safeCall(Tabs.Teleport, "Button", {
 safeCall(Tabs.Bring, "Section", { Title = "Mở Rương & Kéo Đồ" })
 
 local autoOpenChests = false
-local autoOpenChestRunning = false
-local autoOpenChestConn = nil
-
-local function isChestModelName(name)
-    local lower = tostring(name or ""):lower()
-    return lower:match("^item chest%d*$") ~= nil or lower:find("chest", 1, true) ~= nil
-end
-
-local function triggerChestPromptGlobal(chest)
-    if not chest or not chest.Parent or not fireproximityprompt then
-        return
-    end
-    for _, desc in ipairs(chest:GetDescendants()) do
-        if desc:IsA("ProximityPrompt") then
-            pcall(function()
-                if desc.MaxActivationDistance < 999999 then
-                    desc.MaxActivationDistance = 999999
-                end
-                if desc.RequiresLineOfSight then
-                    desc.RequiresLineOfSight = false
-                end
-                if desc.HoldDuration > 0 then
-                    desc.HoldDuration = 0
-                end
-                fireproximityprompt(desc, 0)
-                fireproximityprompt(desc, 3)
-            end)
-        end
-    end
-end
-
-local function scanAndOpenAllChestsFullMap()
-    local seen = {}
-    local function processContainer(root)
-        if not root then return end
-        for _, desc in ipairs(root:GetDescendants()) do
-            if not autoOpenChests then return end
-            if desc:IsA("ProximityPrompt") then
-                local ancestorModel = desc:FindFirstAncestorOfClass("Model")
-                local targetObj = ancestorModel or desc.Parent
-                if targetObj and not seen[targetObj] and isChestModelName(targetObj.Name) then
-                    seen[targetObj] = true
-                    triggerChestPromptGlobal(targetObj)
-                end
-            elseif desc:IsA("Model") and not seen[desc] and isChestModelName(desc.Name) then
-                seen[desc] = true
-                triggerChestPromptGlobal(desc)
-            end
-        end
-    end
-
-    processContainer(Workspace:FindFirstChild("Items"))
-    processContainer(Workspace:FindFirstChild("Map"))
-    processContainer(Workspace)
-end
-
-local function disconnectAutoOpenChestWatcher()
-    if autoOpenChestConn then
-        pcall(function() autoOpenChestConn:Disconnect() end)
-        autoOpenChestConn = nil
-    end
-end
-
-local function setAutoOpenChestsState(state)
-    autoOpenChests = (state == true)
-    refreshAllFloatingButtons()
-    if autoOpenChests then
-        disconnectAutoOpenChestWatcher()
-        autoOpenChestConn = Workspace.DescendantAdded:Connect(function(desc)
-            if not autoOpenChests or not desc then return end
-            if desc:IsA("ProximityPrompt") then
-                local model = desc:FindFirstAncestorOfClass("Model") or desc.Parent
-                if model and isChestModelName(model.Name) then
-                    task.defer(function()
-                        if autoOpenChests and model.Parent then
-                            triggerChestPromptGlobal(model)
-                        end
-                    end)
-                end
-            elseif desc:IsA("Model") and isChestModelName(desc.Name) then
-                task.defer(function()
-                    if autoOpenChests and desc.Parent then
-                        triggerChestPromptGlobal(desc)
-                    end
-                end)
-            end
-        end)
-
-        if not autoOpenChestRunning then
-            autoOpenChestRunning = true
-            task.spawn(function()
-                while autoOpenChests do
-                    pcall(scanAndOpenAllChestsFullMap)
-                    task.wait(1)
-                end
-                disconnectAutoOpenChestWatcher()
-                autoOpenChestRunning = false
-            end)
-        end
-    else
-        disconnectAutoOpenChestWatcher()
-    end
-end
 
 safeCall(Tabs.Bring, "Toggle", {
-    Title = "Tự Động Mở Rương (Toàn Map)",
+    Title = "Tự Động Mở Rương",
     Default = false,
     Callback = function(state)
-        setAutoOpenChestsState(state)
+        autoOpenChests = state
+        refreshAllFloatingButtons()
     end
 })
+
+task.spawn(function()
+    while true do
+        if autoOpenChests then
+            pcall(function()
+                local itemsFolder = Workspace:FindFirstChild("Items")
+                if itemsFolder and fireproximityprompt then
+                    for _, chest in ipairs(itemsFolder:GetChildren()) do
+                        if not autoOpenChests then break end
+                        if chest:IsA("Model") and chest.Name:match("^Item Chest%d*$") then
+                            local prompt = chest:FindFirstChildWhichIsA("ProximityPrompt", true)
+                            if prompt and prompt.Enabled then
+                                pcall(function()
+                                    fireproximityprompt(prompt, 3)
+                                end)
+                            end
+                        end
+                    end
+                end
+            end)
+        end
+        task.wait(1)
+    end
+end)
 
 local BRING_OPTIONS = {
     "Kéo Tất Cả Vật Phẩm", "Tự Động Nướng Thịt", "Kéo Gỗ", "Kéo Trẻ Lạc", "Súng Lục (Revolver)",
@@ -3800,7 +3722,8 @@ local floatDefinitions = {
         defaultPos = UDim2.fromOffset(485, 220),
         getState = function() return autoOpenChests end,
         setState = function(state)
-            setAutoOpenChestsState(state == true)
+            autoOpenChests = (state == true)
+            refreshAllFloatingButtons()
         end
     },
 
@@ -3937,7 +3860,6 @@ local function turnOffAllFeaturesOnExit()
     getgenv().AutoRevivePlayersActive = false
     disconnectAutoReviveWatchers()
     autoOpenChests = false
-    disconnectAutoOpenChestWatcher()
     autoDaysActive = false
     getgenv().AutoDaysAutoCookEnabled = false
     getgenv().KillAuraActive = false
