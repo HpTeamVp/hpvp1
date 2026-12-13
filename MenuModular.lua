@@ -2742,8 +2742,24 @@ safeCall(Tabs.Bring, "Toggle", {
     end
 })
 
+local function isIgnoredChestInstance(inst)
+    local cur = inst
+    while cur and cur ~= game do
+        local name = tostring(cur.Name or "")
+        local lower = name:lower()
+        if lower:find("fairy tree chest", 1, true) or lower:find("fairy", 1, true) then
+            return true
+        end
+        cur = cur.Parent
+    end
+    return false
+end
+
 local function isLocatedChestInstance(inst)
     if not inst or not inst.Parent then
+        return false
+    end
+    if isIgnoredChestInstance(inst) then
         return false
     end
     local name = tostring(inst.Name or "")
@@ -2758,7 +2774,7 @@ local function locateChestTargets(itemsFolder)
     local seen = {}
 
     local function tryAdd(obj)
-        if obj and obj.Parent and not seen[obj] and isLocatedChestInstance(obj) then
+        if obj and obj.Parent and not seen[obj] and not isIgnoredChestInstance(obj) and isLocatedChestInstance(obj) then
             seen[obj] = true
             table.insert(targets, obj)
         end
@@ -2789,7 +2805,7 @@ local function openSpecialItemChests(itemsFolder, chestTargets)
 
     local seen = {}
     local function tryOpen(chestObj)
-        if chestObj and chestObj.Parent and not seen[chestObj] then
+        if chestObj and chestObj.Parent and not seen[chestObj] and not isIgnoredChestInstance(chestObj) then
             seen[chestObj] = true
             pcall(function()
                 reqOpenChest:FireServer(chestObj)
@@ -2812,11 +2828,13 @@ task.spawn(function()
                 if fireproximityprompt then
                     for _, chest in ipairs(locatedChests) do
                         if not autoOpenChests then break end
-                        local prompt = chest:FindFirstChildWhichIsA("ProximityPrompt", true)
-                        if prompt and prompt.Enabled then
-                            pcall(function()
-                                fireproximityprompt(prompt, 3)
-                            end)
+                        if not isIgnoredChestInstance(chest) then
+                            local prompt = chest:FindFirstChildWhichIsA("ProximityPrompt", true)
+                            if prompt and prompt.Enabled and not isIgnoredChestInstance(prompt) then
+                                pcall(function()
+                                    fireproximityprompt(prompt, 3)
+                                end)
+                            end
                         end
                     end
                 end
