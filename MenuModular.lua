@@ -2493,11 +2493,52 @@ safeCall(Tabs.Bring, "Toggle", {
     end
 })
 
+local SPECIAL_CHEST_NAMES = {
+    "Stronghold Diamond Chest",
+    "Volcanic Chest1",
+}
+
+local function openSpecialItemChests(itemsFolder)
+    local remotes = ReplicatedStorage:FindFirstChild("RemoteEvents")
+    local reqOpenChest = remotes and remotes:FindFirstChild("RequestOpenItemChest")
+    if not reqOpenChest or not reqOpenChest:IsA("RemoteEvent") then
+        return
+    end
+
+    local seen = {}
+    local function tryOpen(chestObj)
+        if chestObj and chestObj.Parent and not seen[chestObj] then
+            seen[chestObj] = true
+            pcall(function()
+                reqOpenChest:FireServer(chestObj)
+            end)
+        end
+    end
+
+    for _, chestName in ipairs(SPECIAL_CHEST_NAMES) do
+        if itemsFolder then
+            tryOpen(itemsFolder:FindFirstChild(chestName))
+            for _, child in ipairs(itemsFolder:GetChildren()) do
+                if child.Name == chestName then
+                    tryOpen(child)
+                end
+            end
+        end
+
+        for _, desc in ipairs(Workspace:GetDescendants()) do
+            if desc.Name == chestName then
+                tryOpen(desc)
+            end
+        end
+    end
+end
+
 task.spawn(function()
     while true do
         if autoOpenChests then
             pcall(function()
                 local itemsFolder = Workspace:FindFirstChild("Items")
+                openSpecialItemChests(itemsFolder)
                 if itemsFolder and fireproximityprompt then
                     for _, chest in ipairs(itemsFolder:GetChildren()) do
                         if not autoOpenChests then break end
