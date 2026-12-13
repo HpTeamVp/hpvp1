@@ -2742,23 +2742,12 @@ safeCall(Tabs.Bring, "Toggle", {
     end
 })
 
-local function isLocatedChestInstance(inst)
-    if not inst or not inst.Parent then
-        return false
-    end
-    local name = tostring(inst.Name or "")
-    if name:find("Chest", 1, true) or name:find("chest", 1, true) or name:lower():find("chest", 1, true) then
-        return inst:IsA("Model") or inst:IsA("BasePart") or inst:IsA("Folder")
-    end
-    return false
-end
-
-local function locateChestTargets(itemsFolder)
+local function collectChestTargets(itemsFolder)
     local targets = {}
     local seen = {}
 
     local function tryAdd(obj)
-        if obj and obj.Parent and not seen[obj] and isLocatedChestInstance(obj) then
+        if obj and obj.Parent and not seen[obj] and (obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Folder")) then
             seen[obj] = true
             table.insert(targets, obj)
         end
@@ -2774,7 +2763,13 @@ local function locateChestTargets(itemsFolder)
     end
 
     for _, desc in ipairs(Workspace:GetDescendants()) do
-        tryAdd(desc)
+        if desc:IsA("ProximityPrompt") and desc.Parent then
+            tryAdd(desc.Parent)
+            local modelAncestor = desc:FindFirstAncestorOfClass("Model")
+            if modelAncestor then
+                tryAdd(modelAncestor)
+            end
+        end
     end
 
     return targets
@@ -2797,7 +2792,7 @@ local function openSpecialItemChests(itemsFolder, chestTargets)
         end
     end
 
-    for _, chestObj in ipairs(chestTargets or locateChestTargets(itemsFolder)) do
+    for _, chestObj in ipairs(chestTargets or collectChestTargets(itemsFolder)) do
         tryOpen(chestObj)
     end
 end
@@ -2807,10 +2802,10 @@ task.spawn(function()
         if autoOpenChests then
             pcall(function()
                 local itemsFolder = Workspace:FindFirstChild("Items")
-                local locatedChests = locateChestTargets(itemsFolder)
-                openSpecialItemChests(itemsFolder, locatedChests)
+                local chestTargets = collectChestTargets(itemsFolder)
+                openSpecialItemChests(itemsFolder, chestTargets)
                 if fireproximityprompt then
-                    for _, chest in ipairs(locatedChests) do
+                    for _, chest in ipairs(chestTargets) do
                         if not autoOpenChests then break end
                         local prompt = chest:FindFirstChildWhichIsA("ProximityPrompt", true)
                         if prompt and prompt.Enabled then
