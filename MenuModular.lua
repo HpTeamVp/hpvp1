@@ -1,13 +1,34 @@
 -- Script Việt Hoá bởi Hoàng Kim Moder
 local function fetchRawUrl(url)
+    local reqFn = (type(request) == "function" and request)
+        or (type(http_request) == "function" and http_request)
+        or (type(syn) == "table" and type(syn.request) == "function" and syn.request)
+        or (type(http) == "table" and type(http.request) == "function" and http.request)
+
+    if type(reqFn) == "function" then
+        local ok, resp = pcall(function()
+            return reqFn({ Url = url, Method = "GET" })
+        end)
+        if ok and type(resp) == "table" and type(resp.Body) == "string" and #resp.Body > 500 then
+            return resp.Body
+        end
+    end
+
     if type(game.HttpGet) == "function" then
         local ok, res = pcall(function()
-            return game:HttpGet(url)
+            return game:HttpGet(url, true)
         end)
         if ok and type(res) == "string" and #res > 500 then
             return res
         end
+        local ok2, res2 = pcall(function()
+            return game:HttpGet(url)
+        end)
+        if ok2 and type(res2) == "string" and #res2 > 500 then
+            return res2
+        end
     end
+
     if type(httpget) == "function" then
         local ok, res = pcall(function()
             return httpget(url)
@@ -16,6 +37,7 @@ local function fetchRawUrl(url)
             return res
         end
     end
+
     return nil
 end
 
@@ -86,6 +108,37 @@ local function getSafeGuiParents()
     return parents
 end
 
+local function forceShowAllMenuGuis()
+    pcall(function()
+        if Window and type(Window.Open) == "function" then
+            Window:Open()
+        end
+    end)
+    pcall(function()
+        if Window and type(Window.Show) == "function" then
+            Window:Show()
+        end
+    end)
+    for _, guiParent in ipairs(getSafeGuiParents()) do
+        pcall(function()
+            for _, g in ipairs(guiParent:GetChildren()) do
+                if g:IsA("ScreenGui") then
+                    local lowerName = g.Name:lower()
+                    if lowerName:find("windui") or lowerName:find("hoangkim") or g:FindFirstChild("Window", true) then
+                        g.Enabled = true
+                        g.DisplayOrder = math.max(g.DisplayOrder or 0, 150)
+                        for _, desc in ipairs(g:GetDescendants()) do
+                            if desc:IsA("GuiObject") and desc.Name == "Window" then
+                                desc.Visible = true
+                            end
+                        end
+                    end
+                end
+            end
+        end)
+    end
+end
+
 local Window = nil
 if WindUI then
     local okWin, winRes = pcall(function()
@@ -101,13 +154,14 @@ if WindUI then
     end)
     if okWin and winRes then
         Window = winRes
+        task.defer(forceShowAllMenuGuis)
     else
         warn("[WindUI] CreateWindow err:", tostring(winRes))
-        notifyMenuStatus("HOÀNG KIM MODER", "Tạo cửa sổ WindUI thất bại. Kiểm tra Console.")
+        notifyMenuStatus("HOÀNG KIM MODER", "Tạo cửa sổ WindUI thất bại. Đang bật giao diện dự phòng.")
     end
 else
     warn("[WindUI] Không tải được thư viện WindUI từ mọi nguồn.")
-    notifyMenuStatus("HOÀNG KIM MODER", "Không tải được WindUI. Kiểm tra mạng/HttpGet.")
+    notifyMenuStatus("HOÀNG KIM MODER", "Không tải được WindUI. Đang bật giao diện dự phòng.")
 end
 
 local function applyBlackBorderRecursively(rootInstance)
@@ -142,6 +196,307 @@ task.spawn(function()
     end
 end)
 
+local FallbackGui = nil
+local FallbackMainFrame = nil
+local FallbackTabButtonsFrame = nil
+local FallbackContentFrame = nil
+local FallbackTabPages = {}
+local FallbackActiveTab = nil
+
+local function ensureFallbackMenu()
+    if Window and type(Window.Tab) == "function" then
+        return false
+    end
+    if FallbackGui and FallbackGui.Parent then
+        return true
+    end
+
+    local parent = PlayerGui
+    pcall(function()
+        if type(gethui) == "function" then
+            local h = gethui()
+            if h then parent = h end
+        end
+    end)
+
+    local oldFb = parent:FindFirstChild("HoangKimFallbackMenuGui")
+    if oldFb then oldFb:Destroy() end
+
+    local sg = Instance.new("ScreenGui")
+    sg.Name = "HoangKimFallbackMenuGui"
+    sg.ResetOnSpawn = false
+    sg.IgnoreGuiInset = true
+    sg.DisplayOrder = 220
+    sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    sg.Parent = parent
+
+    local frame = Instance.new("Frame")
+    frame.Name = "Window"
+    frame.Size = UDim2.fromOffset(500, 340)
+    frame.Position = UDim2.new(0.5, -250, 0.5, -170)
+    frame.BackgroundColor3 = Color3.fromRGB(22, 24, 34)
+    frame.BorderSizePixel = 0
+    frame.Active = true
+    frame.Draggable = true
+    frame.Parent = sg
+
+    local fc = Instance.new("UICorner")
+    fc.CornerRadius = UDim.new(0, 10)
+    fc.Parent = frame
+
+    local fs = Instance.new("UIStroke")
+    fs.Color = Color3.fromRGB(0, 0, 0)
+    fs.Thickness = 2
+    fs.Parent = frame
+
+    local topBar = Instance.new("Frame")
+    topBar.Size = UDim2.new(1, 0, 0, 36)
+    topBar.BackgroundColor3 = Color3.fromRGB(30, 33, 46)
+    topBar.BorderSizePixel = 0
+    topBar.Parent = frame
+
+    local titleLbl = Instance.new("TextLabel")
+    titleLbl.Size = UDim2.new(1, -80, 1, 0)
+    titleLbl.Position = UDim2.fromOffset(12, 0)
+    titleLbl.BackgroundTransparency = 1
+    titleLbl.Font = Enum.Font.GothamBold
+    titleLbl.TextSize = 14
+    titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+    titleLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+    titleLbl.Text = "HOÀNG KIM MODER (MENU DỰ PHÒNG)"
+    titleLbl.Parent = topBar
+
+    local closeBtn = Instance.new("TextButton")
+    closeBtn.Size = UDim2.fromOffset(30, 26)
+    closeBtn.Position = UDim2.new(1, -36, 0, 5)
+    closeBtn.BackgroundColor3 = Color3.fromRGB(165, 45, 55)
+    closeBtn.Font = Enum.Font.GothamBold
+    closeBtn.TextSize = 13
+    closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    closeBtn.Text = "X"
+    closeBtn.Parent = topBar
+
+    closeBtn.MouseButton1Click:Connect(function()
+        frame.Visible = false
+    end)
+
+    local leftBar = Instance.new("ScrollingFrame")
+    leftBar.Size = UDim2.new(0, 126, 1, -42)
+    leftBar.Position = UDim2.fromOffset(6, 40)
+    leftBar.BackgroundColor3 = Color3.fromRGB(27, 30, 42)
+    leftBar.ScrollBarThickness = 3
+    leftBar.CanvasSize = UDim2.new(0, 0, 0, 0)
+    leftBar.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    leftBar.Parent = frame
+
+    local leftLayout = Instance.new("UIListLayout")
+    leftLayout.Padding = UDim.new(0, 4)
+    leftLayout.Parent = leftBar
+
+    local rightArea = Instance.new("Frame")
+    rightArea.Size = UDim2.new(1, -142, 1, -42)
+    rightArea.Position = UDim2.fromOffset(136, 40)
+    rightArea.BackgroundColor3 = Color3.fromRGB(25, 28, 39)
+    rightArea.Parent = frame
+
+    FallbackGui = sg
+    FallbackMainFrame = frame
+    FallbackTabButtonsFrame = leftBar
+    FallbackContentFrame = rightArea
+
+    -- Reopen chip so menu can always be toggled back open
+    local reopenBtn = Instance.new("TextButton")
+    reopenBtn.Name = "HKM_ReopenMenuBtn"
+    reopenBtn.Size = UDim2.fromOffset(112, 34)
+    reopenBtn.Position = UDim2.fromOffset(16, 120)
+    reopenBtn.BackgroundColor3 = Color3.fromRGB(40, 45, 64)
+    reopenBtn.Font = Enum.Font.GothamBold
+    reopenBtn.TextSize = 11
+    reopenBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    reopenBtn.Text = "MỞ MENU HKM"
+    reopenBtn.Active = true
+    reopenBtn.Draggable = true
+    reopenBtn.Parent = sg
+
+    local rc = Instance.new("UICorner")
+    rc.CornerRadius = UDim.new(0, 8)
+    rc.Parent = reopenBtn
+
+    reopenBtn.MouseButton1Click:Connect(function()
+        frame.Visible = not frame.Visible
+    end)
+
+    return true
+end
+
+local function createFallbackPage(title)
+    if not ensureFallbackMenu() then return nil end
+    local tabBtn = Instance.new("TextButton")
+    tabBtn.Size = UDim2.new(1, -6, 0, 30)
+    tabBtn.BackgroundColor3 = Color3.fromRGB(36, 40, 56)
+    tabBtn.Font = Enum.Font.GothamBold
+    tabBtn.TextSize = 11
+    tabBtn.TextColor3 = Color3.fromRGB(235, 240, 255)
+    tabBtn.Text = title
+    tabBtn.Parent = FallbackTabButtonsFrame
+
+    local page = Instance.new("ScrollingFrame")
+    page.Size = UDim2.new(1, -8, 1, -8)
+    page.Position = UDim2.fromOffset(4, 4)
+    page.BackgroundTransparency = 1
+    page.ScrollBarThickness = 4
+    page.CanvasSize = UDim2.new(0, 0, 0, 0)
+    page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    page.Visible = false
+    page.Parent = FallbackContentFrame
+
+    local layout = Instance.new("UIListLayout")
+    layout.Padding = UDim.new(0, 5)
+    layout.Parent = page
+
+    tabBtn.MouseButton1Click:Connect(function()
+        for _, p in pairs(FallbackTabPages) do
+            p.page.Visible = false
+            p.btn.BackgroundColor3 = Color3.fromRGB(36, 40, 56)
+        end
+        page.Visible = true
+        tabBtn.BackgroundColor3 = Color3.fromRGB(45, 110, 80)
+        FallbackActiveTab = title
+    end)
+
+    table.insert(FallbackTabPages, { title = title, page = page, btn = tabBtn })
+    if #FallbackTabPages == 1 then
+        page.Visible = true
+        tabBtn.BackgroundColor3 = Color3.fromRGB(45, 110, 80)
+        FallbackActiveTab = title
+    end
+
+    local api = {}
+    function api:Section(opts)
+        local lbl = Instance.new("TextLabel")
+        lbl.Size = UDim2.new(1, -6, 0, 22)
+        lbl.BackgroundColor3 = Color3.fromRGB(33, 37, 52)
+        lbl.Font = Enum.Font.GothamBold
+        lbl.TextSize = 11
+        lbl.TextColor3 = Color3.fromRGB(160, 210, 255)
+        lbl.Text = "  " .. tostring(opts and opts.Title or "")
+        lbl.TextXAlignment = Enum.TextXAlignment.Left
+        lbl.Parent = page
+    end
+    function api:Button(opts)
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.new(1, -6, 0, 28)
+        btn.BackgroundColor3 = Color3.fromRGB(44, 50, 70)
+        btn.Font = Enum.Font.GothamBold
+        btn.TextSize = 11
+        btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        btn.Text = tostring(opts and opts.Title or "Button")
+        btn.Parent = page
+        btn.MouseButton1Click:Connect(function()
+            if opts and type(opts.Callback) == "function" then
+                pcall(opts.Callback)
+            end
+        end)
+    end
+    function api:Toggle(opts)
+        local state = (opts and opts.Default == true)
+        local baseTitle = tostring(opts and opts.Title or "Toggle")
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.new(1, -6, 0, 28)
+        btn.Font = Enum.Font.GothamBold
+        btn.TextSize = 11
+        btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        local function paint()
+            btn.Text = baseTitle .. ": " .. (state and "ON" or "OFF")
+            btn.BackgroundColor3 = state and Color3.fromRGB(36, 128, 76) or Color3.fromRGB(42, 46, 62)
+        end
+        paint()
+        btn.Parent = page
+        btn.MouseButton1Click:Connect(function()
+            state = not state
+            paint()
+            if opts and type(opts.Callback) == "function" then
+                pcall(opts.Callback, state)
+            end
+        end)
+    end
+    function api:Slider(opts)
+        local val = (opts and opts.Value and opts.Value.Default) or 10
+        local maxVal = (opts and opts.Value and opts.Value.Max) or 100
+        local minVal = (opts and opts.Value and opts.Value.Min) or 0
+        local step = (opts and opts.Step) or 1
+        local baseTitle = tostring(opts and opts.Title or "Slider")
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.new(1, -6, 0, 28)
+        btn.BackgroundColor3 = Color3.fromRGB(42, 46, 62)
+        btn.Font = Enum.Font.GothamBold
+        btn.TextSize = 11
+        btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        btn.Text = baseTitle .. ": " .. tostring(val) .. " (+)"
+        btn.Parent = page
+        btn.MouseButton1Click:Connect(function()
+            val = val + step
+            if val > maxVal then val = minVal end
+            btn.Text = baseTitle .. ": " .. tostring(val) .. " (+)"
+            if opts and type(opts.Callback) == "function" then
+                pcall(opts.Callback, val)
+            end
+        end)
+    end
+    function api:Dropdown(opts)
+        local values = (opts and opts.Values) or {}
+        local multi = (opts and opts.Multi == true)
+        local selectedSingle = (opts and opts.Value) or values[1]
+        local selectedMulti = {}
+        local idx = 1
+        local baseTitle = tostring(opts and opts.Title or "Dropdown")
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.new(1, -6, 0, 28)
+        btn.BackgroundColor3 = Color3.fromRGB(48, 54, 76)
+        btn.Font = Enum.Font.GothamBold
+        btn.TextSize = 11
+        btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        local function labelText()
+            if multi then
+                local cnt = 0
+                for _ in pairs(selectedMulti) do cnt += 1 end
+                return baseTitle .. " (" .. tostring(cnt) .. " chọn)"
+            else
+                return baseTitle .. ": " .. tostring(selectedSingle or "")
+            end
+        end
+        btn.Text = labelText()
+        btn.Parent = page
+        btn.MouseButton1Click:Connect(function()
+            if #values == 0 then return end
+            local item = values[idx]
+            idx = (idx % #values) + 1
+            if multi then
+                if selectedMulti[item] then
+                    selectedMulti[item] = nil
+                else
+                    selectedMulti[item] = true
+                end
+                local list = {}
+                for k, v in pairs(selectedMulti) do
+                    if v then table.insert(list, k) end
+                end
+                btn.Text = labelText()
+                if opts and type(opts.Callback) == "function" then
+                    pcall(opts.Callback, list)
+                end
+            else
+                selectedSingle = item
+                btn.Text = labelText()
+                if opts and type(opts.Callback) == "function" then
+                    pcall(opts.Callback, selectedSingle)
+                end
+            end
+        end)
+    end
+    return api
+end
+
 local dummyTab = {}
 setmetatable(dummyTab, {
     __index = function(_, k)
@@ -150,22 +505,22 @@ setmetatable(dummyTab, {
 })
 
 local function safeCreateTab(title, icon)
-    if not Window or type(Window.Tab) ~= "function" then
-        return dummyTab
+    if Window and type(Window.Tab) == "function" then
+        local ok, tab = pcall(function()
+            return Window:Tab({ Title = title, Icon = icon })
+        end)
+        if ok and tab then
+            return tab
+        end
+        local ok2, tab2 = pcall(function()
+            return Window:Tab({ Title = title })
+        end)
+        if ok2 and tab2 then
+            return tab2
+        end
     end
-    local ok, tab = pcall(function()
-        return Window:Tab({ Title = title, Icon = icon })
-    end)
-    if ok and tab then
-        return tab
-    end
-    local ok2, tab2 = pcall(function()
-        return Window:Tab({ Title = title })
-    end)
-    if ok2 and tab2 then
-        return tab2
-    end
-    return dummyTab
+    local fbPage = createFallbackPage(title)
+    return fbPage or dummyTab
 end
 
 local Tabs = {
@@ -4398,6 +4753,9 @@ local function turnOffAllFeaturesOnExit()
 
     if FloatingGui then
         pcall(function() FloatingGui:Destroy() end)
+    end
+    if FallbackGui then
+        pcall(function() FallbackGui:Destroy() end)
     end
 end
 
