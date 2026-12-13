@@ -1,4 +1,24 @@
 -- Script Việt Hoá bởi Hoàng Kim Moder
+local function fetchRawUrl(url)
+    if type(game.HttpGet) == "function" then
+        local ok, res = pcall(function()
+            return game:HttpGet(url)
+        end)
+        if ok and type(res) == "string" and #res > 500 then
+            return res
+        end
+    end
+    if type(httpget) == "function" then
+        local ok, res = pcall(function()
+            return httpget(url)
+        end)
+        if ok and type(res) == "string" and #res > 500 then
+            return res
+        end
+    end
+    return nil
+end
+
 local function loadWindUI()
     local urls = {
         "https://github.com/Footagesus/WindUI/releases/latest/download/main.lua",
@@ -6,19 +26,21 @@ local function loadWindUI()
         "https://raw.githubusercontent.com/Footagesus/WindUI/main/main.lua",
     }
     for _, url in ipairs(urls) do
-        local ok, raw = pcall(function()
-            return game:HttpGet(url)
-        end)
-        if ok and type(raw) == "string" and #raw > 500 then
+        local raw = fetchRawUrl(url)
+        if raw then
             local fn, loadErr = loadstring(raw)
             if type(fn) == "function" then
                 local runOk, lib = pcall(fn)
-                if runOk and lib then
+                if runOk and type(lib) == "table" and type(lib.CreateWindow) == "function" then
                     return lib
+                else
+                    warn("[WindUI] runtime err:", tostring(lib))
                 end
             else
-                warn("[WindUI] loadstring err:", loadErr)
+                warn("[WindUI] loadstring err:", tostring(loadErr))
             end
+        else
+            warn("[WindUI] fetch failed:", url)
         end
     end
     return nil
@@ -35,6 +57,16 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UIS = game:GetService("UserInputService")
+
+local function notifyMenuStatus(title, text)
+    pcall(function()
+        StarterGui:SetCore("SendNotification", {
+            Title = title,
+            Text = text,
+            Duration = 4,
+        })
+    end)
+end
 
 local function getSafeGuiParents()
     local parents = { PlayerGui }
@@ -55,7 +87,7 @@ local function getSafeGuiParents()
 end
 
 local Window = nil
-if WindUI and type(WindUI.CreateWindow) == "function" then
+if WindUI then
     local okWin, winRes = pcall(function()
         return WindUI:CreateWindow({
             Folder = "HoangKimModer",
@@ -69,7 +101,13 @@ if WindUI and type(WindUI.CreateWindow) == "function" then
     end)
     if okWin and winRes then
         Window = winRes
+    else
+        warn("[WindUI] CreateWindow err:", tostring(winRes))
+        notifyMenuStatus("HOÀNG KIM MODER", "Tạo cửa sổ WindUI thất bại. Kiểm tra Console.")
     end
+else
+    warn("[WindUI] Không tải được thư viện WindUI từ mọi nguồn.")
+    notifyMenuStatus("HOÀNG KIM MODER", "Không tải được WindUI. Kiểm tra mạng/HttpGet.")
 end
 
 local function applyBlackBorderRecursively(rootInstance)
@@ -137,6 +175,7 @@ local Tabs = {
     Bring = safeCreateTab("Kéo Vật Phẩm", "package"),
     Teleport = safeCreateTab("Tele", "rocket"),
     Khac = safeCreateTab("Khác", "sliders"),
+    AutoEquip = safeCreateTab("Auto Trang Bị", "shield"),
     OnOff = safeCreateTab("floating", "toggle-right")
 }
 
@@ -710,7 +749,6 @@ end
 -- TAB CHÍNH (GODMODE NPC TRÊN FARM CÂY)
 -- =========================================================
 -- =================================================================
--- =================================================================
 -- KILL AURA (ĐỘC LẬP - TỐI ĐA 150 - KHÔNG ID CỐ ĐỊNH - KHÔNG ƯU TIÊN)
 -- =================================================================
 local killAuraRemoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents") or ReplicatedStorage:WaitForChild("RemoteEvents", 10)
@@ -872,25 +910,27 @@ local function setKillAuraRadius(val)
 end
 
 -- =========================================================
--- KILL AURA CÂY (NO-HOLD, LỌC AXE, TỰ TĂNG ID, MƯỢT MÀN TỐI ĐA)
+-- KILL AURA CÂY (NO-HOLD, 10 CÂY CÙNG LÚC, PHẠM VI 150, SIÊU MƯỢT CHỐNG DELAY/LAG)
 -- =========================================================
-local TREE_MAX_RANGE = 115
-local TREE_MAX_TARGETS = 5
-local TREE_LOOP_DELAY = 0.04
-local TREE_CACHE_INTERVAL = 2.8
-local TREE_MIN_FORCE_RESCAN = 2.0
-local TREE_MAX_INFLIGHT = 10
+local TREE_MAX_RANGE = 150
+local TREE_MAX_TARGETS = 10
+local TREE_LOOP_DELAY = 0.02
+local TREE_CACHE_INTERVAL = 2.0
+local TREE_MIN_FORCE_RESCAN = 1.0
+local TREE_MAX_INFLIGHT = 24
 local TREE_ID_SUFFIX = "_8982038982"
 
 getgenv().TreeKillAuraActive = false
 local treeKillAuraRunning = false
 local treeScannerRunning = false
 local treeHitCounter = 1
-local cachedTreeTargets = {}
+local cachedTreeEntries = {}
+local cachedTreeLookup = setmetatable({}, { __mode = "k" })
 local lastTreeCacheTime = 0
 local lastTreeEquippedAxe = nil
 local lastTreeEquipTime = 0
 local treeInFlightCalls = 0
+local treeWatchConns = {}
 
 local TREE_KILL_AURA_KEYWORDS = {
 	"tree",
@@ -996,49 +1036,85 @@ local function isTreeKillAuraCandidate(obj)
 	return false
 end
 
-local function getTreeKillAuraPivotCFrame(treeModel)
+local function resolveTreeAnchorPart(treeModel)
 	if not treeModel or not treeModel.Parent then
 		return nil
 	end
 	if treeModel:IsA("Model") then
 		local trunk = treeModel:FindFirstChild("Trunk")
 		if trunk and trunk:IsA("BasePart") then
-			return trunk.CFrame
+			return trunk
 		end
 		if treeModel.PrimaryPart and treeModel.PrimaryPart:IsA("BasePart") then
-			return treeModel.PrimaryPart.CFrame
+			return treeModel.PrimaryPart
 		end
-		local part = treeModel:FindFirstChildWhichIsA("BasePart", true)
-		if part then
-			return part.CFrame
-		end
-		local ok, cf = pcall(function()
-			return treeModel:GetPivot()
-		end)
-		if ok then
-			return cf
-		end
+		return treeModel:FindFirstChildWhichIsA("BasePart", true)
 	elseif treeModel:IsA("BasePart") then
-		return treeModel.CFrame
+		return treeModel
 	end
 	return nil
+end
+
+local function addTreeEntryToCache(model)
+	if not model or not model.Parent or cachedTreeLookup[model] then
+		return
+	end
+	if not isTreeKillAuraCandidate(model) then
+		return
+	end
+	local part = resolveTreeAnchorPart(model)
+	cachedTreeLookup[model] = true
+	table.insert(cachedTreeEntries, {
+		model = model,
+		part = part,
+	})
+end
+
+local function disconnectTreeWatchers()
+	for _, conn in ipairs(treeWatchConns) do
+		pcall(function() conn:Disconnect() end)
+	end
+	table.clear(treeWatchConns)
+end
+
+local function bindTreeWatchers()
+	disconnectTreeWatchers()
+	local map = Workspace:FindFirstChild("Map")
+	local roots = {}
+	if map then
+		for _, fName in ipairs({ "Foliage", "Landmarks" }) do
+			local f = map:FindFirstChild(fName)
+			if f then table.insert(roots, f) end
+		end
+		if #roots == 0 then table.insert(roots, map) end
+	else
+		table.insert(roots, Workspace)
+	end
+
+	for _, root in ipairs(roots) do
+		table.insert(treeWatchConns, root.DescendantAdded:Connect(function(desc)
+			if getgenv().TreeKillAuraActive and desc:IsA("Model") then
+				addTreeEntryToCache(desc)
+			end
+		end))
+	end
 end
 
 local function refreshTreeKillAuraCache(force)
 	local now = os.clock()
 	if force then
-		if (now - lastTreeCacheTime) < TREE_MIN_FORCE_RESCAN and #cachedTreeTargets > 0 then
-			return cachedTreeTargets
+		if (now - lastTreeCacheTime) < TREE_MIN_FORCE_RESCAN and #cachedTreeEntries > 0 then
+			return cachedTreeEntries
 		end
 	else
-		if (now - lastTreeCacheTime) < TREE_CACHE_INTERVAL and #cachedTreeTargets > 0 then
-			return cachedTreeTargets
+		if (now - lastTreeCacheTime) < TREE_CACHE_INTERVAL and #cachedTreeEntries > 0 then
+			return cachedTreeEntries
 		end
 	end
 	lastTreeCacheTime = now
 
 	local list = {}
-	local seen = {}
+	local seen = setmetatable({}, { __mode = "k" })
 	local map = Workspace:FindFirstChild("Map")
 	local roots = {}
 
@@ -1059,20 +1135,27 @@ local function refreshTreeKillAuraCache(force)
 	local step = 0
 	for _, root in ipairs(roots) do
 		for _, desc in ipairs(root:GetDescendants()) do
+			if not getgenv().TreeKillAuraActive then
+				break
+			end
 			step += 1
-			if step >= 120 then
+			if step >= 300 then
 				step = 0
 				task.wait()
 			end
 			if not seen[desc] and isTreeKillAuraCandidate(desc) then
 				seen[desc] = true
-				table.insert(list, desc)
+				table.insert(list, {
+					model = desc,
+					part = resolveTreeAnchorPart(desc),
+				})
 			end
 		end
 	end
 
-	cachedTreeTargets = list
-	return cachedTreeTargets
+	cachedTreeEntries = list
+	cachedTreeLookup = seen
+	return cachedTreeEntries
 end
 
 local function startTreeCacheWorker()
@@ -1092,55 +1175,99 @@ local function startTreeCacheWorker()
 end
 
 local function getNearestTreeKillAuraTargets(originPos, maxDist, maxCount)
-	local pool = cachedTreeTargets
+	local pool = cachedTreeEntries
 	if #pool == 0 then
 		return {}
 	end
 	local found = {}
 	local sqMaxDist = maxDist * maxDist
+	local writeIdx = 0
 
-	for _, model in ipairs(pool) do
+	for i = 1, #pool do
+		local entry = pool[i]
+		local model = entry and entry.model
 		if model and model.Parent then
-			local cf = getTreeKillAuraPivotCFrame(model)
+			writeIdx += 1
+			if writeIdx ~= i then
+				pool[writeIdx] = entry
+			end
+			local part = entry.part
+			if not part or not part.Parent then
+				part = resolveTreeAnchorPart(model)
+				entry.part = part
+			end
+			local cf = part and part.CFrame or nil
+			if not cf then
+				local ok, pcf = pcall(function() return model:GetPivot() end)
+				if ok then cf = pcf end
+			end
 			if cf then
-				local delta = cf.Position - originPos
-				local sqDist = delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z
+				local pos = cf.Position
+				local dx = pos.X - originPos.X
+				local dy = pos.Y - originPos.Y
+				local dz = pos.Z - originPos.Z
+				local sqDist = dx * dx + dy * dy + dz * dz
 				if sqDist <= sqMaxDist then
-					table.insert(found, { model = model, cf = cf, dist = math.sqrt(sqDist) })
+					found[#found + 1] = { model = model, cf = cf, sqDist = sqDist }
 				end
 			end
+		elseif model then
+			cachedTreeLookup[model] = nil
 		end
 	end
 
-	table.sort(found, function(a, b)
-		return a.dist < b.dist
-	end)
+	for i = writeIdx + 1, #pool do
+		pool[i] = nil
+	end
 
-	local result = {}
-	for i = 1, math.min(#found, maxCount) do
-		table.insert(result, found[i])
+	if #found > 1 then
+		table.sort(found, function(a, b)
+			return a.sqDist < b.sqDist
+		end)
+	end
+
+	local limit = math.min(#found, maxCount)
+	local result = table.create(limit)
+	for i = 1, limit do
+		result[i] = found[i]
 	end
 	return result
 end
 
 local function buildTreeNearHitCFrame(treeCf, hrp)
-	local dir = treeCf.Position - hrp.Position
-	local flatDir = Vector3.new(dir.X, 0, dir.Z)
-	if flatDir.Magnitude > 0.01 then
-		flatDir = flatDir.Unit
+	local treePos = treeCf.Position
+	local hrpPos = hrp.Position
+	local dx = treePos.X - hrpPos.X
+	local dz = treePos.Z - hrpPos.Z
+	local flatMag = math.sqrt(dx * dx + dz * dz)
+	local flatDir
+	if flatMag > 0.01 then
+		flatDir = Vector3.new(dx / flatMag, 0, dz / flatMag)
 	else
 		flatDir = hrp.CFrame.LookVector
 	end
-	local hitPos = hrp.Position + flatDir * math.min(dir.Magnitude, 6)
-	return CFrame.lookAt(hitPos, treeCf.Position)
+	local reach = math.min((treePos - hrpPos).Magnitude, 6)
+	local hitPos = hrpPos + flatDir * reach
+	return CFrame.lookAt(hitPos, treePos)
 end
 
 local function setTreeKillAura(state)
-	getgenv().TreeKillAuraActive = (state == true)
+	local nextState = (state == true)
+	getgenv().TreeKillAuraActive = nextState
 	if type(refreshAllFloatingButtons) == "function" then
 		refreshAllFloatingButtons()
 	end
-	if getgenv().TreeKillAuraActive and not treeKillAuraRunning then
+	if not nextState then
+		disconnectTreeWatchers()
+		return
+	end
+
+	bindTreeWatchers()
+	task.spawn(function()
+		pcall(function() refreshTreeKillAuraCache(true) end)
+	end)
+
+	if not treeKillAuraRunning then
 		treeKillAuraRunning = true
 		startTreeCacheWorker()
 		task.spawn(function()
@@ -1186,9 +1313,31 @@ local function setTreeKillAura(state)
 				end)
 				task.wait(TREE_LOOP_DELAY)
 			end
+			disconnectTreeWatchers()
 			treeKillAuraRunning = false
 		end)
 	end
+end
+
+getgenv().AutoPlantSaplings = false
+
+local SAPLING_KEYWORDS = {
+    "Sapling",
+    "Snowy Sapling",
+}
+
+local function isSaplingItem(item)
+    if not item then
+        return false
+    end
+    local name = tostring(item.Name or "")
+    local lower = name:lower()
+    for _, kw in ipairs(SAPLING_KEYWORDS) do
+        if name == kw or lower:find(kw:lower(), 1, true) then
+            return true
+        end
+    end
+    return false
 end
 
 safeCall(Tabs.Main, "Section", { Title = "Kill Aura (Tối Đa 150)" })
@@ -1215,6 +1364,15 @@ safeCall(Tabs.Main, "Toggle", {
     Default = false,
     Callback = function(state)
         setTreeKillAura(state)
+    end
+})
+
+safeCall(Tabs.Main, "Toggle", {
+    Title = "Tự Động Trồng Cây Non",
+    Default = false,
+    Callback = function(state)
+        getgenv().AutoPlantSaplings = state
+        refreshAllFloatingButtons()
     end
 })
 
@@ -1248,17 +1406,6 @@ safeCall(Tabs.Main, "Button", {
     end,
 })
 
-getgenv().AutoPlantSaplings = false
-
-safeCall(Tabs.Main, "Toggle", {
-    Title = "Tự Động Trồng Cây Non",
-    Default = false,
-    Callback = function(state)
-        getgenv().AutoPlantSaplings = state
-        refreshAllFloatingButtons()
-    end
-})
-
 task.spawn(function()
     while true do
         if getgenv().AutoPlantSaplings then
@@ -1268,7 +1415,7 @@ task.spawn(function()
                 local requestPlant = remoteEvents and remoteEvents:FindFirstChild("RequestPlantItem")
                 if itemsFolder and requestPlant then
                     for _, item in ipairs(itemsFolder:GetChildren()) do
-                        if item.Name == "Sapling" then
+                        if isSaplingItem(item) then
                             local part = item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart")
                             if part then
                                 if not item.PrimaryPart then
@@ -1289,7 +1436,125 @@ task.spawn(function()
     end
 end)
 
-safeCall(Tabs.Main, "Section", { Title = "Tự Động Châm Lửa Trại" })
+-- =========================================================
+-- HỆ THỐNG CHÂM LỬA TRẠI & NÉN VẬT PHẨM TOÀN MAP KHÔNG GIỚI HẠN
+-- =========================================================
+local campfireDropPos = Vector3.new(0, 19, 0)
+local woodCutterPos = Vector3.new(21.15, 19, -6.12)
+local inFlightMapTransfers = setmetatable({}, { __mode = "k" })
+
+local function resolveMovableTarget(obj)
+    if not obj or not obj.Parent then
+        return nil, nil
+    end
+    local target = obj
+    if target:IsA("BasePart") and target.Parent and target.Parent:IsA("Model") and target.Parent ~= Workspace and target.Parent.Name == target.Name then
+        target = target.Parent
+    end
+    if target:IsA("Model") then
+        local part = target.PrimaryPart or target:FindFirstChildWhichIsA("BasePart", true) or target:FindFirstChild("Handle", true)
+        if not part or not part:IsA("BasePart") then
+            return nil, nil
+        end
+        if not target.PrimaryPart then
+            pcall(function() target.PrimaryPart = part end)
+        end
+        return target, part
+    elseif target:IsA("BasePart") then
+        return target, target
+    end
+    return nil, nil
+end
+
+local function moveItemToPosGlobal(rawObj, position)
+    local target, part = resolveMovableTarget(rawObj)
+    if not target or not part or inFlightMapTransfers[target] then
+        return
+    end
+    if Players:GetPlayerFromCharacter(target) or (LocalPlayer.Character and target:IsDescendantOf(LocalPlayer.Character)) then
+        return
+    end
+    if (part.Position - position).Magnitude <= 3.5 then
+        return
+    end
+
+    inFlightMapTransfers[target] = true
+    task.spawn(function()
+        pcall(function()
+            local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
+            local startDrag = remoteEvents and remoteEvents:FindFirstChild("RequestStartDraggingItem")
+            local stopDrag = remoteEvents and remoteEvents:FindFirstChild("StopDraggingItem")
+
+            if startDrag then
+                startDrag:FireServer(target)
+            end
+            task.wait(0.03)
+
+            if target and target.Parent then
+                if target:IsA("Model") then
+                    pcall(function() target:PivotTo(CFrame.new(position)) end)
+                    if target.PrimaryPart then
+                        pcall(function() target:SetPrimaryPartCFrame(CFrame.new(position)) end)
+                    end
+                else
+                    part.CFrame = CFrame.new(position)
+                end
+                pcall(function()
+                    part.AssemblyLinearVelocity = Vector3.zero
+                    part.AssemblyAngularVelocity = Vector3.zero
+                end)
+            end
+
+            task.wait(0.03)
+            if stopDrag and target and target.Parent then
+                stopDrag:FireServer(target)
+            end
+        end)
+        inFlightMapTransfers[target] = nil
+    end)
+end
+
+local function collectFullMapNamedTargets(enabledNameMap)
+    local matched = {}
+    local seen = setmetatable({}, { __mode = "k" })
+
+    local function checkInst(inst)
+        if not inst or not inst.Parent or not enabledNameMap[inst.Name] then
+            return
+        end
+        local target = resolveMovableTarget(inst)
+        if target and not seen[target] then
+            seen[target] = true
+            matched[#matched + 1] = target
+        end
+    end
+
+    local itemsFolder = Workspace:FindFirstChild("Items")
+    if itemsFolder then
+        for _, child in ipairs(itemsFolder:GetChildren()) do
+            checkInst(child)
+        end
+    end
+
+    local charsFolder = Workspace:FindFirstChild("Characters")
+    if charsFolder then
+        for _, child in ipairs(charsFolder:GetChildren()) do
+            checkInst(child)
+        end
+    end
+
+    local allDesc = Workspace:GetDescendants()
+    for i = 1, #allDesc do
+        checkInst(allDesc[i])
+        if i % 600 == 0 then
+            task.wait()
+        end
+    end
+
+    return matched
+end
+
+safeCall(Tabs.Main, "Section", { Title = "Tự Động Châm Lửa Trại (Toàn Map)" })
 
 local CAMPFIRE_FUEL_ITEMS = {"Log", "Coal", "Fuel Canister", "Oil Barrel", "Biofuel", "Crossbow Cultist", "Cultist"}
 getgenv().AutoFuelCampfireList = {}
@@ -1320,49 +1585,25 @@ safeCall(Tabs.Main, "Toggle", {
     end
 })
 
-local campfireDropPos = Vector3.new(0, 19, 0)
-
-local function moveItemToPos(item, position)
-    local part = item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart") or item:FindFirstChild("Handle")
-    if not part then return end
-    if not item.PrimaryPart then pcall(function() item.PrimaryPart = part end) end
-    pcall(function()
-        local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-        if remoteEvents and remoteEvents:FindFirstChild("RequestStartDraggingItem") then
-            remoteEvents.RequestStartDraggingItem:FireServer(item)
-        end
-        task.wait(0.05)
-        item:SetPrimaryPartCFrame(CFrame.new(position))
-        task.wait(0.05)
-        if remoteEvents and remoteEvents:FindFirstChild("StopDraggingItem") then
-            remoteEvents.StopDraggingItem:FireServer(item)
-        end
-    end)
-end
-
 task.spawn(function()
     while true do
-        if getgenv().AutoFuelCampfireOn then
+        if getgenv().AutoFuelCampfireOn and next(getgenv().AutoFuelCampfireList) ~= nil then
             pcall(function()
-                local itemsFolder = Workspace:FindFirstChild("Items")
-                if itemsFolder then
-                    for itemName, enabled in pairs(getgenv().AutoFuelCampfireList) do
-                        if enabled then
-                            for _, item in ipairs(itemsFolder:GetChildren()) do
-                                if item.Name == itemName then
-                                    moveItemToPos(item, campfireDropPos)
-                                end
-                            end
-                        end
+                local targets = collectFullMapNamedTargets(getgenv().AutoFuelCampfireList)
+                for i = 1, #targets do
+                    if not getgenv().AutoFuelCampfireOn then break end
+                    moveItemToPosGlobal(targets[i], campfireDropPos)
+                    if i % 12 == 0 then
+                        task.wait(0.03)
                     end
                 end
             end)
         end
-        task.wait(2)
+        task.wait(0.85)
     end
 end)
 
-safeCall(Tabs.Main, "Section", { Title = "Máy Nén Vật Phẩm Tự Động" })
+safeCall(Tabs.Main, "Section", { Title = "Máy Nén Vật Phẩm Tự Động (Toàn Map)" })
 
 local itemsToCompress = {
     "Bolt", "Sheet Metal", "UFO Junk", "UFO Component", "Broken Fan",
@@ -1372,7 +1613,6 @@ local itemsToCompress = {
 
 getgenv().AutoWoodCompressList = {}
 getgenv().AutoWoodCompressOn = false
-local woodCutterPos = Vector3.new(21.15, 19, -6.12)
 
 safeCall(Tabs.Main, "Dropdown", {
     Title = "Chọn Vật Phẩm Tự Động Nén",
@@ -1401,23 +1641,19 @@ safeCall(Tabs.Main, "Toggle", {
 
 task.spawn(function()
     while true do
-        if getgenv().AutoWoodCompressOn then
+        if getgenv().AutoWoodCompressOn and next(getgenv().AutoWoodCompressList) ~= nil then
             pcall(function()
-                local itemsFolder = Workspace:FindFirstChild("Items")
-                if itemsFolder then
-                    for itemName, enabled in pairs(getgenv().AutoWoodCompressList) do
-                        if enabled then
-                            for _, item in ipairs(itemsFolder:GetChildren()) do
-                                if item.Name == itemName then
-                                    moveItemToPos(item, woodCutterPos)
-                                end
-                            end
-                        end
+                local targets = collectFullMapNamedTargets(getgenv().AutoWoodCompressList)
+                for i = 1, #targets do
+                    if not getgenv().AutoWoodCompressOn then break end
+                    moveItemToPosGlobal(targets[i], woodCutterPos)
+                    if i % 12 == 0 then
+                        task.wait(0.03)
                     end
                 end
             end)
         end
-        task.wait(2)
+        task.wait(0.85)
     end
 end)
 
@@ -1628,12 +1864,30 @@ safeCall(Tabs.Main, "Toggle", {
 })
 
 -- =========================================================
--- AUTO CỨU NGƯỜI KHÁC (TỰ LẤY BANDAGE / MEDKIT TỪ TEMPSTORAGE + CỨU TỪ XA)
+-- AUTO CỨU NGƯỜI KHÁC (QUÉT & LẤY BĂNG GẠT TOÀN MAP KHÔNG GIỚI HẠN)
 -- =========================================================
 getgenv().AutoRevivePlayersActive = false
 local autoReviveRunning = false
+local autoReviveSignalConn = nil
+local autoReviveItemConn = nil
+local autoReviveBurstToken = 0
 
-local REVIVE_ITEM_NAMES = { "Bandage", "MedKit" }
+local REVIVE_PRIORITY_NAMES = { "Bandage", "MedKit" }
+
+local function isReviveItemName(name)
+    local lower = tostring(name or ""):lower()
+    return lower:find("bandage", 1, true) ~= nil or lower:find("medkit", 1, true) ~= nil
+end
+
+local function isValidReviveItemInstance(obj)
+    if not obj or not obj.Parent then
+        return false
+    end
+    if not isReviveItemName(obj.Name) then
+        return false
+    end
+    return obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Folder") or obj:IsA("Configuration") or obj:IsA("Accessory")
+end
 
 local function hasReviveItemInBag()
     local containers = {
@@ -1643,8 +1897,13 @@ local function hasReviveItemInBag()
     }
     for _, container in ipairs(containers) do
         if container then
-            for _, itemName in ipairs(REVIVE_ITEM_NAMES) do
-                if container:FindFirstChild(itemName) then
+            for _, child in ipairs(container:GetChildren()) do
+                if isReviveItemName(child.Name) then
+                    return true
+                end
+            end
+            for _, desc in ipairs(container:GetDescendants()) do
+                if isReviveItemName(desc.Name) then
                     return true
                 end
             end
@@ -1653,79 +1912,305 @@ local function hasReviveItemInBag()
     return false
 end
 
-local function acquireReviveItemFromMap()
-    if hasReviveItemInBag() then
-        return true
+local function scoreReviveItem(obj)
+    local name = tostring(obj and obj.Name or "")
+    local lower = name:lower()
+    local score = 100
+    if name == "Bandage" then
+        score = 1
+    elseif name == "MedKit" then
+        score = 2
+    elseif lower:find("bandage", 1, true) then
+        score = 5
+    elseif lower:find("medkit", 1, true) then
+        score = 6
+    end
+    if obj and obj.Parent == ReplicatedStorage:FindFirstChild("TempStorage") then
+        score -= 1
+    end
+    return score
+end
+
+local function collectFullMapReviveCandidates()
+    local candidates = {}
+    local seen = {}
+
+    local function tryAdd(obj)
+        if obj and obj.Parent and not seen[obj] and isValidReviveItemInstance(obj) then
+            seen[obj] = true
+            table.insert(candidates, {
+                obj = obj,
+                prio = scoreReviveItem(obj),
+            })
+        end
     end
 
     local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
-    local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-    local requestHotbar = remoteEvents and remoteEvents:FindFirstChild("RequestHotbarItem")
-
-    if not tempStorage or not requestHotbar or not requestHotbar:IsA("RemoteFunction") then
-        return false
+    if tempStorage then
+        for _, exactName in ipairs(REVIVE_PRIORITY_NAMES) do
+            tryAdd(tempStorage:FindFirstChild(exactName))
+        end
+        for _, desc in ipairs(tempStorage:GetDescendants()) do
+            tryAdd(desc)
+        end
     end
 
-    for _, itemName in ipairs(REVIVE_ITEM_NAMES) do
-        local storageItem = tempStorage:FindFirstChild(itemName)
-        if storageItem then
-            pcall(function()
-                requestHotbar:InvokeServer(storageItem)
-            end)
-            task.wait(0.2)
-            if hasReviveItemInBag() then
-                return true
+    local itemsFolder = Workspace:FindFirstChild("Items")
+    if itemsFolder then
+        for _, exactName in ipairs(REVIVE_PRIORITY_NAMES) do
+            tryAdd(itemsFolder:FindFirstChild(exactName))
+        end
+        for _, desc in ipairs(itemsFolder:GetDescendants()) do
+            tryAdd(desc)
+        end
+    end
+
+    local mapFolder = Workspace:FindFirstChild("Map")
+    if mapFolder then
+        for _, desc in ipairs(mapFolder:GetDescendants()) do
+            tryAdd(desc)
+        end
+    end
+
+    local charsFolder = Workspace:FindFirstChild("Characters")
+    if charsFolder then
+        for _, desc in ipairs(charsFolder:GetDescendants()) do
+            if not desc:IsDescendantOf(LocalPlayer.Character or script) then
+                tryAdd(desc)
             end
         end
     end
 
-    return hasReviveItemInBag()
-end
-
-local function findDownedPlayerBody()
-    local charsFolder = Workspace:FindFirstChild("Characters")
-    if not charsFolder then
-        return nil
+    for _, desc in ipairs(Workspace:GetDescendants()) do
+        if desc:IsDescendantOf(LocalPlayer.Character or script) then
+            continue
+        end
+        if itemsFolder and desc:IsDescendantOf(itemsFolder) then
+            continue
+        end
+        if mapFolder and desc:IsDescendantOf(mapFolder) then
+            continue
+        end
+        if charsFolder and desc:IsDescendantOf(charsFolder) then
+            continue
+        end
+        tryAdd(desc)
     end
 
-    local selfBodyName = LocalPlayer.Name .. " Body"
-    for _, child in ipairs(charsFolder:GetChildren()) do
-        if child and child.Parent and child.Name ~= selfBodyName and child.Name:sub(-5) == " Body" then
-            return child
+    table.sort(candidates, function(a, b)
+        if a.prio ~= b.prio then
+            return a.prio < b.prio
+        end
+        return tostring(a.obj.Name) < tostring(b.obj.Name)
+    end)
+
+    local ordered = {}
+    for _, entry in ipairs(candidates) do
+        table.insert(ordered, entry.obj)
+    end
+    return ordered
+end
+
+local function fastPullItem(remoteEvents, candidate)
+    if not candidate or not candidate.Parent then
+        return
+    end
+    local requestHotbar = remoteEvents and remoteEvents:FindFirstChild("RequestHotbarItem")
+    local startDrag = remoteEvents and remoteEvents:FindFirstChild("RequestStartDraggingItem")
+    local stopDrag = remoteEvents and remoteEvents:FindFirstChild("StopDraggingItem")
+
+    if requestHotbar then
+        if requestHotbar:IsA("RemoteFunction") then
+            task.spawn(function()
+                pcall(function()
+                    requestHotbar:InvokeServer(candidate)
+                end)
+            end)
+        elseif requestHotbar:IsA("RemoteEvent") then
+            pcall(function()
+                requestHotbar:FireServer(candidate)
+            end)
         end
     end
 
-    return nil
+    if startDrag and startDrag:IsA("RemoteEvent") then
+        pcall(function()
+            startDrag:FireServer(candidate)
+        end)
+    end
+    if stopDrag and stopDrag:IsA("RemoteEvent") then
+        pcall(function()
+            stopDrag:FireServer(candidate)
+        end)
+    end
+end
+
+local function findAllDownedBodies()
+    local found = {}
+    local seen = {}
+    local selfBodyName = LocalPlayer.Name .. " Body"
+
+    local function tryBody(obj)
+        if obj and obj.Parent and not seen[obj] and obj.Name ~= selfBodyName and obj.Name:sub(-5) == " Body" then
+            seen[obj] = true
+            table.insert(found, obj)
+        end
+    end
+
+    local charsFolder = Workspace:FindFirstChild("Characters")
+    if charsFolder then
+        for _, child in ipairs(charsFolder:GetChildren()) do
+            tryBody(child)
+        end
+        for _, desc in ipairs(charsFolder:GetDescendants()) do
+            tryBody(desc)
+        end
+    end
+
+    for _, desc in ipairs(Workspace:GetDescendants()) do
+        tryBody(desc)
+    end
+
+    return found
+end
+
+local function reviveSingleBodyFast(body, remoteEvents)
+    if not body or not body.Parent or not remoteEvents then
+        return
+    end
+    local requestRevive = remoteEvents:FindFirstChild("RequestRevivePlayer")
+    if not requestRevive or not requestRevive:IsA("RemoteEvent") then
+        return
+    end
+
+    if not hasReviveItemInBag() then
+        local candidates = collectFullMapReviveCandidates()
+        local maxTry = math.min(#candidates, 5)
+        for i = 1, maxTry do
+            local cand = candidates[i]
+            if cand and cand.Parent then
+                fastPullItem(remoteEvents, cand)
+            end
+        end
+
+        if maxTry > 0 then
+            local deadline = os.clock() + 0.25
+            while getgenv().AutoRevivePlayersActive and body.Parent and os.clock() < deadline do
+                if hasReviveItemInBag() then
+                    break
+                end
+                task.wait(0.02)
+            end
+        end
+    end
+
+    if body.Parent then
+        pcall(function()
+            requestRevive:FireServer(body)
+        end)
+    end
+end
+
+local function runAutoReviveBurst(token)
+    if not getgenv().AutoRevivePlayersActive then
+        return
+    end
+    local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
+    if not remoteEvents then
+        return
+    end
+    local bodies = findAllDownedBodies()
+    for _, body in ipairs(bodies) do
+        if not getgenv().AutoRevivePlayersActive or token ~= autoReviveBurstToken then
+            break
+        end
+        if body and body.Parent then
+            reviveSingleBodyFast(body, remoteEvents)
+        end
+    end
+end
+
+local function disconnectAutoReviveWatchers()
+    if autoReviveSignalConn then
+        pcall(function() autoReviveSignalConn:Disconnect() end)
+        autoReviveSignalConn = nil
+    end
+    if autoReviveItemConn then
+        pcall(function() autoReviveItemConn:Disconnect() end)
+        autoReviveItemConn = nil
+    end
+end
+
+local function bindDownedBodyFastWatcher()
+    disconnectAutoReviveWatchers()
+
+    local selfBodyName = LocalPlayer.Name .. " Body"
+    local charsFolder = Workspace:FindFirstChild("Characters")
+    local watchTarget = charsFolder or Workspace
+
+    autoReviveSignalConn = watchTarget.DescendantAdded:Connect(function(desc)
+        if getgenv().AutoRevivePlayersActive and desc and desc.Name ~= selfBodyName and desc.Name:sub(-5) == " Body" then
+            autoReviveBurstToken += 1
+            local tok = autoReviveBurstToken
+            task.spawn(function()
+                task.wait(0.02)
+                runAutoReviveBurst(tok)
+            end)
+        end
+    end)
+
+    autoReviveItemConn = Workspace.DescendantAdded:Connect(function(desc)
+        if getgenv().AutoRevivePlayersActive and desc and isReviveItemName(desc.Name) then
+            local bodies = findAllDownedBodies()
+            if #bodies > 0 then
+                autoReviveBurstToken += 1
+                local tok = autoReviveBurstToken
+                task.spawn(function()
+                    task.wait(0.02)
+                    runAutoReviveBurst(tok)
+                end)
+            end
+        end
+    end)
 end
 
 local function setAutoRevivePlayers(state)
     local nextState = (state == true)
     getgenv().AutoRevivePlayersActive = nextState
+    autoReviveBurstToken += 1
     if type(refreshAllFloatingButtons) == "function" then
         refreshAllFloatingButtons()
     end
 
-    if nextState and not autoReviveRunning then
+    if not nextState then
+        disconnectAutoReviveWatchers()
+        return
+    end
+
+    bindDownedBodyFastWatcher()
+
+    if not autoReviveRunning then
         autoReviveRunning = true
         task.spawn(function()
             while getgenv().AutoRevivePlayersActive do
-                local targetBody = findDownedPlayerBody()
-                if targetBody and targetBody.Parent then
-                    local hasItem = acquireReviveItemFromMap()
-                    if hasItem and getgenv().AutoRevivePlayersActive and targetBody.Parent then
-                        local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-                        local requestRevive = remoteEvents and remoteEvents:FindFirstChild("RequestRevivePlayer")
-                        if requestRevive and requestRevive:IsA("RemoteEvent") then
-                            pcall(function()
-                                requestRevive:FireServer(targetBody)
-                            end)
+                local tok = autoReviveBurstToken
+                local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
+                local bodies = remoteEvents and findAllDownedBodies() or {}
+                if #bodies > 0 then
+                    for _, body in ipairs(bodies) do
+                        if not getgenv().AutoRevivePlayersActive or tok ~= autoReviveBurstToken then
+                            break
+                        end
+                        if body and body.Parent then
+                            reviveSingleBodyFast(body, remoteEvents)
                         end
                     end
-                    task.wait(0.5)
+                    task.wait(0.08)
                 else
-                    task.wait(0.4)
+                    task.wait(0.18)
                 end
             end
+            disconnectAutoReviveWatchers()
             autoReviveRunning = false
         end)
     end
@@ -1741,6 +2226,352 @@ safeCall(Tabs.Main, "Toggle", {
     end
 })
 
+-- =========================================================
+-- TAB AUTO TRANG BỊ (LẤY VẬT PHẨM & KIM CƯƠNG TOÀN MAP KHÔNG GIỚI HẠN KHOẢNG CÁCH)
+-- =========================================================
+local autoEquipBusyMap = {}
+getgenv().AutoTakeDiamondsActive = false
+local autoTakeDiamondsRunning = false
+
+local function getNilDiamondInstances()
+    local results = {}
+    if type(getnilinstances) ~= "function" then
+        return results
+    end
+    local ok, nilList = pcall(getnilinstances)
+    if not ok or type(nilList) ~= "table" then
+        return results
+    end
+    for _, inst in ipairs(nilList) do
+        if typeof(inst) == "Instance" and inst.Name == "Diamond" then
+            table.insert(results, inst)
+        end
+    end
+    return results
+end
+
+local function collectFullMapDiamondCandidates()
+    local candidates = {}
+    local seen = {}
+
+    local function tryAdd(obj)
+        if typeof(obj) == "Instance" and not seen[obj] and tostring(obj.Name) == "Diamond" then
+            if obj:IsDescendantOf(LocalPlayer.Character or script) then
+                return
+            end
+            seen[obj] = true
+            table.insert(candidates, obj)
+        end
+    end
+
+    local itemsFolder = Workspace:FindFirstChild("Items")
+    if itemsFolder then
+        for _, desc in ipairs(itemsFolder:GetDescendants()) do
+            tryAdd(desc)
+        end
+    end
+
+    local mapFolder = Workspace:FindFirstChild("Map")
+    if mapFolder then
+        for _, desc in ipairs(mapFolder:GetDescendants()) do
+            tryAdd(desc)
+        end
+    end
+
+    local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
+    if tempStorage then
+        for _, desc in ipairs(tempStorage:GetDescendants()) do
+            tryAdd(desc)
+        end
+    end
+
+    for _, desc in ipairs(Workspace:GetDescendants()) do
+        tryAdd(desc)
+    end
+
+    for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
+        tryAdd(desc)
+    end
+
+    for _, nilInst in ipairs(getNilDiamondInstances()) do
+        tryAdd(nilInst)
+    end
+
+    return candidates
+end
+
+local function fireTakeDiamondsBatch(remoteEvents, targets)
+    if not remoteEvents then
+        return false
+    end
+    local takeRemote = remoteEvents:FindFirstChild("RequestTakeDiamonds")
+    if not takeRemote or not takeRemote:IsA("RemoteEvent") then
+        return false
+    end
+
+    local firedAny = false
+    if type(targets) == "table" and #targets > 0 then
+        for _, diamondObj in ipairs(targets) do
+            if typeof(diamondObj) == "Instance" then
+                pcall(function()
+                    takeRemote:FireServer(diamondObj)
+                    firedAny = true
+                end)
+            end
+        end
+    end
+
+    if not firedAny then
+        pcall(function()
+            takeRemote:FireServer()
+            firedAny = true
+        end)
+    end
+
+    return firedAny
+end
+
+local function pullDiamondsToBagOnce()
+    if autoEquipBusyMap["Diamond"] then
+        return
+    end
+    autoEquipBusyMap["Diamond"] = true
+    task.spawn(function()
+        pcall(function()
+            local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
+            if not remoteEvents then
+                return
+            end
+            local diamonds = collectFullMapDiamondCandidates()
+            fireTakeDiamondsBatch(remoteEvents, diamonds)
+        end)
+        autoEquipBusyMap["Diamond"] = nil
+    end)
+end
+
+local function setAutoTakeDiamonds(state)
+    local nextState = (state == true)
+    getgenv().AutoTakeDiamondsActive = nextState
+    if type(refreshAllFloatingButtons) == "function" then
+        refreshAllFloatingButtons()
+    end
+
+    if nextState then
+        pullDiamondsToBagOnce()
+        if not autoTakeDiamondsRunning then
+            autoTakeDiamondsRunning = true
+            task.spawn(function()
+                while getgenv().AutoTakeDiamondsActive do
+                    pcall(function()
+                        local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
+                        if remoteEvents then
+                            local diamonds = collectFullMapDiamondCandidates()
+                            fireTakeDiamondsBatch(remoteEvents, diamonds)
+                        end
+                    end)
+                    task.wait(0.35)
+                end
+                autoTakeDiamondsRunning = false
+            end)
+        end
+    end
+end
+
+local function isMatchingEquipName(name, exactTarget)
+    local lower = tostring(name or ""):lower()
+    local targetLower = tostring(exactTarget or ""):lower()
+    return lower == targetLower or lower:find(targetLower, 1, true) ~= nil
+end
+
+local function isValidEquipInstance(obj, exactTarget)
+    if not obj or not obj.Parent then
+        return false
+    end
+    if not isMatchingEquipName(obj.Name, exactTarget) then
+        return false
+    end
+    return obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Folder") or obj:IsA("Configuration") or obj:IsA("Accessory")
+end
+
+local function hasEquipItemInBag(exactTarget)
+    local containers = {
+        LocalPlayer:FindFirstChild("Inventory"),
+        LocalPlayer:FindFirstChild("Backpack"),
+        LocalPlayer.Character,
+    }
+    for _, container in ipairs(containers) do
+        if container then
+            for _, child in ipairs(container:GetChildren()) do
+                if isMatchingEquipName(child.Name, exactTarget) then
+                    return true
+                end
+            end
+            for _, desc in ipairs(container:GetDescendants()) do
+                if isMatchingEquipName(desc.Name, exactTarget) then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
+local function scoreEquipItem(obj, exactTarget)
+    local name = tostring(obj and obj.Name or "")
+    local score = (name == exactTarget) and 1 or 5
+    if obj and obj.Parent == ReplicatedStorage:FindFirstChild("TempStorage") then
+        score -= 1
+    end
+    return score
+end
+
+local function collectFullMapEquipCandidates(exactTarget)
+    local candidates = {}
+    local seen = {}
+
+    local function tryAdd(obj)
+        if obj and obj.Parent and not seen[obj] and isValidEquipInstance(obj, exactTarget) then
+            seen[obj] = true
+            table.insert(candidates, {
+                obj = obj,
+                prio = scoreEquipItem(obj, exactTarget),
+            })
+        end
+    end
+
+    local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
+    if tempStorage then
+        tryAdd(tempStorage:FindFirstChild(exactTarget))
+        for _, desc in ipairs(tempStorage:GetDescendants()) do
+            tryAdd(desc)
+        end
+    end
+
+    local itemsFolder = Workspace:FindFirstChild("Items")
+    if itemsFolder then
+        tryAdd(itemsFolder:FindFirstChild(exactTarget))
+        for _, desc in ipairs(itemsFolder:GetDescendants()) do
+            tryAdd(desc)
+        end
+    end
+
+    local mapFolder = Workspace:FindFirstChild("Map")
+    if mapFolder then
+        for _, desc in ipairs(mapFolder:GetDescendants()) do
+            tryAdd(desc)
+        end
+    end
+
+    local charsFolder = Workspace:FindFirstChild("Characters")
+    if charsFolder then
+        for _, desc in ipairs(charsFolder:GetDescendants()) do
+            if not desc:IsDescendantOf(LocalPlayer.Character or script) then
+                tryAdd(desc)
+            end
+        end
+    end
+
+    for _, desc in ipairs(Workspace:GetDescendants()) do
+        if desc:IsDescendantOf(LocalPlayer.Character or script) then
+            continue
+        end
+        if itemsFolder and desc:IsDescendantOf(itemsFolder) then
+            continue
+        end
+        if mapFolder and desc:IsDescendantOf(mapFolder) then
+            continue
+        end
+        if charsFolder and desc:IsDescendantOf(charsFolder) then
+            continue
+        end
+        tryAdd(desc)
+    end
+
+    table.sort(candidates, function(a, b)
+        if a.prio ~= b.prio then
+            return a.prio < b.prio
+        end
+        return tostring(a.obj.Name) < tostring(b.obj.Name)
+    end)
+
+    local ordered = {}
+    for _, entry in ipairs(candidates) do
+        table.insert(ordered, entry.obj)
+    end
+    return ordered
+end
+
+local function pullEquipItemToBagOnce(exactTarget)
+    if autoEquipBusyMap[exactTarget] then
+        return
+    end
+    autoEquipBusyMap[exactTarget] = true
+    task.spawn(function()
+        pcall(function()
+            local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
+            if not remoteEvents then
+                return
+            end
+            if hasEquipItemInBag(exactTarget) then
+                return
+            end
+
+            local candidates = collectFullMapEquipCandidates(exactTarget)
+            local maxTry = math.min(#candidates, 5)
+            for i = 1, maxTry do
+                local cand = candidates[i]
+                if cand and cand.Parent then
+                    fastPullItem(remoteEvents, cand)
+                end
+            end
+
+            if maxTry > 0 then
+                local deadline = os.clock() + 0.35
+                while os.clock() < deadline do
+                    if hasEquipItemInBag(exactTarget) then
+                        break
+                    end
+                    task.wait(0.02)
+                end
+            end
+        end)
+        autoEquipBusyMap[exactTarget] = nil
+    end)
+end
+
+safeCall(Tabs.AutoEquip, "Section", { Title = "Auto Trang Bị (Toàn Map)" })
+
+safeCall(Tabs.AutoEquip, "Button", {
+    Title = "Lấy Kim Cương Về Túi (Toàn Map)",
+    Callback = function()
+        pullDiamondsToBagOnce()
+    end
+})
+
+safeCall(Tabs.AutoEquip, "Toggle", {
+    Title = "Tự Động Lấy Kim Cương (Toàn Map)",
+    Default = false,
+    Callback = function(state)
+        setAutoTakeDiamonds(state)
+    end
+})
+
+local AUTO_EQUIP_BUTTONS = {
+    { Title = "Lấy Strong Axe Về Túi", Item = "Strong Axe" },
+    { Title = "Lấy Túi Khổng Lồ Về Túi", Item = "Giant Sack" },
+    { Title = "Lấy Giáo Về Túi", Item = "Spear" },
+    { Title = "Lấy Băng Gạt Về Túi", Item = "Bandage" },
+    { Title = "Lấy MedKit Về Túi", Item = "MedKit" },
+}
+
+for _, entry in ipairs(AUTO_EQUIP_BUTTONS) do
+    safeCall(Tabs.AutoEquip, "Button", {
+        Title = entry.Title,
+        Callback = function()
+            pullEquipItemToBagOnce(entry.Item)
+        end
+    })
+end
 
 -- =========================================================
 -- TAB DỊCH CHUYỂN
@@ -1831,45 +2662,83 @@ safeCall(Tabs.Teleport, "Button", {
 safeCall(Tabs.Bring, "Section", { Title = "Mở Rương & Kéo Đồ" })
 
 local autoOpenChests = false
-local autoOpenChestRunning = false
-
-local function setAutoOpenChestsState(state)
-    autoOpenChests = (state == true)
-    refreshAllFloatingButtons()
-    if autoOpenChests and not autoOpenChestRunning then
-        autoOpenChestRunning = true
-        task.spawn(function()
-            while autoOpenChests do
-                pcall(function()
-                    local chests = Workspace:FindFirstChild("Items")
-                    if chests then
-                        for _, chest in ipairs(chests:GetChildren()) do
-                            if chest:IsA("Model") and chest.Name:match("^Item Chest%d*$") then
-                                local prompt = chest:FindFirstChildWhichIsA("ProximityPrompt", true)
-                                if prompt and fireproximityprompt then
-                                    fireproximityprompt(prompt, 3)
-                                end
-                            end
-                        end
-                    end
-                end)
-                task.wait(2)
-            end
-            autoOpenChestRunning = false
-        end)
-    end
-end
 
 safeCall(Tabs.Bring, "Toggle", {
     Title = "Tự Động Mở Rương",
     Default = false,
     Callback = function(state)
-        setAutoOpenChestsState(state)
+        autoOpenChests = state
+        refreshAllFloatingButtons()
     end
 })
 
+local SPECIAL_CHEST_NAMES = {
+    "Stronghold Diamond Chest",
+    "Volcanic Chest1",
+}
+
+local function openSpecialItemChests(itemsFolder)
+    local remotes = ReplicatedStorage:FindFirstChild("RemoteEvents")
+    local reqOpenChest = remotes and remotes:FindFirstChild("RequestOpenItemChest")
+    if not reqOpenChest or not reqOpenChest:IsA("RemoteEvent") then
+        return
+    end
+
+    local seen = {}
+    local function tryOpen(chestObj)
+        if chestObj and chestObj.Parent and not seen[chestObj] then
+            seen[chestObj] = true
+            pcall(function()
+                reqOpenChest:FireServer(chestObj)
+            end)
+        end
+    end
+
+    for _, chestName in ipairs(SPECIAL_CHEST_NAMES) do
+        if itemsFolder then
+            tryOpen(itemsFolder:FindFirstChild(chestName))
+            for _, child in ipairs(itemsFolder:GetChildren()) do
+                if child.Name == chestName then
+                    tryOpen(child)
+                end
+            end
+        end
+
+        for _, desc in ipairs(Workspace:GetDescendants()) do
+            if desc.Name == chestName then
+                tryOpen(desc)
+            end
+        end
+    end
+end
+
+task.spawn(function()
+    while true do
+        if autoOpenChests then
+            pcall(function()
+                local itemsFolder = Workspace:FindFirstChild("Items")
+                openSpecialItemChests(itemsFolder)
+                if itemsFolder and fireproximityprompt then
+                    for _, chest in ipairs(itemsFolder:GetChildren()) do
+                        if not autoOpenChests then break end
+                        if chest:IsA("Model") and chest.Name:match("^Item Chest%d*$") then
+                            local prompt = chest:FindFirstChildWhichIsA("ProximityPrompt", true)
+                            if prompt and prompt.Enabled then
+                                pcall(function()
+                                    fireproximityprompt(prompt, 3)
+                                end)
+                            end
+                        end
+                    end
+                end
+            end)
+        end
+        task.wait(1)
+    end
+end)
+
 local BRING_OPTIONS = {
-    "Kéo Tất Cả Vật Phẩm", "Tự Động Nướng Thịt", "Kéo Gỗ", "Kéo Trẻ Lạc", "Súng Lục (Revolver)",
+    "Kéo Tất Cả Vật Phẩm", "Kéo Cây Non", "Tự Động Nướng Thịt", "Kéo Gỗ", "Kéo Trẻ Lạc", "Súng Lục (Revolver)",
     "Súng Trường (Rifle)", "Đạn Súng Trường", "Đạn Súng Lục", "Kiếm Katana", "Cưa Máy", "Chùy Gai (Morningstar)",
     "Súng ShotGun Chiến Thuật", "Phi Tiêu Kunai", "Khiên Chống Bạo Động", "Giáo (Spear)", "Rìu Tốt", "Rìu Mạnh", "Giáp Da",
     "Giáp Sắt", "Giáp Gai", "Chồng Tiền Xu", "Băng Gạc", "Hộp Cứu Thương", "Túi Tốt", "Túi Khổng Lồ",
@@ -1890,6 +2759,29 @@ BRING_CALLBACKS["Kéo Tất Cả Vật Phẩm"] = function()
         local part = item:FindFirstChildWhichIsA("BasePart") or (item:IsA("BasePart") and item)
         if part then
             pcall(function() part.CFrame = hrp.CFrame + Vector3.new(0, 3, 0) end)
+        end
+    end
+end
+
+BRING_CALLBACKS["Kéo Cây Non"] = function()
+    local items = Workspace:FindFirstChild("Items")
+    local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+    if not items or not hrp then return end
+    local idx = 0
+    for _, item in ipairs(items:GetChildren()) do
+        if isSaplingItem(item) then
+            local part = item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart") or (item:IsA("BasePart") and item)
+            if part then
+                idx += 1
+                local offset = Vector3.new(((idx % 5) - 2) * 1.5, 2.5, (math.floor(idx / 5) % 5 - 2) * 1.5)
+                pcall(function()
+                    if item:IsA("Model") and item.PrimaryPart then
+                        item:SetPrimaryPartCFrame(hrp.CFrame + offset)
+                    else
+                        part.CFrame = hrp.CFrame + offset
+                    end
+                end)
+            end
         end
     end
 end
@@ -2067,6 +2959,13 @@ safeCall(Tabs.AutoDays, "Section", { Title = "Tự Động Cày Ngày" })
 local autoDaysActive = false
 local autoDaysRunning = false
 
+local function interruptibleWait(seconds)
+    local deadline = os.clock() + seconds
+    while autoDaysActive and os.clock() < deadline do
+        task.wait(0.1)
+    end
+end
+
 local function runAutoDaysLoop()
     if autoDaysRunning then return end
     autoDaysRunning = true
@@ -2137,7 +3036,8 @@ local function runAutoDaysLoop()
                     if not autoDaysActive then return end
                     local part = target:IsA("Model") and target.PrimaryPart or target
                     if part then
-                        local direction = (part.Position - root.Position).Unit
+                        local deltaPos = part.Position - root.Position
+                        local direction = deltaPos.Magnitude > 0.01 and deltaPos.Unit or Vector3.zAxis
                         local offsetPos = part.Position - direction * 2
                         pcall(function() root.CFrame = CFrame.new(offsetPos + Vector3.new(0, 2, 0)) end)
                         lookAt(part)
@@ -2160,13 +3060,13 @@ local function runAutoDaysLoop()
         if autoDaysActive then
             local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
             if root then pcall(function() root.CFrame = CFrame.new(platformPosition) end) end
-            task.wait(60)
+            interruptibleWait(60)
             while autoDaysActive do
                 collectCarrots(carrotIterations)
                 if not autoDaysActive then break end
                 root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
                 if root then pcall(function() root.CFrame = CFrame.new(platformPosition) end) end
-                task.wait(60)
+                interruptibleWait(60)
             end
         end
 
@@ -2578,7 +3478,6 @@ function KhacTab:Init(root)
 			brightness = nil,
 			globalShadows = nil,
 			technology = nil,
-			streamingEnabled = nil,
 			physicsSteppingMethod = nil,
 			maxParticles = nil,
 		}
@@ -2956,20 +3855,30 @@ function KhacTab:Init(root)
 			if acc < 0.3 then return end
 			acc = 0
 			local near, mobs = {}, {}
-			local scanList = {}
-			for _, e in ipairs(scanList) do
-				if e.dist <= KhacState.Cfg.BarrierSize + 15 then
-					near[e.model] = true
-					mobs[#mobs + 1] = e
-					if not touchSnap[e.model] then
-						local sn = {}
-						for _, part in ipairs(e.model:GetDescendants()) do
-							if part:IsA("BasePart") then
-								sn[part] = part.CanTouch
-								part.CanTouch = false
+			local _, hrp = khacMe()
+			local charsFolder = Workspace:FindFirstChild("Characters")
+			if hrp and charsFolder then
+				for _, model in ipairs(charsFolder:GetChildren()) do
+					if model:IsA("Model") and model ~= LocalPlayer.Character then
+						local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+						if root and root:IsA("BasePart") then
+							local dist = (root.Position - hrp.Position).Magnitude
+							if dist <= KhacState.Cfg.BarrierSize + 15 then
+								local entry = { model = model, dist = dist }
+								near[model] = true
+								mobs[#mobs + 1] = entry
+								if not touchSnap[model] then
+									local sn = {}
+									for _, part in ipairs(model:GetDescendants()) do
+										if part:IsA("BasePart") then
+											sn[part] = part.CanTouch
+											part.CanTouch = false
+										end
+									end
+									touchSnap[model] = sn
+								end
 							end
 						end
-						touchSnap[e.model] = sn
 					end
 				end
 			end
@@ -3085,7 +3994,7 @@ local floatDefinitions = {
     {
         id = "AllModIm",
         label = "All Mod Im",
-        defaultPos = UDim2.fromOffset(485, 320),
+        defaultPos = UDim2.fromOffset(485, 420),
         getState = function() return getgenv().AllModImActive == true end,
         setState = function(state) setAllModImState(state == true) end
     },
@@ -3130,6 +4039,13 @@ local floatDefinitions = {
         defaultPos = UDim2.fromOffset(350, 370),
         getState = function() return getgenv().AutoRevivePlayersActive == true end,
         setState = function(state) setAutoRevivePlayers(state == true) end
+    },
+    {
+        id = "AutoTakeDiamonds",
+        label = "Lấy Kim Cương",
+        defaultPos = UDim2.fromOffset(485, 470),
+        getState = function() return getgenv().AutoTakeDiamondsActive == true end,
+        setState = function(state) setAutoTakeDiamonds(state == true) end
     },
 
     -- Auto Farm
@@ -3236,7 +4152,8 @@ local floatDefinitions = {
         defaultPos = UDim2.fromOffset(485, 220),
         getState = function() return autoOpenChests end,
         setState = function(state)
-            setAutoOpenChestsState(state == true)
+            autoOpenChests = (state == true)
+            refreshAllFloatingButtons()
         end
     },
 
@@ -3351,7 +4268,6 @@ for _, def in ipairs(floatDefinitions) do
     })
 end
 
--- Đồng bộ giao diện nút nổi theo trạng thái mặc định ban đầu của các chức năng
 refreshAllFloatingButtons()
 
 -- =========================================================
@@ -3365,6 +4281,7 @@ local function turnOffAllFeaturesOnExit()
 
     setAllModImState(false)
     setNpcGodMode(false, false)
+    setAutoTakeDiamonds(false)
 
     getgenv().AutoPlantSaplings = false
     getgenv().AutoFuelCampfireOn = false
@@ -3372,11 +4289,13 @@ local function turnOffAllFeaturesOnExit()
     AUTO_CONSUME_ENABLED = false
     stopAutoCollect()
     getgenv().AutoRevivePlayersActive = false
+    disconnectAutoReviveWatchers()
     autoOpenChests = false
     autoDaysActive = false
     getgenv().AutoDaysAutoCookEnabled = false
     getgenv().KillAuraActive = false
     getgenv().TreeKillAuraActive = false
+    disconnectTreeWatchers()
     hitboxSettings.Wolf = false
     hitboxSettings.Bunny = false
     hitboxSettings.Cultist = false
@@ -3451,11 +4370,11 @@ BtnUpAlt.Name = "HKM_FlyAir_Up"
 BtnUpAlt.Size = UDim2.fromOffset(46, 46)
 BtnUpAlt.AnchorPoint = Vector2.new(1, 0.5)
 BtnUpAlt.Position = UDim2.new(1, -18, 0.5, -26)
-BtnUpAlt.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+BtnUpAlt.BackgroundColor3 = Color3.fromRGB(24, 27, 38)
 BtnUpAlt.BackgroundTransparency = 0.05
 BtnUpAlt.Font = Enum.Font.GothamBold
 BtnUpAlt.TextSize = 16
-BtnUpAlt.TextColor3 = Color3.fromRGB(0, 0, 0)
+BtnUpAlt.TextColor3 = Color3.fromRGB(245, 247, 255)
 BtnUpAlt.Text = "▲"
 BtnUpAlt.Visible = false
 BtnUpAlt.Active = true
@@ -3475,11 +4394,11 @@ BtnDownAlt.Name = "HKM_FlyAir_Down"
 BtnDownAlt.Size = UDim2.fromOffset(46, 46)
 BtnDownAlt.AnchorPoint = Vector2.new(1, 0.5)
 BtnDownAlt.Position = UDim2.new(1, -18, 0.5, 26)
-BtnDownAlt.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+BtnDownAlt.BackgroundColor3 = Color3.fromRGB(24, 27, 38)
 BtnDownAlt.BackgroundTransparency = 0.05
 BtnDownAlt.Font = Enum.Font.GothamBold
 BtnDownAlt.TextSize = 16
-BtnDownAlt.TextColor3 = Color3.fromRGB(0, 0, 0)
+BtnDownAlt.TextColor3 = Color3.fromRGB(245, 247, 255)
 BtnDownAlt.Text = "▼"
 BtnDownAlt.Visible = false
 BtnDownAlt.Active = true
