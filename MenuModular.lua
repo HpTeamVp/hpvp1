@@ -910,22 +910,17 @@ local function setKillAuraRadius(val)
 end
 
 -- =========================================================
--- KILL AURA CÂY (NO-HOLD, LỌC AXE, TỰ TĂNG ID, MƯỢT MÀN TỐI ĐA)
+-- KILL AURA CÂY (NO-HOLD, LỌC AXE, TỰ TĂNG ID, 10 CÂY CÙNG LÚC, TỐC ĐỘ CAO, KHÔNG CACHE)
 -- =========================================================
 local TREE_MAX_RANGE = 115
-local TREE_MAX_TARGETS = 5
-local TREE_LOOP_DELAY = 0.04
-local TREE_CACHE_INTERVAL = 2.8
-local TREE_MIN_FORCE_RESCAN = 2.0
-local TREE_MAX_INFLIGHT = 10
+local TREE_MAX_TARGETS = 10
+local TREE_LOOP_DELAY = 0.015
+local TREE_MAX_INFLIGHT = 20
 local TREE_ID_SUFFIX = "_8982038982"
 
 getgenv().TreeKillAuraActive = false
 local treeKillAuraRunning = false
-local treeScannerRunning = false
 local treeHitCounter = 1
-local cachedTreeTargets = {}
-local lastTreeCacheTime = 0
 local lastTreeEquippedAxe = nil
 local lastTreeEquipTime = 0
 local treeInFlightCalls = 0
@@ -993,7 +988,7 @@ local function fakeEquipTreeAxe(equipRemote, axeObj)
 		return
 	end
 	local now = os.clock()
-	if axeObj == lastTreeEquippedAxe and (now - lastTreeEquipTime) < 2.0 then
+	if axeObj == lastTreeEquippedAxe and (now - lastTreeEquipTime) < 1.2 then
 		return
 	end
 	lastTreeEquippedAxe = axeObj
@@ -1062,24 +1057,9 @@ local function getTreeKillAuraPivotCFrame(treeModel)
 	return nil
 end
 
-local function refreshTreeKillAuraCache(force)
-	local now = os.clock()
-	if force then
-		if (now - lastTreeCacheTime) < TREE_MIN_FORCE_RESCAN and #cachedTreeTargets > 0 then
-			return cachedTreeTargets
-		end
-	else
-		if (now - lastTreeCacheTime) < TREE_CACHE_INTERVAL and #cachedTreeTargets > 0 then
-			return cachedTreeTargets
-		end
-	end
-	lastTreeCacheTime = now
-
-	local list = {}
-	local seen = {}
+local function getTreeSearchRoots()
 	local map = Workspace:FindFirstChild("Map")
 	local roots = {}
-
 	if map then
 		for _, fName in ipairs({ "Foliage", "Landmarks" }) do
 			local f = map:FindFirstChild(fName)
@@ -1093,58 +1073,27 @@ local function refreshTreeKillAuraCache(force)
 	else
 		table.insert(roots, Workspace)
 	end
-
-	local step = 0
-	for _, root in ipairs(roots) do
-		for _, desc in ipairs(root:GetDescendants()) do
-			step += 1
-			if step >= 120 then
-				step = 0
-				task.wait()
-			end
-			if not seen[desc] and isTreeKillAuraCandidate(desc) then
-				seen[desc] = true
-				table.insert(list, desc)
-			end
-		end
-	end
-
-	cachedTreeTargets = list
-	return cachedTreeTargets
-end
-
-local function startTreeCacheWorker()
-	if treeScannerRunning then
-		return
-	end
-	treeScannerRunning = true
-	task.spawn(function()
-		while getgenv().TreeKillAuraActive do
-			pcall(function()
-				refreshTreeKillAuraCache(false)
-			end)
-			task.wait(TREE_CACHE_INTERVAL)
-		end
-		treeScannerRunning = false
-	end)
+	return roots
 end
 
 local function getNearestTreeKillAuraTargets(originPos, maxDist, maxCount)
-	local pool = cachedTreeTargets
-	if #pool == 0 then
-		return {}
-	end
 	local found = {}
 	local sqMaxDist = maxDist * maxDist
+	local roots = getTreeSearchRoots()
 
-	for _, model in ipairs(pool) do
-		if model and model.Parent then
-			local cf = getTreeKillAuraPivotCFrame(model)
-			if cf then
-				local delta = cf.Position - originPos
-				local sqDist = delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z
-				if sqDist <= sqMaxDist then
-					table.insert(found, { model = model, cf = cf, dist = math.sqrt(sqDist) })
+	for _, root in ipairs(roots) do
+		for _, desc in ipairs(root:GetDescendants()) do
+			if not getgenv().TreeKillAuraActive then
+				return {}
+			end
+			if isTreeKillAuraCandidate(desc) and desc.Parent then
+				local cf = getTreeKillAuraPivotCFrame(desc)
+				if cf then
+					local delta = cf.Position - originPos
+					local sqDist = delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z
+					if sqDist <= sqMaxDist then
+						table.insert(found, { model = desc, cf = cf, dist = math.sqrt(sqDist) })
+					end
 				end
 			end
 		end
@@ -1180,7 +1129,6 @@ local function setTreeKillAura(state)
 	end
 	if getgenv().TreeKillAuraActive and not treeKillAuraRunning then
 		treeKillAuraRunning = true
-		startTreeCacheWorker()
 		task.spawn(function()
 			while getgenv().TreeKillAuraActive do
 				pcall(function()
@@ -3278,8 +3226,7 @@ function KhacTab:Init(root)
 	end)
 
 	khacFeature("FixLag", function(m)
-		local log, alive = {}, true
-		local seenObjs = setmetatable({}, { __mode = "k" })
+		local alive = true
 		local snap = {
 			terrainWaterWaveSize = nil,
 			terrainWaterWaveSpeed = nil,
@@ -3294,15 +3241,17 @@ function KhacTab:Init(root)
 			technology = nil,
 			physicsSteppingMethod = nil,
 			maxParticles = nil,
+			qualityLevel = nil,
 		}
-
-		local function recordProp(obj, prop, oldVal)
-			log[#log + 1] = { obj, prop, oldVal }
-		end
 
 		local function applyGraphicsReductionConfig()
 			pcall(function()
 				local r = settings().Rendering
+				if snap.qualityLevel == nil then
+					snap.qualityLevel = r.QualityLevel
+				end
+				r.QualityLevel = Enum.QualityLevel.Level01
+
 				if snap.meshPartDetailLevel == nil and Enum.MeshPartDetailLevel then
 					snap.meshPartDetailLevel = r.MeshPartDetailLevel
 				end
@@ -3364,21 +3313,15 @@ function KhacTab:Init(root)
 					end
 				end)
 				for _, child in ipairs(Lighting:GetChildren()) do
-					if child:IsA("PostEffect") or child:IsA("Atmosphere") or child:IsA("Sky") then
-						if child:IsA("PostEffect") and child.Enabled then
-							recordProp(child, "Enabled", true)
-							child.Enabled = false
-						elseif child:IsA("Atmosphere") then
-							recordProp(child, "Density", child.Density)
-							recordProp(child, "Haze", child.Haze)
-							child.Density = 0
-							child.Haze = 0
-						end
+					if child:IsA("PostEffect") then
+						child.Enabled = false
+					elseif child:IsA("Atmosphere") then
+						child.Density = 0
+						child.Haze = 0
 					end
 				end
 				for _, desc in ipairs(Lighting:GetDescendants()) do
-					if desc:IsA("PostEffect") and desc.Enabled then
-						recordProp(desc, "Enabled", true)
+					if desc:IsA("PostEffect") then
 						desc.Enabled = false
 					end
 				end
@@ -3387,22 +3330,16 @@ function KhacTab:Init(root)
 
 		local function reduceObjectGraphics(o)
 			if not alive or not o or not o.Parent then return end
-			if seenObjs[o] then return end
-			seenObjs[o] = true
 
 			if o:IsA("ParticleEmitter") or o:IsA("Trail") or o:IsA("Beam") or o:IsA("Smoke")
 				or o:IsA("Fire") or o:IsA("Sparkles") or o:IsA("PostEffect")
 				or o:IsA("Explosion") or o:IsA("Highlight") then
 				if o.Enabled then
-					recordProp(o, "Enabled", true)
 					o.Enabled = false
 				end
 				pcall(function()
 					if o:IsA("ParticleEmitter") then
-						if o.Rate > 0 then
-							recordProp(o, "Rate", o.Rate)
-							o.Rate = 0
-						end
+						o.Rate = 0
 						o.Lifetime = NumberRange.new(0.01, 0.01)
 					elseif o:IsA("Trail") or o:IsA("Beam") then
 						o.Lifetime = NumberRange.new(0.01, 0.01)
@@ -3410,7 +3347,6 @@ function KhacTab:Init(root)
 				end)
 			elseif o:IsA("PointLight") or o:IsA("SpotLight") or o:IsA("SurfaceLight") then
 				if o.Enabled then
-					recordProp(o, "Enabled", true)
 					o.Enabled = false
 				end
 				pcall(function()
@@ -3418,7 +3354,6 @@ function KhacTab:Init(root)
 				end)
 			elseif o:IsA("Decal") or o:IsA("Texture") then
 				if o.Transparency ~= 1 then
-					recordProp(o, "Transparency", o.Transparency)
 					o.Transparency = 1
 				end
 			elseif o:IsA("SurfaceAppearance") then
@@ -3427,75 +3362,84 @@ function KhacTab:Init(root)
 				end)
 			elseif o:IsA("BillboardGui") or o:IsA("SurfaceGui") then
 				if o.Enabled then
-					recordProp(o, "Enabled", true)
 					o.Enabled = false
 				end
 			elseif o:IsA("MeshPart") then
 				pcall(function()
 					if o.TextureID ~= "" then
-						recordProp(o, "TextureID", o.TextureID)
 						o.TextureID = ""
 					end
 				end)
 				pcall(function()
 					if Enum.RenderFidelity and Enum.RenderFidelity.Performance and o.RenderFidelity ~= Enum.RenderFidelity.Performance then
-						recordProp(o, "RenderFidelity", o.RenderFidelity)
 						o.RenderFidelity = Enum.RenderFidelity.Performance
 					end
 				end)
 				if o.CastShadow then
-					recordProp(o, "CastShadow", true)
 					o.CastShadow = false
 				end
 				pcall(function()
 					if o.Material ~= Enum.Material.SmoothPlastic and o.Material ~= Enum.Material.Plastic then
-						recordProp(o, "Material", o.Material)
 						o.Material = Enum.Material.SmoothPlastic
 					end
 				end)
 			elseif o:IsA("UnionOperation") then
 				pcall(function()
 					if o.UsePartColor == false then
-						recordProp(o, "UsePartColor", false)
 						o.UsePartColor = true
 					end
 				end)
 				pcall(function()
 					if Enum.RenderFidelity and Enum.RenderFidelity.Performance and o.RenderFidelity ~= Enum.RenderFidelity.Performance then
-						recordProp(o, "RenderFidelity", o.RenderFidelity)
 						o.RenderFidelity = Enum.RenderFidelity.Performance
 					end
 				end)
 				if o.CastShadow then
-					recordProp(o, "CastShadow", true)
 					o.CastShadow = false
 				end
 				pcall(function()
 					if o.Material ~= Enum.Material.SmoothPlastic and o.Material ~= Enum.Material.Plastic then
-						recordProp(o, "Material", o.Material)
 						o.Material = Enum.Material.SmoothPlastic
 					end
 				end)
 			elseif o:IsA("BasePart") then
 				if o.CastShadow then
-					recordProp(o, "CastShadow", true)
 					o.CastShadow = false
 				end
 				pcall(function()
 					if o.Material ~= Enum.Material.SmoothPlastic and o.Material ~= Enum.Material.Plastic then
-						recordProp(o, "Material", o.Material)
 						o.Material = Enum.Material.SmoothPlastic
 					end
 				end)
 			end
 		end
 
-		local q
-		pcall(function()
-			q = settings().Rendering.QualityLevel
-			settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
-		end)
+		local function clearLagCache()
+			pcall(function()
+				if type(collectgarbage) == "function" then
+					collectgarbage("collect")
+				end
+			end)
+			pcall(function()
+				local debris = game:GetService("Debris")
+				if debris then
+					for _, child in ipairs(debris:GetChildren()) do
+						pcall(function() child:Destroy() end)
+					end
+				end
+			end)
+			pcall(function()
+				local tempFolder = Workspace:FindFirstChild("Debris") or Workspace:FindFirstChild("Effects")
+				if tempFolder then
+					for _, child in ipairs(tempFolder:GetChildren()) do
+						pcall(function() child:Destroy() end)
+					end
+				end
+			end)
+		end
+
 		applyGraphicsReductionConfig()
+		clearLagCache()
 
 		local scanQueue = {}
 		local scanIndex = 1
@@ -3505,26 +3449,25 @@ function KhacTab:Init(root)
 			if not alive or not root or not root.Parent then return end
 			for _, o in ipairs(root:GetDescendants()) do
 				if not alive then return end
-				if not seenObjs[o] then
-					scanQueue[#scanQueue + 1] = o
-				end
+				scanQueue[#scanQueue + 1] = o
 			end
 			if not scanningBatch then
 				scanningBatch = true
 				task.spawn(function()
 					while alive and scanIndex <= #scanQueue do
 						local stepCount = 0
-						while alive and scanIndex <= #scanQueue and stepCount < 250 do
+						while alive and scanIndex <= #scanQueue and stepCount < 350 do
 							local item = scanQueue[scanIndex]
 							scanIndex += 1
 							stepCount += 1
 							reduceObjectGraphics(item)
 						end
-						if scanIndex > 4000 then
+						if scanIndex > 2048 then
 							local rem = {}
 							for i = scanIndex, #scanQueue do
 								rem[#rem + 1] = scanQueue[i]
 							end
+							table.clear(scanQueue)
 							scanQueue = rem
 							scanIndex = 1
 						end
@@ -3570,6 +3513,7 @@ function KhacTab:Init(root)
 			recheckAcc += dt
 			if recheckAcc >= 4 then
 				recheckAcc = 0
+				clearLagCache()
 				pcall(function()
 					settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
 					if Lighting.GlobalShadows then
@@ -3582,15 +3526,10 @@ function KhacTab:Init(root)
 		m:Add(function()
 			alive = false
 			table.clear(scanQueue)
-			table.clear(seenObjs)
-			for i = #log, 1, -1 do
-				local r = log[i]
-				if r[1] and r[1].Parent then
-					pcall(function() r[1][r[2]] = r[3] end)
-				end
+			clearLagCache()
+			if snap.qualityLevel ~= nil then
+				pcall(function() settings().Rendering.QualityLevel = snap.qualityLevel end)
 			end
-			table.clear(log)
-			if q then pcall(function() settings().Rendering.QualityLevel = q end) end
 			pcall(function()
 				local r = settings().Rendering
 				if snap.meshPartDetailLevel ~= nil then r.MeshPartDetailLevel = snap.meshPartDetailLevel end
