@@ -2118,48 +2118,11 @@ end
 local setAutoTakeDiamonds, setAutoEquipGear
 do
 -- =========================================================
--- TAB AUTO TRANG BỊ (LẤY VẬT PHẨM & KIM CƯƠNG TOÀN MAP + TỰ ĐỘNG EQUIP)
+-- TAB AUTO TRANG BỊ (LẤY VẬT PHẨM & KIM CƯƠNG TOÀN MAP KHÔNG GIỚI HẠN KHOẢNG CÁCH)
 -- =========================================================
 local autoEquipBusyMap = {}
 getgenv().AutoTakeDiamondsActive = false
-getgenv().AutoEquipGearActive = false
 local autoTakeDiamondsRunning = false
-local autoEquipGearRunning = false
-local autoEquipGearSelected = {}
-local lastEquipAttemptStamp = {}
-
-local AUTO_EQUIP_GEAR_ITEMS = {
-    "Strong Axe",
-    "Spear",
-    "Poison Spear",
-    "Giant Sack",
-    "Defense Blueprint",
-    "Bandage",
-    "MedKit",
-}
-
--- Hỗ trợ chuẩn hoá cả 2 kiểu dữ liệu Dropdown của WindUI:
--- Kiểu mảng: { "Strong Axe", "Spear" }
--- Kiểu map:  { ["Strong Axe"] = true, ["Spear"] = false }
-local function parseMultiDropdownSelection(selected)
-    local result = {}
-    if type(selected) ~= "table" then
-        return result
-    end
-    for k, v in pairs(selected) do
-        if type(k) == "number" and type(v) == "string" and v ~= "" then
-            result[v] = true
-        elseif type(k) == "string" and k ~= "" and v == true then
-            result[k] = true
-        elseif type(v) == "table" then
-            local name = v.Title or v.Name or v.Value or v[1]
-            if type(name) == "string" and name ~= "" and (v.Selected == nil or v.Selected == true) then
-                result[name] = true
-            end
-        end
-    end
-    return result
-end
 
 local function getNilDiamondInstances()
     local results = {}
@@ -2240,7 +2203,7 @@ local function fireTakeDiamondsBatch(remoteEvents, targets)
     local firedAny = false
     if type(targets) == "table" and #targets > 0 then
         for _, diamondObj in ipairs(targets) do
-            if typeof(diamondObj) == "Instance" then
+            if typeof(diamondObj) == "Instance" and diamondObj.Parent then
                 pcall(function()
                     takeRemote:FireServer(diamondObj)
                     firedAny = true
@@ -2305,160 +2268,6 @@ setAutoTakeDiamonds = function(state)
     end
 end
 
-local function getNilCoinStackInstances()
-    local results = {}
-    if type(getnilinstances) ~= "function" then
-        return results
-    end
-    local ok, nilList = pcall(getnilinstances)
-    if not ok or type(nilList) ~= "table" then
-        return results
-    end
-    for _, inst in ipairs(nilList) do
-        if typeof(inst) == "Instance" and inst.ClassName == "Model" and inst.Name == "Coin Stack" then
-            table.insert(results, inst)
-        end
-    end
-    return results
-end
-
-local function collectFullMapCoinStackCandidates()
-    local candidates = {}
-    local seen = {}
-
-    local function tryAdd(obj)
-        if typeof(obj) == "Instance" and not seen[obj] and obj.ClassName == "Model" and tostring(obj.Name) == "Coin Stack" then
-            if obj:IsDescendantOf(LocalPlayer.Character or script) then
-                return
-            end
-            seen[obj] = true
-            table.insert(candidates, obj)
-        end
-    end
-
-    local itemsFolder = Workspace:FindFirstChild("Items")
-    if itemsFolder then
-        for _, desc in ipairs(itemsFolder:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local mapFolder = Workspace:FindFirstChild("Map")
-    if mapFolder then
-        for _, desc in ipairs(mapFolder:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
-    if tempStorage then
-        for _, desc in ipairs(tempStorage:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    for _, desc in ipairs(Workspace:GetDescendants()) do
-        tryAdd(desc)
-    end
-
-    for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
-        tryAdd(desc)
-    end
-
-    for _, nilInst in ipairs(getNilCoinStackInstances()) do
-        tryAdd(nilInst)
-    end
-
-    return candidates
-end
-
-local function fireCollectCoinsBatch(remoteEvents, targets)
-    if not remoteEvents then
-        return false
-    end
-    local collectCoinsRemote = remoteEvents:FindFirstChild("RequestCollectCoints")
-    if not collectCoinsRemote then
-        return false
-    end
-
-    local function invokeOrFire(coinObj)
-        if collectCoinsRemote:IsA("RemoteFunction") then
-            task.spawn(function()
-                pcall(function()
-                    collectCoinsRemote:InvokeServer(coinObj)
-                end)
-            end)
-            return true
-        elseif collectCoinsRemote:IsA("RemoteEvent") then
-            pcall(function()
-                collectCoinsRemote:FireServer(coinObj)
-            end)
-            return true
-        end
-        return false
-    end
-
-    local firedAny = false
-    if type(targets) == "table" and #targets > 0 then
-        for _, coinObj in ipairs(targets) do
-            if typeof(coinObj) == "Instance" then
-                if invokeOrFire(coinObj) then
-                    firedAny = true
-                end
-            end
-        end
-    end
-
-    if not firedAny then
-        local nilCoin = nil
-        local nilList = getNilCoinStackInstances()
-        if #nilList > 0 then
-            nilCoin = nilList[1]
-        end
-        if collectCoinsRemote:IsA("RemoteFunction") then
-            task.spawn(function()
-                pcall(function()
-                    if nilCoin then
-                        collectCoinsRemote:InvokeServer(nilCoin)
-                    else
-                        collectCoinsRemote:InvokeServer()
-                    end
-                end)
-            end)
-            firedAny = true
-        elseif collectCoinsRemote:IsA("RemoteEvent") then
-            pcall(function()
-                if nilCoin then
-                    collectCoinsRemote:FireServer(nilCoin)
-                else
-                    collectCoinsRemote:FireServer()
-                end
-            end)
-            firedAny = true
-        end
-    end
-
-    return firedAny
-end
-
-local function pullCoinStacksToBagOnce()
-    if autoEquipBusyMap["Coin Stack"] then
-        return
-    end
-    autoEquipBusyMap["Coin Stack"] = true
-    task.spawn(function()
-        pcall(function()
-            local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-            if not remoteEvents then
-                return
-            end
-            local coins = collectFullMapCoinStackCandidates()
-            fireCollectCoinsBatch(remoteEvents, coins)
-        end)
-        autoEquipBusyMap["Coin Stack"] = nil
-    end)
-end
-
 local function isMatchingEquipName(name, exactTarget)
     local lower = tostring(name or ""):lower()
     local targetLower = tostring(exactTarget or ""):lower()
@@ -2485,30 +2294,12 @@ local function isValidEquipInstance(obj, exactTarget, requiredClass)
     if requiredClass and requiredClass ~= "" then
         return obj:IsA(requiredClass)
     end
-    return obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Folder") or obj:IsA("Configuration") or obj:IsA("Accessory")
-end
-
-local function hasEquipItemInBag(exactTarget, requiredClass)
-    local containers = {
-        LocalPlayer:FindFirstChild("Inventory"),
-        LocalPlayer:FindFirstChild("Backpack"),
-        LocalPlayer.Character,
-    }
-    for _, container in ipairs(containers) do
-        if container then
-            for _, child in ipairs(container:GetChildren()) do
-                if isMatchingEquipName(child.Name, exactTarget) and matchesRequiredEquipClass(child, requiredClass) then
-                    return true
-                end
-            end
-            for _, desc in ipairs(container:GetDescendants()) do
-                if isMatchingEquipName(desc.Name, exactTarget) and matchesRequiredEquipClass(desc, requiredClass) then
-                    return true
-                end
-            end
-        end
-    end
-    return false
+    return obj:IsA("Tool")
+        or obj:IsA("Model")
+        or obj:IsA("BasePart")
+        or obj:IsA("Folder")
+        or obj:IsA("Configuration")
+        or obj:IsA("Accessory")
 end
 
 local function scoreEquipItem(obj, exactTarget)
@@ -2516,6 +2307,8 @@ local function scoreEquipItem(obj, exactTarget)
     local score = (name == exactTarget) and 1 or 5
     if obj and obj.Parent == ReplicatedStorage:FindFirstChild("TempStorage") then
         score -= 1
+    elseif obj and obj.Parent == Workspace:FindFirstChild("Items") then
+        score -= 0.5
     end
     return score
 end
@@ -2526,6 +2319,14 @@ local function collectFullMapEquipCandidates(exactTarget, requiredClass)
 
     local function tryAdd(obj)
         if obj and obj.Parent and not seen[obj] and isValidEquipInstance(obj, exactTarget, requiredClass) then
+            if LocalPlayer.Character and obj:IsDescendantOf(LocalPlayer.Character) then
+                return
+            end
+            local inv = LocalPlayer:FindFirstChild("Inventory")
+            local bp = LocalPlayer:FindFirstChild("Backpack")
+            if (inv and obj:IsDescendantOf(inv)) or (bp and obj:IsDescendantOf(bp)) then
+                return
+            end
             seen[obj] = true
             table.insert(candidates, {
                 obj = obj,
@@ -2567,7 +2368,7 @@ local function collectFullMapEquipCandidates(exactTarget, requiredClass)
     end
 
     for _, desc in ipairs(Workspace:GetDescendants()) do
-        if desc:IsDescendantOf(LocalPlayer.Character or script) then
+        if LocalPlayer.Character and desc:IsDescendantOf(LocalPlayer.Character) then
             continue
         end
         if itemsFolder and desc:IsDescendantOf(itemsFolder) then
@@ -2596,37 +2397,47 @@ local function collectFullMapEquipCandidates(exactTarget, requiredClass)
     return ordered
 end
 
+local function pullEquipSingleCandidate(remoteEvents, candidate)
+    if not candidate or not candidate.Parent or not remoteEvents then
+        return
+    end
+
+    fastPullItem(remoteEvents, candidate)
+
+    local inv = LocalPlayer:FindFirstChild("Inventory")
+    local sack = inv and (inv:FindFirstChild("Giant Sack") or inv:FindFirstChild("Good Sack") or inv:FindFirstChild("Old Sack"))
+    local reqStore = remoteEvents:FindFirstChild("RequestBagStoreItem")
+    if sack and reqStore and candidate.Parent == Workspace:FindFirstChild("Items") then
+        pcall(function()
+            if reqStore:IsA("RemoteFunction") then
+                reqStore:InvokeServer(sack, candidate)
+            elseif reqStore:IsA("RemoteEvent") then
+                reqStore:FireServer(sack, candidate)
+            end
+        end)
+    end
+end
+
 local function pullEquipItemToBagOnce(exactTarget, requiredClass)
     local busyKey = tostring(exactTarget or "") .. "::" .. tostring(requiredClass or "")
     if autoEquipBusyMap[busyKey] then
         return
     end
     autoEquipBusyMap[busyKey] = true
+
     task.spawn(function()
         pcall(function()
             local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
             if not remoteEvents then
                 return
             end
-            if hasEquipItemInBag(exactTarget, requiredClass) then
-                return
-            end
 
             local candidates = collectFullMapEquipCandidates(exactTarget, requiredClass)
-            local maxTry = math.min(#candidates, 5)
+            local maxTry = math.min(#candidates, 6)
             for i = 1, maxTry do
                 local cand = candidates[i]
                 if cand and cand.Parent then
-                    fastPullItem(remoteEvents, cand)
-                end
-            end
-
-            if maxTry > 0 then
-                local deadline = os.clock() + 0.35
-                while os.clock() < deadline do
-                    if hasEquipItemInBag(exactTarget, requiredClass) then
-                        break
-                    end
+                    pullEquipSingleCandidate(remoteEvents, cand)
                     task.wait(0.02)
                 end
             end
@@ -2634,249 +2445,6 @@ local function pullEquipItemToBagOnce(exactTarget, requiredClass)
         autoEquipBusyMap[busyKey] = nil
     end)
 end
-
--- Tìm kiếm tất cả instance khớp tên trong Character / Backpack / Inventory (ưu tiên Tool trước)
-local function findEquippableInstances(targetName)
-    local containers = {
-        LocalPlayer.Character,
-        LocalPlayer:FindFirstChild("Backpack"),
-        LocalPlayer:FindFirstChild("Inventory"),
-    }
-    local targetLower = tostring(targetName or ""):lower()
-    local exactTools, partialTools, exactOthers, partialOthers = {}, {}, {}, {}
-    local seen = {}
-
-    local function checkObj(obj)
-        if not obj or not obj.Parent or seen[obj] then
-            return
-        end
-        local n = tostring(obj.Name or ""):lower()
-        local isExact = (n == targetLower)
-        local isPartial = (not isExact) and (n:find(targetLower, 1, true) ~= nil)
-        if not isExact and not isPartial then
-            return
-        end
-        seen[obj] = true
-        if obj:IsA("Tool") then
-            if isExact then table.insert(exactTools, obj) else table.insert(partialTools, obj) end
-        else
-            if isExact then table.insert(exactOthers, obj) else table.insert(partialOthers, obj) end
-        end
-    end
-
-    for _, container in ipairs(containers) do
-        if container then
-            for _, child in ipairs(container:GetChildren()) do
-                checkObj(child)
-            end
-            for _, desc in ipairs(container:GetDescendants()) do
-                checkObj(desc)
-            end
-        end
-    end
-
-    local ordered = {}
-    for _, list in ipairs({ exactTools, partialTools, exactOthers, partialOthers }) do
-        for _, item in ipairs(list) do
-            table.insert(ordered, item)
-        end
-    end
-    return ordered
-end
-
-local function fireEquipRemoteHandle(equipRemote, item)
-    if not equipRemote or not item or not item.Parent then
-        return false
-    end
-    local okCall = false
-    pcall(function()
-        if equipRemote:IsA("RemoteEvent") then
-            equipRemote:FireServer("FireAllClients", item)
-            okCall = true
-        elseif equipRemote:IsA("RemoteFunction") then
-            equipRemote:InvokeServer("FireAllClients", item)
-            okCall = true
-        end
-    end)
-    if not okCall then
-        pcall(function()
-            if equipRemote:IsA("RemoteEvent") then
-                equipRemote:FireServer(item)
-                okCall = true
-            elseif equipRemote:IsA("RemoteFunction") then
-                equipRemote:InvokeServer(item)
-                okCall = true
-            end
-        end)
-    end
-    return okCall
-end
-
-local function equipItemNow(targetName, forceEquip)
-    if not targetName or targetName == "" then
-        return false
-    end
-
-    local now = os.clock()
-    local lastStamp = lastEquipAttemptStamp[targetName] or 0
-    if (not forceEquip) and (now - lastStamp) < 0.35 then
-        return false
-    end
-    lastEquipAttemptStamp[targetName] = now
-
-    local remotes = ReplicatedStorage:FindFirstChild("RemoteEvents")
-    local equipRemote = remotes and remotes:FindFirstChild("EquipItemHandle")
-    local char = LocalPlayer.Character
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-
-    local matches = findEquippableInstances(targetName)
-
-    -- Nếu chưa có đồ trong người/túi, thử kéo từ map về rồi tìm lại
-    if #matches == 0 and remotes and type(fastPullItem) == "function" then
-        local cands = collectFullMapEquipCandidates(targetName, nil)
-        if #cands > 0 then
-            for i = 1, math.min(#cands, 3) do
-                fastPullItem(remotes, cands[i])
-            end
-            task.wait(0.15)
-            matches = findEquippableInstances(targetName)
-        end
-    end
-
-    if #matches == 0 then
-        return false
-    end
-
-    local equipped = false
-    for _, item in ipairs(matches) do
-        if item and item.Parent then
-            if item:IsA("Tool") and hum and hum.Health > 0 then
-                if item.Parent ~= char then
-                    local okEquip = pcall(function()
-                        hum:EquipTool(item)
-                    end)
-                    if okEquip then
-                        equipped = true
-                    end
-                else
-                    equipped = true
-                end
-            end
-
-            if equipRemote then
-                if fireEquipRemoteHandle(equipRemote, item) then
-                    equipped = true
-                end
-            end
-
-            if equipped then
-                break
-            end
-        end
-    end
-
-    return equipped
-end
-
-local function getSelectedGearList()
-    local list = {}
-    for _, itemName in ipairs(AUTO_EQUIP_GEAR_ITEMS) do
-        if autoEquipGearSelected[itemName] == true then
-            table.insert(list, itemName)
-        end
-    end
-    -- Nếu người dùng bật Auto Trang Bị nhưng quên chọn trong Dropdown, mặc định trang bị Strong Axe nếu có
-    if #list == 0 then
-        table.insert(list, "Strong Axe")
-    end
-    return list
-end
-
-setAutoEquipGear = function(state)
-    local nextState = (state == true)
-    getgenv().AutoEquipGearActive = nextState
-    if type(refreshAllFloatingButtons) == "function" then
-        refreshAllFloatingButtons()
-    end
-
-    if nextState then
-        -- Trang bị ngay lập tức khi bật ON
-        task.spawn(function()
-            for _, itemName in ipairs(getSelectedGearList()) do
-                if not getgenv().AutoEquipGearActive then
-                    break
-                end
-                equipItemNow(itemName, true)
-                task.wait(0.1)
-            end
-        end)
-
-        if not autoEquipGearRunning then
-            autoEquipGearRunning = true
-            task.spawn(function()
-                while getgenv().AutoEquipGearActive do
-                    pcall(function()
-                        for _, itemName in ipairs(getSelectedGearList()) do
-                            if not getgenv().AutoEquipGearActive then
-                                break
-                            end
-                            equipItemNow(itemName, false)
-                            task.wait(0.18)
-                        end
-                    end)
-                    task.wait(0.45)
-                end
-                autoEquipGearRunning = false
-            end)
-        end
-    end
-end
-
-safeCall(Tabs.AutoEquip, "Section", { Title = "Tự Động Trang Bị (Auto Equip)" })
-
-safeCall(Tabs.AutoEquip, "Dropdown", {
-    Title = "Chọn Đồ Muốn Auto Trang Bị",
-    Values = AUTO_EQUIP_GEAR_ITEMS,
-    Value = {},
-    Multi = true,
-    AllowNone = true,
-    Callback = function(selected)
-        table.clear(autoEquipGearSelected)
-        local parsed = parseMultiDropdownSelection(selected)
-        for name, isSel in pairs(parsed) do
-            if isSel then
-                autoEquipGearSelected[name] = true
-            end
-        end
-        if getgenv().AutoEquipGearActive then
-            task.spawn(function()
-                for _, itemName in ipairs(getSelectedGearList()) do
-                    equipItemNow(itemName, true)
-                end
-            end)
-        end
-    end
-})
-
-safeCall(Tabs.AutoEquip, "Toggle", {
-    Title = "Bật Auto Trang Bị",
-    Default = false,
-    Callback = function(state)
-        setAutoEquipGear(state)
-    end
-})
-
-safeCall(Tabs.AutoEquip, "Button", {
-    Title = "Trang Bị Ngay Đồ Đã Chọn",
-    Callback = function()
-        task.spawn(function()
-            for _, itemName in ipairs(getSelectedGearList()) do
-                equipItemNow(itemName, true)
-                task.wait(0.1)
-            end
-        end)
-    end
-})
 
 safeCall(Tabs.AutoEquip, "Section", { Title = "Auto Trang Bị (Toàn Map)" })
 
@@ -2895,19 +2463,13 @@ safeCall(Tabs.AutoEquip, "Toggle", {
     end
 })
 
-safeCall(Tabs.AutoEquip, "Button", {
-    Title = "Lấy Xu Về Túi (Toàn Map)",
-    Callback = function()
-        pullCoinStacksToBagOnce()
-    end
-})
-
 local AUTO_EQUIP_BUTTONS = {
     { Title = "Lấy Strong Axe Về Túi", Item = "Strong Axe" },
     { Title = "Lấy Túi Khổng Lồ Về Túi", Item = "Giant Sack" },
     { Title = "Lấy Giáo Về Túi", Item = "Spear" },
     { Title = "Lấy Giáo Độc Về Túi", Item = "Poison Spear" },
     { Title = "Lấy Bẫy Về Túi", Item = "Defense Blueprint" },
+    { Title = "Lấy Xu Về Túi", Item = "Coin Stack", Class = "Model" },
     { Title = "Lấy Băng Gạt Về Túi", Item = "Bandage" },
     { Title = "Lấy MedKit Về Túi", Item = "MedKit" },
 }
@@ -2923,7 +2485,6 @@ end
 
 end
 
-do
 -- =========================================================
 -- TAB DỊCH CHUYỂN
 -- =========================================================
