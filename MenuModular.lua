@@ -86,28 +86,6 @@ local function getSafeGuiParents()
     return parents
 end
 
-local function getResponsiveWindowSize()
-    local vp = (Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize) or Vector2.new(800, 450)
-    local w = math.clamp(math.floor(vp.X * 0.78), 320, 520)
-    local h = math.clamp(math.floor(vp.Y * 0.78), 230, 360)
-    return UDim2.fromOffset(w, h)
-end
-
-local function ensureWindowVisible(win)
-    if not win then return end
-    pcall(function()
-        if type(win.Open) == "function" then
-            win:Open()
-        end
-        if type(win.Show) == "function" then
-            win:Show()
-        end
-        if type(win.Restore) == "function" then
-            win:Restore()
-        end
-    end)
-end
-
 local Window = nil
 if WindUI then
     local okWin, winRes = pcall(function()
@@ -117,16 +95,12 @@ if WindUI then
             Icon = "star",
             Author = "Hoàng Kim Moder",
             Theme = "Dark",
-            Size = getResponsiveWindowSize(),
+            Size = UDim2.fromOffset(500, 350),
             HasOutline = true,
         })
     end)
     if okWin and winRes then
         Window = winRes
-        ensureWindowVisible(Window)
-        task.delay(0.35, function()
-            ensureWindowVisible(Window)
-        end)
     else
         warn("[WindUI] CreateWindow err:", tostring(winRes))
         notifyMenuStatus("HOÀNG KIM MODER", "Tạo cửa sổ WindUI thất bại. Kiểm tra Console.")
@@ -136,7 +110,6 @@ else
     notifyMenuStatus("HOÀNG KIM MODER", "Không tải được WindUI. Kiểm tra mạng/HttpGet.")
 end
 
-do
 local function applyBlackBorderRecursively(rootInstance)
     if not rootInstance then return end
     for _, obj in ipairs(rootInstance:GetDescendants()) do
@@ -168,8 +141,6 @@ task.spawn(function()
         end)
     end
 end)
-
-end
 
 local dummyTab = {}
 setmetatable(dummyTab, {
@@ -208,37 +179,15 @@ local Tabs = {
     OnOff = safeCreateTab("floating", "toggle-right")
 }
 
-local UiToggleSetters = {}
-
 local function safeCall(obj, method, opts)
     if not obj then return nil end
     local ok, res = pcall(function()
         return obj[method](obj, opts)
     end)
     if ok then
-        if method == "Toggle" and type(opts) == "table" and type(opts.Title) == "string" and res then
-            local setter = nil
-            if type(res.Set) == "function" then
-                setter = function(v) pcall(function() res:Set(v == true) end) end
-            elseif type(res.Update) == "function" then
-                setter = function(v) pcall(function() res:Update(v == true) end) end
-            elseif type(res.SetValue) == "function" then
-                setter = function(v) pcall(function() res:SetValue(v == true) end) end
-            end
-            if setter then
-                UiToggleSetters[opts.Title] = setter
-            end
-        end
         return res
     end
     return nil
-end
-
-local function syncUiToggle(title, val)
-    local fn = UiToggleSetters[title]
-    if type(fn) == "function" then
-        pcall(fn, val == true)
-    end
 end
 
 local traderPos = Vector3.new(-37.08, 6.98, -16.33)
@@ -439,24 +388,11 @@ local function godNotify(title, text)
     end)
 end
 
-local origHumTakeDamage = nil
 local function hookHum(char)
-    if not godActive then return end
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local hum = char:FindFirstChildOfClass("Humanoid")
     if hum and hookfunction then
         pcall(function()
-            if not origHumTakeDamage then
-                local mt = getrawmetatable and getrawmetatable(hum)
-                local rawTd = (mt and rawget(mt, "TakeDamage")) or hum.TakeDamage
-                if type(rawTd) == "function" then
-                    origHumTakeDamage = hookfunction(rawTd, function(self, amount, ...)
-                        if godActive then
-                            return nil
-                        end
-                        return origHumTakeDamage(self, amount, ...)
-                    end)
-                end
-            end
+            hookfunction(hum.TakeDamage, function() end)
         end)
     end
 end
@@ -467,49 +403,25 @@ local function ensureHooks()
     end
 
     local ok = pcall(function()
-        if type(hookmetamethod) == "function" then
-            godNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-                if
-                    godActive
-                    and getnamecallmethod() == "FireServer"
-                    and typeof(self) == "Instance"
-                    and BLOCKED_NPC_REMOTES[self.Name]
-                then
-                    return nil
-                end
-                if godNamecall then
-                    return godNamecall(self, ...)
-                end
+        godNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+            if
+                godActive
+                and getnamecallmethod() == "FireServer"
+                and typeof(self) == "Instance"
+                and BLOCKED_NPC_REMOTES[self.Name]
+            then
                 return nil
-            end)
-        else
-            error("hookmetamethod not a function")
-        end
+            end
+            if godNamecall then
+                return godNamecall(self, ...)
+            end
+            return nil
+        end)
     end)
 
     if not ok then
-        pcall(function()
-            if type(getrawmetatable) == "function" and type(hookfunction) == "function" then
-                local mt = getrawmetatable(game)
-                local rawNc = mt and rawget(mt, "__namecall")
-                if type(rawNc) == "function" then
-                    godNamecall = hookfunction(rawNc, function(self, ...)
-                        if
-                            godActive
-                            and typeof(self) == "Instance"
-                            and BLOCKED_NPC_REMOTES[self.Name]
-                        then
-                            local okM, m = pcall(getnamecallmethod)
-                            if okM and m == "FireServer" then
-                                return nil
-                            end
-                        end
-                        return godNamecall(self, ...)
-                    end)
-                    ok = true
-                end
-            end
-        end)
+        godNotify("God Mode", "hookmetamethod unavailable.")
+        return false
     end
 
     hookInstalled = true
@@ -548,13 +460,11 @@ local function setNpcGodMode(state, showNotify)
         if shouldNotify and not wasAlreadyOn then
             godNotify("God Mode", "NPC + Projectile damage blocked.")
         end
-        syncUiToggle("Bật Godmode NPC", true)
         refreshAllFloatingButtons()
         return true
     else
         godActive = false
         disconnectCharListeners()
-        syncUiToggle("Bật Godmode NPC", false)
         refreshAllFloatingButtons()
         return false
     end
@@ -840,8 +750,6 @@ end
 -- =========================================================
 -- TAB CHÍNH (GODMODE NPC TRÊN FARM CÂY)
 -- =========================================================
-local setKillAura, setKillAuraRadius
-do
 -- =================================================================
 -- KILL AURA (ĐỘC LẬP - TỐI ĐA 150 - KHÔNG ID CỐ ĐỊNH - KHÔNG ƯU TIÊN)
 -- =================================================================
@@ -878,13 +786,33 @@ local KILL_AURA_WEAPON_KEYWORDS = {
 	"knife",
 	"hammer",
 	"scythe",
+	"cultist king mace",
+	"infernal sword",
+	"ice sword",
+	"obsidiron hammer",
+	"laser sword",
+	"strong axe",
 }
 
 local KILL_AURA_PRIORITY_KEYWORDS = {
-	"sword",
+	"admin axe",
+	"cultist king mace",
+	"infernal sword",
+	"ice sword",
 	"poison spear",
+	"vampire scythe",
+	"scythe",
 	"morningstar",
+	"obsidiron hammer",
+	"laser sword",
+	"strong axe",
+	"chainsaw",
+	"ice axe",
+	"katana",
+	"trident",
 	"spear",
+	"good axe",
+	"old axe",
 }
 
 local function normalizeKillAuraRadius(val)
@@ -965,7 +893,7 @@ local function equipKillAuraTool(tool)
 	end)
 end
 
-setKillAura = function(state)
+local function setKillAura(state)
 	local nextState = (state == true)
 	getgenv().KillAuraActive = nextState
 	if type(refreshAllFloatingButtons) == "function" then
@@ -1018,14 +946,10 @@ setKillAura = function(state)
 	end
 end
 
-setKillAuraRadius = function(val)
+local function setKillAuraRadius(val)
 	getgenv().KillAuraRadius = normalizeKillAuraRadius(val)
 end
 
-end
-
-local setTreeKillAura
-do
 -- =========================================================
 -- KILL AURA CÂY (NO-HOLD, LỌC AXE, TỰ TĂNG ID, MƯỢT MÀN TỐI ĐA)
 -- =========================================================
@@ -1290,7 +1214,7 @@ local function buildTreeNearHitCFrame(treeCf, hrp)
 	return CFrame.lookAt(hitPos, treeCf.Position)
 end
 
-setTreeKillAura = function(state)
+local function setTreeKillAura(state)
 	getgenv().TreeKillAuraActive = (state == true)
 	if type(refreshAllFloatingButtons) == "function" then
 		refreshAllFloatingButtons()
@@ -1344,7 +1268,6 @@ setTreeKillAura = function(state)
 			treeKillAuraRunning = false
 		end)
 	end
-end
 end
 
 getgenv().AutoPlantSaplings = false
@@ -1748,8 +1671,6 @@ safeCall(Tabs.Main, "Toggle", {
     end
 })
 
-local setAutoRevivePlayers, disconnectAutoReviveWatchers
-do
 -- =========================================================
 -- AUTO CỨU NGƯỜI KHÁC (QUÉT & LẤY BĂNG GẠT TOÀN MAP KHÔNG GIỚI HẠN)
 -- =========================================================
@@ -2017,7 +1938,7 @@ local function runAutoReviveBurst(token)
     end
 end
 
-disconnectAutoReviveWatchers = function()
+local function disconnectAutoReviveWatchers()
     if autoReviveSignalConn then
         pcall(function() autoReviveSignalConn:Disconnect() end)
         autoReviveSignalConn = nil
@@ -2061,7 +1982,7 @@ local function bindDownedBodyFastWatcher()
     end)
 end
 
-setAutoRevivePlayers = function(state)
+local function setAutoRevivePlayers(state)
     local nextState = (state == true)
     getgenv().AutoRevivePlayersActive = nextState
     autoReviveBurstToken += 1
@@ -2113,10 +2034,6 @@ safeCall(Tabs.Main, "Toggle", {
     end
 })
 
-end
-
-local setAutoTakeDiamonds, setAutoEquipGear
-do
 -- =========================================================
 -- TAB AUTO TRANG BỊ (LẤY VẬT PHẨM & KIM CƯƠNG TOÀN MAP KHÔNG GIỚI HẠN KHOẢNG CÁCH)
 -- =========================================================
@@ -2203,7 +2120,7 @@ local function fireTakeDiamondsBatch(remoteEvents, targets)
     local firedAny = false
     if type(targets) == "table" and #targets > 0 then
         for _, diamondObj in ipairs(targets) do
-            if typeof(diamondObj) == "Instance" and diamondObj.Parent then
+            if typeof(diamondObj) == "Instance" then
                 pcall(function()
                     takeRemote:FireServer(diamondObj)
                     firedAny = true
@@ -2240,7 +2157,7 @@ local function pullDiamondsToBagOnce()
     end)
 end
 
-setAutoTakeDiamonds = function(state)
+local function setAutoTakeDiamonds(state)
     local nextState = (state == true)
     getgenv().AutoTakeDiamondsActive = nextState
     if type(refreshAllFloatingButtons) == "function" then
@@ -2271,9 +2188,6 @@ end
 local function isMatchingEquipName(name, exactTarget)
     local lower = tostring(name or ""):lower()
     local targetLower = tostring(exactTarget or ""):lower()
-    if lower == "" or targetLower == "" then
-        return false
-    end
     return lower == targetLower or lower:find(targetLower, 1, true) ~= nil
 end
 
@@ -2294,12 +2208,30 @@ local function isValidEquipInstance(obj, exactTarget, requiredClass)
     if requiredClass and requiredClass ~= "" then
         return obj:IsA(requiredClass)
     end
-    return obj:IsA("Tool")
-        or obj:IsA("Model")
-        or obj:IsA("BasePart")
-        or obj:IsA("Folder")
-        or obj:IsA("Configuration")
-        or obj:IsA("Accessory")
+    return obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Folder") or obj:IsA("Configuration") or obj:IsA("Accessory")
+end
+
+local function hasEquipItemInBag(exactTarget, requiredClass)
+    local containers = {
+        LocalPlayer:FindFirstChild("Inventory"),
+        LocalPlayer:FindFirstChild("Backpack"),
+        LocalPlayer.Character,
+    }
+    for _, container in ipairs(containers) do
+        if container then
+            for _, child in ipairs(container:GetChildren()) do
+                if isMatchingEquipName(child.Name, exactTarget) and matchesRequiredEquipClass(child, requiredClass) then
+                    return true
+                end
+            end
+            for _, desc in ipairs(container:GetDescendants()) do
+                if isMatchingEquipName(desc.Name, exactTarget) and matchesRequiredEquipClass(desc, requiredClass) then
+                    return true
+                end
+            end
+        end
+    end
+    return false
 end
 
 local function scoreEquipItem(obj, exactTarget)
@@ -2307,8 +2239,6 @@ local function scoreEquipItem(obj, exactTarget)
     local score = (name == exactTarget) and 1 or 5
     if obj and obj.Parent == ReplicatedStorage:FindFirstChild("TempStorage") then
         score -= 1
-    elseif obj and obj.Parent == Workspace:FindFirstChild("Items") then
-        score -= 0.5
     end
     return score
 end
@@ -2319,14 +2249,6 @@ local function collectFullMapEquipCandidates(exactTarget, requiredClass)
 
     local function tryAdd(obj)
         if obj and obj.Parent and not seen[obj] and isValidEquipInstance(obj, exactTarget, requiredClass) then
-            if LocalPlayer.Character and obj:IsDescendantOf(LocalPlayer.Character) then
-                return
-            end
-            local inv = LocalPlayer:FindFirstChild("Inventory")
-            local bp = LocalPlayer:FindFirstChild("Backpack")
-            if (inv and obj:IsDescendantOf(inv)) or (bp and obj:IsDescendantOf(bp)) then
-                return
-            end
             seen[obj] = true
             table.insert(candidates, {
                 obj = obj,
@@ -2368,7 +2290,7 @@ local function collectFullMapEquipCandidates(exactTarget, requiredClass)
     end
 
     for _, desc in ipairs(Workspace:GetDescendants()) do
-        if LocalPlayer.Character and desc:IsDescendantOf(LocalPlayer.Character) then
+        if desc:IsDescendantOf(LocalPlayer.Character or script) then
             continue
         end
         if itemsFolder and desc:IsDescendantOf(itemsFolder) then
@@ -2397,47 +2319,37 @@ local function collectFullMapEquipCandidates(exactTarget, requiredClass)
     return ordered
 end
 
-local function pullEquipSingleCandidate(remoteEvents, candidate)
-    if not candidate or not candidate.Parent or not remoteEvents then
-        return
-    end
-
-    fastPullItem(remoteEvents, candidate)
-
-    local inv = LocalPlayer:FindFirstChild("Inventory")
-    local sack = inv and (inv:FindFirstChild("Giant Sack") or inv:FindFirstChild("Good Sack") or inv:FindFirstChild("Old Sack"))
-    local reqStore = remoteEvents:FindFirstChild("RequestBagStoreItem")
-    if sack and reqStore and candidate.Parent == Workspace:FindFirstChild("Items") then
-        pcall(function()
-            if reqStore:IsA("RemoteFunction") then
-                reqStore:InvokeServer(sack, candidate)
-            elseif reqStore:IsA("RemoteEvent") then
-                reqStore:FireServer(sack, candidate)
-            end
-        end)
-    end
-end
-
 local function pullEquipItemToBagOnce(exactTarget, requiredClass)
     local busyKey = tostring(exactTarget or "") .. "::" .. tostring(requiredClass or "")
     if autoEquipBusyMap[busyKey] then
         return
     end
     autoEquipBusyMap[busyKey] = true
-
     task.spawn(function()
         pcall(function()
             local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
             if not remoteEvents then
                 return
             end
+            if hasEquipItemInBag(exactTarget, requiredClass) then
+                return
+            end
 
             local candidates = collectFullMapEquipCandidates(exactTarget, requiredClass)
-            local maxTry = math.min(#candidates, 6)
+            local maxTry = math.min(#candidates, 5)
             for i = 1, maxTry do
                 local cand = candidates[i]
                 if cand and cand.Parent then
-                    pullEquipSingleCandidate(remoteEvents, cand)
+                    fastPullItem(remoteEvents, cand)
+                end
+            end
+
+            if maxTry > 0 then
+                local deadline = os.clock() + 0.35
+                while os.clock() < deadline do
+                    if hasEquipItemInBag(exactTarget, requiredClass) then
+                        break
+                    end
                     task.wait(0.02)
                 end
             end
@@ -2470,7 +2382,7 @@ local AUTO_EQUIP_BUTTONS = {
     { Title = "Lấy Giáo Độc Về Túi", Item = "Poison Spear" },
     { Title = "Lấy Bẫy Về Túi", Item = "Defense Blueprint" },
     { Title = "Lấy Xu Về Túi", Item = "Coin Stack", Class = "Model" },
-    { Title = "Lấy Băng Gạt Về Túi", Item = "Bandage" },
+    { Title = "Lấy Băng Gạc Về Túi", Item = "Bandage" },
     { Title = "Lấy MedKit Về Túi", Item = "MedKit" },
 }
 
@@ -2481,8 +2393,6 @@ for _, entry in ipairs(AUTO_EQUIP_BUTTONS) do
             pullEquipItemToBagOnce(entry.Item, entry.Class)
         end
     })
-end
-
 end
 
 -- =========================================================
@@ -2568,8 +2478,6 @@ safeCall(Tabs.Teleport, "Button", {
     end
 })
 
-end
-
 -- =========================================================
 -- TAB KÉO VẬT PHẨM
 -- =========================================================
@@ -2581,29 +2489,13 @@ safeCall(Tabs.Bring, "Toggle", {
     Title = "Tự Động Mở Rương",
     Default = false,
     Callback = function(state)
-        autoOpenChests = (state == true)
+        autoOpenChests = state
         refreshAllFloatingButtons()
     end
 })
 
-local function isIgnoredChestInstance(inst)
-    local cur = inst
-    while cur and cur ~= game do
-        local name = tostring(cur.Name or "")
-        local lower = name:lower()
-        if lower:find("fairy tree chest", 1, true) or lower:find("fairy", 1, true) then
-            return true
-        end
-        cur = cur.Parent
-    end
-    return false
-end
-
 local function isLocatedChestInstance(inst)
     if not inst or not inst.Parent then
-        return false
-    end
-    if isIgnoredChestInstance(inst) then
         return false
     end
     local name = tostring(inst.Name or "")
@@ -2618,7 +2510,7 @@ local function locateChestTargets(itemsFolder)
     local seen = {}
 
     local function tryAdd(obj)
-        if obj and obj.Parent and not seen[obj] and not isIgnoredChestInstance(obj) and isLocatedChestInstance(obj) then
+        if obj and obj.Parent and not seen[obj] and isLocatedChestInstance(obj) then
             seen[obj] = true
             table.insert(targets, obj)
         end
@@ -2640,6 +2532,53 @@ local function locateChestTargets(itemsFolder)
     return targets
 end
 
+local CHEST_RETRY_DELAY = 6
+local CHEST_MAX_FAIL_ATTEMPTS = 2
+local CHEST_SKIP_COOLDOWN = 30
+local chestAttemptTracker = setmetatable({}, { __mode = "k" })
+
+local function resetChestTracker()
+    table.clear(chestAttemptTracker)
+end
+
+local function canAttemptChestOpen(chestObj, now)
+    if not chestObj or not chestObj.Parent then
+        return false
+    end
+    local rec = chestAttemptTracker[chestObj]
+    if not rec then
+        return true
+    end
+    if rec.skipUntil and now < rec.skipUntil then
+        return false
+    end
+    if rec.skipUntil and now >= rec.skipUntil then
+        rec.skipUntil = nil
+        rec.attempts = 0
+        rec.lastTry = 0
+    end
+    if rec.lastTry and (now - rec.lastTry) < CHEST_RETRY_DELAY then
+        return false
+    end
+    return true
+end
+
+local function markChestAttempted(chestObj, now)
+    if not chestObj or not chestObj.Parent then
+        return
+    end
+    local rec = chestAttemptTracker[chestObj]
+    if not rec then
+        rec = { attempts = 0, lastTry = 0, skipUntil = nil }
+        chestAttemptTracker[chestObj] = rec
+    end
+    rec.attempts += 1
+    rec.lastTry = now
+    if rec.attempts >= CHEST_MAX_FAIL_ATTEMPTS then
+        rec.skipUntil = now + CHEST_SKIP_COOLDOWN
+    end
+end
+
 local function openSpecialItemChests(itemsFolder, chestTargets)
     local remotes = ReplicatedStorage:FindFirstChild("RemoteEvents")
     local reqOpenChest = remotes and remotes:FindFirstChild("RequestOpenItemChest")
@@ -2647,17 +2586,37 @@ local function openSpecialItemChests(itemsFolder, chestTargets)
         return
     end
 
+    local now = os.clock()
     local seen = {}
     local function tryOpen(chestObj)
-        if chestObj and chestObj.Parent and not seen[chestObj] and not isIgnoredChestInstance(chestObj) then
+        if chestObj and chestObj.Parent and not seen[chestObj] then
             seen[chestObj] = true
+            if not canAttemptChestOpen(chestObj, now) then
+                return
+            end
+            local prompted = false
+            if fireproximityprompt then
+                local prompt = chestObj:FindFirstChildWhichIsA("ProximityPrompt", true)
+                if prompt and prompt.Enabled then
+                    prompted = true
+                    pcall(function()
+                        fireproximityprompt(prompt, 3)
+                    end)
+                end
+            end
             pcall(function()
                 reqOpenChest:FireServer(chestObj)
             end)
+            if not prompted or chestObj.Parent then
+                markChestAttempted(chestObj, now)
+            end
         end
     end
 
     for _, chestObj in ipairs(chestTargets or locateChestTargets(itemsFolder)) do
+        if not autoOpenChests then
+            break
+        end
         tryOpen(chestObj)
     end
 end
@@ -2669,20 +2628,11 @@ task.spawn(function()
                 local itemsFolder = Workspace:FindFirstChild("Items")
                 local locatedChests = locateChestTargets(itemsFolder)
                 openSpecialItemChests(itemsFolder, locatedChests)
-                if fireproximityprompt then
-                    for _, chest in ipairs(locatedChests) do
-                        if not autoOpenChests then break end
-                        if not isIgnoredChestInstance(chest) then
-                            local prompt = chest:FindFirstChildWhichIsA("ProximityPrompt", true)
-                            if prompt and prompt.Enabled and not isIgnoredChestInstance(prompt) then
-                                pcall(function()
-                                    fireproximityprompt(prompt, 3)
-                                end)
-                            end
-                        end
-                    end
-                end
             end)
+        else
+            if next(chestAttemptTracker) ~= nil then
+                resetChestTracker()
+            end
         end
         task.wait(1)
     end
@@ -3200,7 +3150,7 @@ local KhacState = {
 		BarrierSize = 14,
 		DownDepth = 8,
 		DroneHeight = 6,
-		FlySpeed = 100,
+		FlySpeed = 50,
 		WalkSpeed = 50,
 	},
 	Range = {
@@ -3223,9 +3173,9 @@ function KhacState:Bind(key, fn)
 	self._l[key] = self._l[key] or {}
 	table.insert(self._l[key], fn)
 end
-function KhacState:Set(flag, on, forceEnable)
+function KhacState:Set(flag, on)
 	on = on == true
-	if (not forceEnable) and (self:Get(flag) == on) then return end
+	if self:Get(flag) == on then return end
 	self.Flags[flag] = on
 	self:_fire(flag, on)
 	self:_fire("*", flag, on)
@@ -3402,27 +3352,16 @@ function KhacTab:Init(root)
 	end)
 
 	khacFeature("Speed", function(m)
-		if not KhacState:Get("Speed") then return end
 		local _, _, hum = khacMe()
-		local origWs = (hum and hum.WalkSpeed > 0 and hum.WalkSpeed ~= KhacState.Cfg.WalkSpeed) and hum.WalkSpeed or 16
-		KhacState.Snap["WalkSpeed"] = { v = origWs }
-		if hum and hum.Health > 0 then
-			pcall(function() hum.WalkSpeed = KhacState.Cfg.WalkSpeed end)
-		end
+		if hum then KhacState:Save("WalkSpeed", hum.WalkSpeed) end
 		m:Add(RunService.Heartbeat:Connect(function()
-			if not KhacState:Get("Speed") then return end
 			local _, _, h = khacMe()
-			local targetWs = KhacState.Cfg.WalkSpeed
-			if h and h.Health > 0 and h.WalkSpeed ~= targetWs then
-				h.WalkSpeed = targetWs
-			end
+			if h and h.WalkSpeed ~= KhacState.Cfg.WalkSpeed then h.WalkSpeed = KhacState.Cfg.WalkSpeed end
 		end))
 		m:Add(function()
 			local _, _, h = khacMe()
 			local v = KhacState:Take("WalkSpeed")
-			if h and h.Health > 0 then
-				h.WalkSpeed = (v ~= nil and v > 0) and v or 16
-			end
+			if h and v ~= nil then h.WalkSpeed = v end
 		end)
 	end)
 
@@ -3909,10 +3848,6 @@ function KhacTab:Init(root)
 		end)
 	end)
 
-	KhacState:Bind("Speed", function(on)
-		syncUiToggle("Speed", on == true)
-	end)
-
 	local khacCharFlags = { "Speed", "FlyAir", "FlyDron", "FlyDown", "NoClip", "JumpingAir", "PlayerBarrier" }
 	root:Add(LocalPlayer.CharacterAdded:Connect(function(char)
 		KhacNoClip.snap = {}
@@ -3953,9 +3888,6 @@ KhacTab.PageDef = {
 
 local khacRootMaid = KhacMaid.new()
 KhacTab:Init(khacRootMaid)
-pcall(function()
-	KhacState:Set("Speed", false)
-end)
 
 safeCall(Tabs.Khac, "Section", { Title = "Tiện Ích & Di Chuyển (Độc Lập)" })
 
@@ -3988,7 +3920,6 @@ for _, item in ipairs(KhacTab.PageDef[2]) do
 	end
 end
 
-do
 -- =========================================================
 -- ĐĂNG KÝ NÚT NỔI & TAB ON/OFF CHO CÁC CHỨC NĂNG CÒN LẠI
 -- =========================================================
@@ -4070,13 +4001,6 @@ local floatDefinitions = {
         defaultPos = UDim2.fromOffset(485, 470),
         getState = function() return getgenv().AutoTakeDiamondsActive == true end,
         setState = function(state) setAutoTakeDiamonds(state == true) end
-    },
-    {
-        id = "AutoEquipGear",
-        label = "Auto Trang Bị",
-        defaultPos = UDim2.fromOffset(350, 470),
-        getState = function() return getgenv().AutoEquipGearActive == true end,
-        setState = function(state) setAutoEquipGear(state == true) end
     },
 
     -- Auto Farm
@@ -4285,61 +4209,21 @@ safeCall(Tabs.OnOff, "Button", {
 
 safeCall(Tabs.OnOff, "Section", { Title = "Bật / Tắt Nút Nổi Từng Chức Năng" })
 
-local DEFAULT_VISIBLE_FLOATING_IDS = {}
-if not Window then
-    for _, def in ipairs(floatDefinitions) do
-        DEFAULT_VISIBLE_FLOATING_IDS[def.id] = true
-    end
-end
-
-local FloatingTabToggleObjs = {}
 for _, def in ipairs(floatDefinitions) do
-    local entry = registerFloatingFeature(def)
-    local startVisible = DEFAULT_VISIBLE_FLOATING_IDS[def.id] == true
-    if entry and startVisible then
-        entry.setFloatingVisible(true)
-    end
-    local togObj = safeCall(Tabs.OnOff, "Toggle", {
+    registerFloatingFeature(def)
+    safeCall(Tabs.OnOff, "Toggle", {
         Title = "Nút Nổi: " .. def.label,
-        Default = startVisible,
+        Default = false,
         Callback = function(vis)
-            local e = FloatingRegistry[def.id]
-            if e then
-                e.setFloatingVisible(vis)
+            local entry = FloatingRegistry[def.id]
+            if entry then
+                entry.setFloatingVisible(vis)
             end
         end
     })
-    if togObj then
-        FloatingTabToggleObjs[def.id] = togObj
-        if startVisible then
-            pcall(function()
-                if type(togObj.Set) == "function" then togObj:Set(true)
-                elseif type(togObj.Update) == "function" then togObj:Update(true)
-                elseif type(togObj.SetValue) == "function" then togObj:SetValue(true) end
-            end)
-        end
-    end
 end
 
 refreshAllFloatingButtons()
-
-end
-
--- =========================================================
--- TRẠNG THÁI MẶC ĐỊNH KHI KHỞI ĐỘNG: TẤT CẢ TẮT (OFF), BẬT ON MỚI HOẠT ĐỘNG
--- =========================================================
-pcall(function()
-    godActive = false
-    setNpcGodMode(false, false)
-    syncUiToggle("Bật Godmode NPC", false)
-end)
-pcall(function()
-    KhacState:Set("Speed", false, true)
-    syncUiToggle("Speed", false)
-end)
-pcall(function()
-    refreshAllFloatingButtons()
-end)
 
 -- =========================================================
 -- TỰ ĐỘNG TẮT TẤT CẢ CHỨC NĂNG KHI ẤN THOÁT MENU (KHÔNG BÁO KHI THU NHỎ -)
@@ -4353,7 +4237,6 @@ local function turnOffAllFeaturesOnExit()
     setAllModImState(false)
     setNpcGodMode(false, false)
     setAutoTakeDiamonds(false)
-    setAutoEquipGear(false)
 
     getgenv().AutoPlantSaplings = false
     getgenv().AutoFuelCampfireOn = false
@@ -4363,6 +4246,7 @@ local function turnOffAllFeaturesOnExit()
     getgenv().AutoRevivePlayersActive = false
     disconnectAutoReviveWatchers()
     autoOpenChests = false
+    resetChestTracker()
     autoDaysActive = false
     getgenv().AutoDaysAutoCookEnabled = false
     getgenv().KillAuraActive = false
@@ -4420,7 +4304,6 @@ end
 
 hookMenuExitSignal()
 
-do
 -- =========================================================
 -- 2 NÚT MŨI TÊN LÊN/XUỐNG ĐỘC LẬP BÊN PHẢI (CHỈ HIỆN KHI FLY AIR ON)
 -- =========================================================
@@ -4598,5 +4481,4 @@ turnOffAllFeaturesOnExit = function()
         pcall(function() FlyAirButtonsGui:Destroy() end)
     end
     oldTurnOff()
-end
 end
