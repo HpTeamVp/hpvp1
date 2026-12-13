@@ -2201,14 +2201,8 @@ local AUTO_EQUIP_BUTTONS = {
     { Title = "Lấy Strong Axe Về Túi", Item = "Strong Axe" },
     { Title = "Lấy Túi Khổng Lồ Về Túi", Item = "Giant Sack" },
     { Title = "Lấy Giáo Về Túi", Item = "Spear" },
-    { Title = "Lấy Giáp Da Về Túi", Item = "Leather Armor" },
-    { Title = "Lấy Giáp Sắt Về Túi", Item = "Iron Armor" },
-    { Title = "Lấy Giáp Gai Về Túi", Item = "Thorn Armor" },
-    { Title = "Lấy Túi Tốt Về Túi", Item = "Good Sack" },
-    { Title = "Lấy Rìu Băng Về Túi", Item = "Ice Axe" },
-    { Title = "Lấy Kiếm Laser Về Túi", Item = "Laser Sword" },
-    { Title = "Lấy Kiếm Băng Về Túi", Item = "Ice Sword" },
-    { Title = "Lấy Rìu Tốt Về Túi", Item = "Good Axe" },
+    { Title = "Lấy Băng Gạt Về Túi", Item = "Bandage" },
+    { Title = "Lấy MedKit Về Túi", Item = "MedKit" },
 }
 
 for _, entry in ipairs(AUTO_EQUIP_BUTTONS) do
