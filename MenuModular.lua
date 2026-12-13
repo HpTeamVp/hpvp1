@@ -3290,9 +3290,9 @@ function KhacState:Bind(key, fn)
 	self._l[key] = self._l[key] or {}
 	table.insert(self._l[key], fn)
 end
-function KhacState:Set(flag, on)
+function KhacState:Set(flag, on, forceEnable)
 	on = on == true
-	if self:Get(flag) == on then return end
+	if (not forceEnable) and (self:Get(flag) == on) then return end
 	self.Flags[flag] = on
 	self:_fire(flag, on)
 	self:_fire("*", flag, on)
@@ -4342,6 +4342,8 @@ safeCall(Tabs.OnOff, "Button", {
 safeCall(Tabs.OnOff, "Section", { Title = "Bật / Tắt Nút Nổi Từng Chức Năng" })
 
 local DEFAULT_VISIBLE_FLOATING_IDS = {
+    NpcGodMode = true,
+    Speed = true,
     AutoRevivePlayers = true,
     KillAura = true,
     TreeKillAura = true,
@@ -4382,12 +4384,14 @@ pcall(function()
 end)
 
 task.defer(function()
+    task.wait(0.15)
     pcall(function()
+        godActive = true
         setNpcGodMode(true, false)
         syncUiToggle("Bật Godmode NPC", true)
     end)
     pcall(function()
-        KhacState:Set("Speed", true)
+        KhacState:Set("Speed", true, true)
         syncUiToggle("Speed", true)
     end)
     pcall(function()
