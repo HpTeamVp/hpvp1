@@ -1,4 +1,5 @@
--- Script Việt Hoá bởi Hoàng Kim Moder
+-- Script Việt Hoá bởi Hoàng Kim Moder (Đã tối ưu & sửa lỗi hiển thị Menu trên Delta Roblox VNG)
+
 local function fetchRawUrl(url)
     local reqFn = (type(request) == "function" and request)
         or (type(http_request) == "function" and http_request)
@@ -69,15 +70,27 @@ local function loadWindUI()
 end
 
 local Players = game:GetService("Players")
-local LocalPlayer = Players.LocalPlayer
-local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui", 15)
 local StarterGui = game:GetService("StarterGui")
 local CoreGui = game:GetService("CoreGui")
-local Camera = workspace.CurrentCamera
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UIS = game:GetService("UserInputService")
+local Camera = Workspace.CurrentCamera
+
+local function getActiveCamera()
+    if Camera and Camera.Parent then
+        return Camera
+    end
+    Camera = Workspace.CurrentCamera
+    return Camera
+end
+
+Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+    Camera = Workspace.CurrentCamera
+end)
 
 local function notifyMenuStatus(title, text)
     pcall(function()
@@ -89,25 +102,65 @@ local function notifyMenuStatus(title, text)
     end)
 end
 
+local function isGuiParentAccessible(p)
+    if not p or typeof(p) ~= "Instance" then
+        return false
+    end
+    if p == PlayerGui then
+        return true
+    end
+    local ok = pcall(function()
+        local testProbe = Instance.new("Folder")
+        testProbe.Name = "__HKM_Probe"
+        testProbe.Parent = p
+        testProbe:Destroy()
+    end)
+    return ok
+end
+
 local function getSafeGuiParents()
     local parents = {}
     local seen = {}
     local function addParent(p)
-        if p and not seen[p] then
+        if p and not seen[p] and isGuiParentAccessible(p) then
             seen[p] = true
             table.insert(parents, p)
         end
     end
+
     pcall(function()
         if type(gethui) == "function" then
             addParent(gethui())
         end
     end)
+
     addParent(PlayerGui)
+
+    pcall(function()
+        if type(gethiddenui) == "function" then
+            addParent(gethiddenui())
+        end
+    end)
+
     pcall(function()
         addParent(CoreGui)
     end)
+
+    if #parents == 0 and PlayerGui then
+        table.insert(parents, PlayerGui)
+    end
+
     return parents
+end
+
+local function resolvePrimaryGuiParent()
+    local safeParents = getSafeGuiParents()
+    for _, p in ipairs(safeParents) do
+        if p ~= CoreGui then
+            return p
+        end
+    end
+    return safeParents[1] or PlayerGui
 end
 
 local Window = nil
@@ -129,6 +182,7 @@ local function forceShowAllMenuGuis()
             Window:Show()
         end
     end)
+
     for _, guiParent in ipairs(getSafeGuiParents()) do
         pcall(function()
             for _, g in ipairs(guiParent:GetChildren()) do
@@ -136,10 +190,12 @@ local function forceShowAllMenuGuis()
                     local lowerName = g.Name:lower()
                     if lowerName:find("windui") or lowerName:find("hoangkim") or g:FindFirstChild("Window", true) then
                         g.Enabled = true
-                        g.DisplayOrder = math.max(g.DisplayOrder or 0, 260)
+                        g.DisplayOrder = math.max(g.DisplayOrder or 0, 500)
                         for _, desc in ipairs(g:GetDescendants()) do
-                            if desc:IsA("GuiObject") and desc.Name == "Window" then
-                                desc.Visible = true
+                            if desc:IsA("GuiObject") then
+                                if desc.Name == "Window" or desc.Name == "Main" or desc.Name == "Container" then
+                                    desc.Visible = true
+                                end
                             end
                         end
                     end
@@ -147,78 +203,14 @@ local function forceShowAllMenuGuis()
             end
         end)
     end
+
+    if FallbackGui and FallbackGui:IsA("ScreenGui") then
+        FallbackGui.Enabled = true
+        FallbackGui.DisplayOrder = math.max(FallbackGui.DisplayOrder or 0, 500)
+    end
     if FallbackMainFrame and FallbackMainFrame.Parent then
         FallbackMainFrame.Visible = true
     end
-end
-
-local WindUI = loadWindUI()
-
-if WindUI then
-    local okWin, winRes = pcall(function()
-        return WindUI:CreateWindow({
-            Folder = "HoangKimModer",
-            Title = "HOÀNG KIM MODER",
-            Icon = "star",
-            Author = "Hoàng Kim Moder",
-            Theme = "Dark",
-            Size = UDim2.fromOffset(500, 350),
-            HasOutline = true,
-        })
-    end)
-    if okWin and winRes then
-        Window = winRes
-        task.defer(forceShowAllMenuGuis)
-    else
-        warn("[WindUI] CreateWindow err:", tostring(winRes))
-        notifyMenuStatus("HOÀNG KIM MODER", "Tạo cửa sổ WindUI thất bại. Đang bật giao diện dự phòng.")
-    end
-else
-    warn("[WindUI] Không tải được thư viện WindUI từ mọi nguồn.")
-    notifyMenuStatus("HOÀNG KIM MODER", "Không tải được WindUI. Đang bật giao diện dự phòng.")
-end
-
-local function applyBlackBorderRecursively(rootInstance)
-    if not rootInstance then return end
-    for _, obj in ipairs(rootInstance:GetDescendants()) do
-        if obj:IsA("UIStroke") then
-            pcall(function()
-                obj.Color = Color3.fromRGB(0, 0, 0)
-            end)
-        end
-    end
-end
-
-task.spawn(function()
-    task.wait(0.25)
-    for _, guiParent in ipairs(getSafeGuiParents()) do
-        pcall(function()
-            for _, g in ipairs(guiParent:GetChildren()) do
-                local gName = g.Name:lower()
-                if gName:find("windui") or gName:find("hoangkim") or g:FindFirstChild("Window", true) then
-                    applyBlackBorderRecursively(g)
-                    g.DescendantAdded:Connect(function(desc)
-                        if desc:IsA("UIStroke") then
-                            pcall(function()
-                                desc.Color = Color3.fromRGB(0, 0, 0)
-                            end)
-                        end
-                    end)
-                end
-            end
-        end)
-    end
-end)
-
-local function resolvePrimaryGuiParent()
-    local parent = PlayerGui
-    pcall(function()
-        if type(gethui) == "function" then
-            local h = gethui()
-            if h then parent = h end
-        end
-    end)
-    return parent
 end
 
 local function ensureFallbackMenu()
@@ -226,6 +218,10 @@ local function ensureFallbackMenu()
         return false
     end
     if FallbackGui and FallbackGui.Parent then
+        FallbackGui.Enabled = true
+        if FallbackMainFrame then
+            FallbackMainFrame.Visible = true
+        end
         return true
     end
 
@@ -238,7 +234,7 @@ local function ensureFallbackMenu()
     sg.Name = "HoangKimFallbackMenuGui"
     sg.ResetOnSpawn = false
     sg.IgnoreGuiInset = true
-    sg.DisplayOrder = 260
+    sg.DisplayOrder = 520
     sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     sg.Parent = parent
 
@@ -535,6 +531,34 @@ local function safeCreateTab(title, icon)
     return fbPage or dummyTab
 end
 
+local WindUI = loadWindUI()
+
+if WindUI then
+    local okWin, winRes = pcall(function()
+        return WindUI:CreateWindow({
+            Folder = "HoangKimModer",
+            Title = "HOÀNG KIM MODER",
+            Icon = "star",
+            Author = "Hoàng Kim Moder",
+            Theme = "Dark",
+            Size = UDim2.fromOffset(500, 350),
+            HasOutline = true,
+        })
+    end)
+    if okWin and winRes and type(winRes.Tab) == "function" then
+        Window = winRes
+        task.defer(forceShowAllMenuGuis)
+    else
+        warn("[WindUI] CreateWindow err or invalid window:", tostring(winRes))
+        ensureFallbackMenu()
+        notifyMenuStatus("HOÀNG KIM MODER", "Đang dùng Menu Dự Phòng (Delta VNG).")
+    end
+else
+    warn("[WindUI] Không tải được thư viện WindUI từ mọi nguồn.")
+    ensureFallbackMenu()
+    notifyMenuStatus("HOÀNG KIM MODER", "Không tải được WindUI. Đang bật Menu Dự Phòng.")
+end
+
 local Tabs = {
     Main = safeCreateTab("Main", "star"),
     AutoDays = safeCreateTab("Auto Farm", "sun"),
@@ -545,6 +569,13 @@ local Tabs = {
     AutoEquip = safeCreateTab("Auto Trang Bị", "shield"),
     OnOff = safeCreateTab("floating", "toggle-right")
 }
+
+-- Đảm bảo sau khi tạo xong toàn bộ Tab, menu luôn được bật hiển thị rõ ràng
+task.defer(function()
+    forceShowAllMenuGuis()
+    task.wait(0.35)
+    forceShowAllMenuGuis()
+end)
 
 local function safeCall(obj, method, opts)
     if not obj then return nil end
@@ -840,6 +871,10 @@ end
 local function ensureHooks()
     if hookInstalled then
         return true
+    end
+    if type(hookmetamethod) ~= "function" then
+        godNotify("God Mode", "Executor không hỗ trợ hookmetamethod.")
+        return false
     end
 
     local ok = pcall(function()
@@ -3416,7 +3451,10 @@ local function runAutoDaysLoop()
     if autoDaysRunning then return end
     autoDaysRunning = true
     task.spawn(function()
-        local VirtualInputManager = game:GetService("VirtualInputManager")
+        local VirtualInputManager = nil
+        pcall(function()
+            VirtualInputManager = game:GetService("VirtualInputManager")
+        end)
         local center = Vector3.new(0.25, 7.82, -0.65)
         local platformPosition = Vector3.new(-1.88, -40.59, 3.62)
         local maxRadius = 1500
@@ -3438,8 +3476,9 @@ local function runAutoDaysLoop()
 
         local function lookAt(target)
             pcall(function()
-                if Camera and target then
-                    Camera.CFrame = CFrame.new(Camera.CFrame.Position, target.Position)
+                local cam = getActiveCamera()
+                if cam and target then
+                    cam.CFrame = CFrame.new(cam.CFrame.Position, target.Position)
                 end
             end)
         end
@@ -3783,7 +3822,7 @@ local function khacFlight(flag, mode)
 
 		m:Add(RunService.Heartbeat:Connect(function(dt)
 			local _, r, h = khacMe()
-			local c = Workspace.CurrentCamera
+			local c = getActiveCamera()
 			if not r or not h or not c or h.Health <= 0 then return end
 			local look = c.CFrame.LookVector
 			bg.CFrame = CFrame.Angles(0, math.atan2(-look.X, -look.Z), 0) * CFrame.Angles(tilt, 0, 0)
@@ -3935,23 +3974,25 @@ function KhacTab:Init(root)
 
 		local function applyGraphicsReductionConfig()
 			pcall(function()
-				local r = settings().Rendering
-				if snap.meshPartDetailLevel == nil and Enum.MeshPartDetailLevel then
-					snap.meshPartDetailLevel = r.MeshPartDetailLevel
-				end
-				if Enum.MeshPartDetailLevel then
-					if Enum.MeshPartDetailLevel.Disabled then
-						r.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Disabled
-					elseif Enum.MeshPartDetailLevel.Level01 then
-						r.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
+				if type(settings) == "function" then
+					local r = settings().Rendering
+					if snap.meshPartDetailLevel == nil and Enum.MeshPartDetailLevel then
+						snap.meshPartDetailLevel = r.MeshPartDetailLevel
 					end
-				end
-				pcall(function()
-					if snap.maxParticles == nil and r.MaxParticles ~= nil then
-						snap.maxParticles = r.MaxParticles
-						r.MaxParticles = 0
+					if Enum.MeshPartDetailLevel then
+						if Enum.MeshPartDetailLevel.Disabled then
+							r.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Disabled
+						elseif Enum.MeshPartDetailLevel.Level01 then
+							r.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
+						end
 					end
-				end)
+					pcall(function()
+						if snap.maxParticles == nil and r.MaxParticles ~= nil then
+							snap.maxParticles = r.MaxParticles
+							r.MaxParticles = 0
+						end
+					end)
+				end
 			end)
 
 			pcall(function()
@@ -4125,8 +4166,10 @@ function KhacTab:Init(root)
 
 		local q
 		pcall(function()
-			q = settings().Rendering.QualityLevel
-			settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+			if type(settings) == "function" then
+				q = settings().Rendering.QualityLevel
+				settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+			end
 		end)
 		applyGraphicsReductionConfig()
 
@@ -4204,7 +4247,9 @@ function KhacTab:Init(root)
 			if recheckAcc >= 4 then
 				recheckAcc = 0
 				pcall(function()
-					settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+					if type(settings) == "function" then
+						settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+					end
 					if Lighting.GlobalShadows then
 						Lighting.GlobalShadows = false
 					end
@@ -4223,11 +4268,13 @@ function KhacTab:Init(root)
 				end
 			end
 			table.clear(log)
-			if q then pcall(function() settings().Rendering.QualityLevel = q end) end
+			if q then pcall(function() if type(settings) == "function" then settings().Rendering.QualityLevel = q end end) end
 			pcall(function()
-				local r = settings().Rendering
-				if snap.meshPartDetailLevel ~= nil then r.MeshPartDetailLevel = snap.meshPartDetailLevel end
-				if snap.maxParticles ~= nil then r.MaxParticles = snap.maxParticles end
+				if type(settings) == "function" then
+					local r = settings().Rendering
+					if snap.meshPartDetailLevel ~= nil then r.MeshPartDetailLevel = snap.meshPartDetailLevel end
+					if snap.maxParticles ~= nil then r.MaxParticles = snap.maxParticles end
+				end
 			end)
 			pcall(function()
 				if snap.physicsSteppingMethod ~= nil then
