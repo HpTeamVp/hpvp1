@@ -910,14 +910,14 @@ local function setKillAuraRadius(val)
 end
 
 -- =========================================================
--- KILL AURA CÂY (KHOẢNG CÁCH 130 - TỐI ĐA 3 CÂY - TỐC ĐỘ CAO KHÔNG DELAY)
+-- KILL AURA CÂY (KHOẢNG CÁCH 100 - TẤT CẢ CÂY TRONG 100 - TỐC ĐỘ CAO MƯỢT KHÔNG DELAY)
 -- =========================================================
-local TREE_MAX_RANGE = 130
-local TREE_MAX_TARGETS = 3
-local TREE_LOOP_DELAY = 0.015
-local TREE_SCAN_INTERVAL = 0.25
-local TREE_SCAN_YIELD_STEP = 160
-local TREE_MAX_INFLIGHT = 6
+local TREE_MAX_RANGE = 100
+local TREE_LOOP_DELAY = 0
+local TREE_SCAN_INTERVAL = 0.22
+local TREE_SCAN_YIELD_STEP = 220
+local TREE_MAX_INFLIGHT = 24
+local TREE_BATCH_LIMIT = 16
 local TREE_ID_SUFFIX = "_8982038982"
 
 getgenv().TreeKillAuraActive = false
@@ -927,6 +927,7 @@ local lastTreeEquippedAxe = nil
 local lastTreeEquipTime = 0
 local treeInFlightCalls = 0
 local treeCandidateCache = {}
+local treeCandidateSet = setmetatable({}, { __mode = "k" })
 local lastTreeScanTime = 0
 local treeScanInProgress = false
 local treeWatchConns = {}
@@ -1116,14 +1117,10 @@ local function clearTreeWatchers()
 end
 
 local function addTreeModelToCache(model)
-	if not model or not model.Parent or not isTreeKillAuraCandidate(model) then
+	if not model or not model.Parent or treeCandidateSet[model] or not isTreeKillAuraCandidate(model) then
 		return
 	end
-	for _, existing in ipairs(treeCandidateCache) do
-		if existing == model then
-			return
-		end
-	end
+	treeCandidateSet[model] = true
 	table.insert(treeCandidateCache, model)
 end
 
@@ -1135,7 +1132,7 @@ local function refreshTreeCandidateCacheAsync()
 	lastTreeScanTime = os.clock()
 	task.spawn(function()
 		local nextCache = {}
-		local seen = {}
+		local nextSet = setmetatable({}, { __mode = "k" })
 		local roots = getTreeSearchRoots()
 		local steps = 0
 
@@ -1152,8 +1149,8 @@ local function refreshTreeCandidateCacheAsync()
 					steps = 0
 					task.wait()
 				end
-				if desc and desc.Parent and not seen[desc] and isTreeKillAuraCandidate(desc) then
-					seen[desc] = true
+				if desc and desc.Parent and not nextSet[desc] and isTreeKillAuraCandidate(desc) then
+					nextSet[desc] = true
 					table.insert(nextCache, desc)
 				end
 			end
@@ -1161,6 +1158,7 @@ local function refreshTreeCandidateCacheAsync()
 
 		if getgenv().TreeKillAuraActive then
 			treeCandidateCache = nextCache
+			treeCandidateSet = nextSet
 		end
 		treeScanInProgress = false
 	end)
@@ -1178,7 +1176,7 @@ local function bindTreeCandidateWatchers()
 	end
 end
 
-local function getNearestTreeKillAuraTargets(originPos, maxDist, maxCount)
+local function getAllTreesInRange(originPos, maxDist)
 	local now = os.clock()
 	if #treeCandidateCache == 0 or (now - lastTreeScanTime) >= TREE_SCAN_INTERVAL then
 		refreshTreeCandidateCacheAsync()
@@ -1187,10 +1185,12 @@ local function getNearestTreeKillAuraTargets(originPos, maxDist, maxCount)
 	local found = {}
 	local sqMaxDist = maxDist * maxDist
 	local aliveCache = {}
+	local aliveSet = setmetatable({}, { __mode = "k" })
 
 	for i = 1, #treeCandidateCache do
 		local model = treeCandidateCache[i]
-		if model and model.Parent then
+		if model and model.Parent and not aliveSet[model] then
+			aliveSet[model] = true
 			table.insert(aliveCache, model)
 			local cf = getTreeKillAuraPivotCFrame(model)
 			if cf then
@@ -1206,16 +1206,13 @@ local function getNearestTreeKillAuraTargets(originPos, maxDist, maxCount)
 	end
 
 	treeCandidateCache = aliveCache
+	treeCandidateSet = aliveSet
 
 	table.sort(found, function(a, b)
 		return a.sqDist < b.sqDist
 	end)
 
-	local result = {}
-	for i = 1, math.min(#found, maxCount) do
-		table.insert(result, found[i])
-	end
-	return result
+	return found
 end
 
 local function buildTreeNearHitCFrame(treeCf, hrp)
@@ -1261,6 +1258,9 @@ local function setTreeKillAura(state)
 		cachedTreeDmgRemote = nil
 		cachedTreeEquipRemote = nil
 		cachedTreeAxeObj = nil
+		table.clear(treeCandidateCache)
+		treeCandidateSet = setmetatable({}, { __mode = "k" })
+		lastTreeScanTime = 0
 		treeTargetCursor = 1
 		bindTreeCandidateWatchers()
 		refreshTreeCandidateCacheAsync()
@@ -1276,21 +1276,25 @@ local function setTreeKillAura(state)
 							local axeObj = findTreeAxeObj()
 							if axeObj then
 								fakeEquipTreeAxe(equipRemote, axeObj)
-								local targets = getNearestTreeKillAuraTargets(hrp.Position, TREE_MAX_RANGE, TREE_MAX_TARGETS)
+								local targets = getAllTreesInRange(hrp.Position, TREE_MAX_RANGE)
 								local nTargets = #targets
 								if nTargets > 0 then
 									if treeTargetCursor > nTargets then
 										treeTargetCursor = 1
 									end
-									local entry = targets[treeTargetCursor]
-									treeTargetCursor += 1
-									dispatchTreeHit(dmgRemote, axeObj, hrp, entry)
-									if nTargets > 1 and treeInFlightCalls < TREE_MAX_INFLIGHT then
-										local nextIdx = (treeTargetCursor > nTargets) and 1 or treeTargetCursor
-										local secondEntry = targets[nextIdx]
-										if secondEntry and secondEntry ~= entry then
-											treeTargetCursor = (nextIdx % nTargets) + 1
-											dispatchTreeHit(dmgRemote, axeObj, hrp, secondEntry)
+									local availableSlots = TREE_MAX_INFLIGHT - treeInFlightCalls
+									local toSend = math.min(nTargets, TREE_BATCH_LIMIT, availableSlots)
+									for _ = 1, toSend do
+										if not getgenv().TreeKillAuraActive or treeInFlightCalls >= TREE_MAX_INFLIGHT then
+											break
+										end
+										if treeTargetCursor > nTargets then
+											treeTargetCursor = 1
+										end
+										local entry = targets[treeTargetCursor]
+										treeTargetCursor += 1
+										if entry then
+											dispatchTreeHit(dmgRemote, axeObj, hrp, entry)
 										end
 									end
 								end
@@ -1305,6 +1309,7 @@ local function setTreeKillAura(state)
 				end
 				clearTreeWatchers()
 				table.clear(treeCandidateCache)
+				treeCandidateSet = setmetatable({}, { __mode = "k" })
 				cachedTreeDmgRemote = nil
 				cachedTreeEquipRemote = nil
 				cachedTreeAxeObj = nil
@@ -1315,6 +1320,7 @@ local function setTreeKillAura(state)
 	else
 		clearTreeWatchers()
 		table.clear(treeCandidateCache)
+		treeCandidateSet = setmetatable({}, { __mode = "k" })
 		cachedTreeDmgRemote = nil
 		cachedTreeEquipRemote = nil
 		cachedTreeAxeObj = nil
