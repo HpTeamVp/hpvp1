@@ -910,12 +910,14 @@ local function setKillAuraRadius(val)
 end
 
 -- =========================================================
--- KILL AURA CÂY (NO-HOLD, LỌC AXE, TỰ TĂNG ID, 10 CÂY CÙNG LÚC, TỐC ĐỘ CAO, KHÔNG CACHE)
+-- KILL AURA CÂY (TỐI ƯU CHỐNG LAG & GIẢM DELAY MÀN HÌNH - GIỮ NGUYÊN LOGIC)
 -- =========================================================
 local TREE_MAX_RANGE = 200
 local TREE_MAX_TARGETS = 10
-local TREE_LOOP_DELAY = 0.015
-local TREE_MAX_INFLIGHT = 20
+local TREE_LOOP_DELAY = 0.085
+local TREE_SCAN_INTERVAL = 0.35
+local TREE_SCAN_YIELD_STEP = 120
+local TREE_MAX_INFLIGHT = 6
 local TREE_ID_SUFFIX = "_8982038982"
 
 getgenv().TreeKillAuraActive = false
@@ -924,6 +926,11 @@ local treeHitCounter = 1
 local lastTreeEquippedAxe = nil
 local lastTreeEquipTime = 0
 local treeInFlightCalls = 0
+local treeCandidateCache = {}
+local lastTreeScanTime = 0
+local treeScanInProgress = false
+local treeWatchConns = {}
+local treeTargetCursor = 1
 
 local TREE_KILL_AURA_KEYWORDS = {
 	"tree",
@@ -967,9 +974,9 @@ end
 
 local function findTreeAxeObj()
 	local containers = {
+		LocalPlayer.Character,
 		LocalPlayer:FindFirstChild("Inventory"),
 		LocalPlayer:FindFirstChild("Backpack"),
-		LocalPlayer.Character,
 	}
 	for _, container in ipairs(containers) do
 		if container then
@@ -988,17 +995,19 @@ local function fakeEquipTreeAxe(equipRemote, axeObj)
 		return
 	end
 	local now = os.clock()
-	if axeObj == lastTreeEquippedAxe and (now - lastTreeEquipTime) < 1.2 then
+	if axeObj == lastTreeEquippedAxe and (now - lastTreeEquipTime) < 1.5 then
 		return
 	end
 	lastTreeEquippedAxe = axeObj
 	lastTreeEquipTime = now
-	pcall(function()
-		if equipRemote:IsA("RemoteEvent") then
-			equipRemote:FireServer("FireAllClients", axeObj)
-		elseif equipRemote:IsA("RemoteFunction") then
-			equipRemote:InvokeServer("FireAllClients", axeObj)
-		end
+	task.spawn(function()
+		pcall(function()
+			if equipRemote:IsA("RemoteEvent") then
+				equipRemote:FireServer("FireAllClients", axeObj)
+			elseif equipRemote:IsA("RemoteFunction") then
+				equipRemote:InvokeServer("FireAllClients", axeObj)
+			end
+		end)
 	end)
 end
 
@@ -1076,31 +1085,107 @@ local function getTreeSearchRoots()
 	return roots
 end
 
+local function clearTreeWatchers()
+	for _, conn in ipairs(treeWatchConns) do
+		pcall(function() conn:Disconnect() end)
+	end
+	table.clear(treeWatchConns)
+end
+
+local function addTreeModelToCache(model)
+	if not model or not model.Parent or not isTreeKillAuraCandidate(model) then
+		return
+	end
+	for _, existing in ipairs(treeCandidateCache) do
+		if existing == model then
+			return
+		end
+	end
+	table.insert(treeCandidateCache, model)
+end
+
+local function refreshTreeCandidateCacheAsync()
+	if treeScanInProgress or not getgenv().TreeKillAuraActive then
+		return
+	end
+	treeScanInProgress = true
+	lastTreeScanTime = os.clock()
+	task.spawn(function()
+		local nextCache = {}
+		local seen = {}
+		local roots = getTreeSearchRoots()
+		local steps = 0
+
+		for _, root in ipairs(roots) do
+			if not getgenv().TreeKillAuraActive then
+				break
+			end
+			for _, desc in ipairs(root:GetDescendants()) do
+				if not getgenv().TreeKillAuraActive then
+					break
+				end
+				steps += 1
+				if steps >= TREE_SCAN_YIELD_STEP then
+					steps = 0
+					task.wait()
+				end
+				if desc and desc.Parent and not seen[desc] and isTreeKillAuraCandidate(desc) then
+					seen[desc] = true
+					table.insert(nextCache, desc)
+				end
+			end
+		end
+
+		if getgenv().TreeKillAuraActive then
+			treeCandidateCache = nextCache
+		end
+		treeScanInProgress = false
+	end)
+end
+
+local function bindTreeCandidateWatchers()
+	clearTreeWatchers()
+	local roots = getTreeSearchRoots()
+	for _, root in ipairs(roots) do
+		table.insert(treeWatchConns, root.DescendantAdded:Connect(function(desc)
+			if getgenv().TreeKillAuraActive and desc and desc:IsA("Model") then
+				addTreeModelToCache(desc)
+			end
+		end))
+	end
+end
+
 local function getNearestTreeKillAuraTargets(originPos, maxDist, maxCount)
+	local now = os.clock()
+	if #treeCandidateCache == 0 or (now - lastTreeScanTime) >= TREE_SCAN_INTERVAL then
+		refreshTreeCandidateCacheAsync()
+	end
+
 	local found = {}
 	local sqMaxDist = maxDist * maxDist
-	local roots = getTreeSearchRoots()
+	local aliveCache = {}
 
-	for _, root in ipairs(roots) do
-		for _, desc in ipairs(root:GetDescendants()) do
-			if not getgenv().TreeKillAuraActive then
-				return {}
-			end
-			if isTreeKillAuraCandidate(desc) and desc.Parent then
-				local cf = getTreeKillAuraPivotCFrame(desc)
-				if cf then
-					local delta = cf.Position - originPos
-					local sqDist = delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z
-					if sqDist <= sqMaxDist then
-						table.insert(found, { model = desc, cf = cf, dist = math.sqrt(sqDist) })
-					end
+	for i = 1, #treeCandidateCache do
+		local model = treeCandidateCache[i]
+		if model and model.Parent then
+			table.insert(aliveCache, model)
+			local cf = getTreeKillAuraPivotCFrame(model)
+			if cf then
+				local dx = cf.Position.X - originPos.X
+				local dy = cf.Position.Y - originPos.Y
+				local dz = cf.Position.Z - originPos.Z
+				local sqDist = dx * dx + dy * dy + dz * dz
+				if sqDist <= sqMaxDist then
+					table.insert(found, { model = model, cf = cf, sqDist = sqDist })
 				end
 			end
 		end
 	end
 
+	treeCandidateCache = aliveCache
+
 	table.sort(found, function(a, b)
-		return a.dist < b.dist
+		return a.sqDist < b.sqDist
 	end)
 
 	local result = {}
@@ -1127,53 +1212,61 @@ local function setTreeKillAura(state)
 	if type(refreshAllFloatingButtons) == "function" then
 		refreshAllFloatingButtons()
 	end
-	if getgenv().TreeKillAuraActive and not treeKillAuraRunning then
-		treeKillAuraRunning = true
-		task.spawn(function()
-			while getgenv().TreeKillAuraActive do
-				pcall(function()
-					if treeInFlightCalls < TREE_MAX_INFLIGHT then
-						local char = LocalPlayer.Character
-						local hrp = char and char:FindFirstChild("HumanoidRootPart")
-						local dmgRemote, equipRemote = getTreeKillAuraRemotes()
-						if hrp and hrp:IsA("BasePart") and dmgRemote then
-							local axeObj = findTreeAxeObj()
-							if axeObj then
-								fakeEquipTreeAxe(equipRemote, axeObj)
-								local targets = getNearestTreeKillAuraTargets(hrp.Position, TREE_MAX_RANGE, TREE_MAX_TARGETS)
-								for _, entry in ipairs(targets) do
-									if not getgenv().TreeKillAuraActive then
-										break
-									end
-									if treeInFlightCalls >= TREE_MAX_INFLIGHT then
-										break
-									end
-									if entry.model and entry.model.Parent then
-										local dmgId = nextTreeDamageId()
-										local hitCf = buildTreeNearHitCFrame(entry.cf, hrp)
-										treeInFlightCalls += 1
-										task.spawn(function()
-											pcall(function()
-												dmgRemote:InvokeServer(
-													entry.model,
-													axeObj,
-													dmgId,
-													hitCf,
-													false
-												)
+	if getgenv().TreeKillAuraActive then
+		bindTreeCandidateWatchers()
+		refreshTreeCandidateCacheAsync()
+		if not treeKillAuraRunning then
+			treeKillAuraRunning = true
+			task.spawn(function()
+				while getgenv().TreeKillAuraActive do
+					pcall(function()
+						if treeInFlightCalls < TREE_MAX_INFLIGHT then
+							local char = LocalPlayer.Character
+							local hrp = char and char:FindFirstChild("HumanoidRootPart")
+							local dmgRemote, equipRemote = getTreeKillAuraRemotes()
+							if hrp and hrp:IsA("BasePart") and dmgRemote then
+								local axeObj = findTreeAxeObj()
+								if axeObj then
+									fakeEquipTreeAxe(equipRemote, axeObj)
+									local targets = getNearestTreeKillAuraTargets(hrp.Position, TREE_MAX_RANGE, TREE_MAX_TARGETS)
+									if #targets > 0 then
+										if treeTargetCursor > #targets then
+											treeTargetCursor = 1
+										end
+										local entry = targets[treeTargetCursor]
+										treeTargetCursor += 1
+										if entry and entry.model and entry.model.Parent and treeInFlightCalls < TREE_MAX_INFLIGHT then
+											local dmgId = nextTreeDamageId()
+											local hitCf = buildTreeNearHitCFrame(entry.cf, hrp)
+											treeInFlightCalls += 1
+											task.spawn(function()
+												pcall(function()
+													dmgRemote:InvokeServer(
+														entry.model,
+														axeObj,
+														dmgId,
+														hitCf,
+														false
+													)
+												end)
+												treeInFlightCalls = math.max(0, treeInFlightCalls - 1)
 											end)
-											treeInFlightCalls = math.max(0, treeInFlightCalls - 1)
-										end)
+										end
 									end
 								end
 							end
 						end
-					end
-				end)
-				task.wait(TREE_LOOP_DELAY)
-			end
-			treeKillAuraRunning = false
-		end)
+					end)
+					task.wait(TREE_LOOP_DELAY)
+				end
+				clearTreeWatchers()
+				table.clear(treeCandidateCache)
+				treeKillAuraRunning = false
+			end)
+		end
+	else
+		clearTreeWatchers()
+		table.clear(treeCandidateCache)
 	end
 end
 
@@ -4231,7 +4324,7 @@ BtnDownAlt.InputBegan:Connect(function(input)
     end
 end)
 BtnDownAlt.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType.Touch then
         KhacMove.btnDown = false
     end
 end)
