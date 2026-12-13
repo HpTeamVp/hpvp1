@@ -388,11 +388,24 @@ local function godNotify(title, text)
     end)
 end
 
+local origHumTakeDamage = nil
 local function hookHum(char)
-    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not godActive then return end
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
     if hum and hookfunction then
         pcall(function()
-            hookfunction(hum.TakeDamage, function() end)
+            if not origHumTakeDamage then
+                local mt = getrawmetatable and getrawmetatable(hum)
+                local rawTd = (mt and rawget(mt, "TakeDamage")) or hum.TakeDamage
+                if type(rawTd) == "function" then
+                    origHumTakeDamage = hookfunction(rawTd, function(self, amount, ...)
+                        if godActive then
+                            return nil
+                        end
+                        return origHumTakeDamage(self, amount, ...)
+                    end)
+                end
+            end
         end)
     end
 end
@@ -1275,7 +1288,7 @@ safeCall(Tabs.Main, "Section", { Title = "Kill Aura (Tối Đa 150)" })
 
 safeCall(Tabs.Main, "Toggle", {
     Title = "Bật Kill Aura",
-    Default = true,
+    Default = false,
     Callback = function(state)
         setKillAura(state)
     end
@@ -1292,7 +1305,7 @@ safeCall(Tabs.Main, "Slider", {
 
 safeCall(Tabs.Main, "Toggle", {
     Title = "Bật Kill Aura Cây",
-    Default = true,
+    Default = false,
     Callback = function(state)
         setTreeKillAura(state)
     end
@@ -1300,7 +1313,7 @@ safeCall(Tabs.Main, "Toggle", {
 
 safeCall(Tabs.Main, "Toggle", {
     Title = "Tự Động Trồng Cây Non",
-    Default = true,
+    Default = false,
     Callback = function(state)
         getgenv().AutoPlantSaplings = state
         refreshAllFloatingButtons()
@@ -2008,7 +2021,7 @@ safeCall(Tabs.Main, "Section", { Title = "Tự Động Cứu Người Khác" })
 
 safeCall(Tabs.Main, "Toggle", {
     Title = "Bật Auto Cứu Người Khác",
-    Default = true,
+    Default = false,
     Callback = function(state)
         setAutoRevivePlayers(state)
     end
@@ -2627,7 +2640,7 @@ local autoOpenChests = false
 
 safeCall(Tabs.Bring, "Toggle", {
     Title = "Tự Động Mở Rương",
-    Default = true,
+    Default = false,
     Callback = function(state)
         autoOpenChests = state
         refreshAllFloatingButtons()
@@ -3432,16 +3445,24 @@ function KhacTab:Init(root)
 	end)
 
 	khacFeature("Speed", function(m)
+		if not KhacState:Get("Speed") then return end
 		local _, _, hum = khacMe()
-		if hum then KhacState:Save("WalkSpeed", hum.WalkSpeed) end
+		local origWs = (hum and hum.WalkSpeed > 0 and hum.WalkSpeed ~= KhacState.Cfg.WalkSpeed) and hum.WalkSpeed or 16
+		KhacState.Snap["WalkSpeed"] = { v = origWs }
 		m:Add(RunService.Heartbeat:Connect(function()
+			if not KhacState:Get("Speed") then return end
 			local _, _, h = khacMe()
-			if h and h.WalkSpeed ~= KhacState.Cfg.WalkSpeed then h.WalkSpeed = KhacState.Cfg.WalkSpeed end
+			local targetWs = KhacState.Cfg.WalkSpeed
+			if h and h.Health > 0 and h.WalkSpeed ~= targetWs then
+				h.WalkSpeed = targetWs
+			end
 		end))
 		m:Add(function()
 			local _, _, h = khacMe()
 			local v = KhacState:Take("WalkSpeed")
-			if h and v ~= nil then h.WalkSpeed = v end
+			if h and h.Health > 0 then
+				h.WalkSpeed = (v ~= nil and v > 0) and v or 16
+			end
 		end)
 	end)
 
@@ -4320,7 +4341,7 @@ end
 refreshAllFloatingButtons()
 
 -- =========================================================
--- TRẠNG THÁI MẶC ĐỊNH KHI KHỞI ĐỘNG
+-- TRẠNG THÁI MẶC ĐỊNH KHI KHỞI ĐỘNG (GODMODE = TRUE, SPEED = TRUE; CHỈ HOẠT ĐỘNG KHI ON)
 -- =========================================================
 task.defer(function()
     pcall(function()
@@ -4328,27 +4349,6 @@ task.defer(function()
     end)
     pcall(function()
         KhacState:Set("Speed", true)
-    end)
-    pcall(function()
-        KhacState:Set("FlyAir", true)
-    end)
-    pcall(function()
-        KhacState:Set("NoClip", true)
-    end)
-    pcall(function()
-        getgenv().AutoPlantSaplings = true
-    end)
-    pcall(function()
-        autoOpenChests = true
-    end)
-    pcall(function()
-        setKillAura(true)
-    end)
-    pcall(function()
-        setTreeKillAura(true)
-    end)
-    pcall(function()
-        setAutoRevivePlayers(true)
     end)
     pcall(function()
         for id, _ in pairs(DEFAULT_VISIBLE_FLOATING_IDS) do
