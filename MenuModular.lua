@@ -1288,6 +1288,25 @@ safeCall(Tabs.Main, "Button", {
 
 getgenv().AutoPlantSaplings = false
 
+local SAPLING_KEYWORDS = {
+    "Sapling",
+    "Snowy Sapling",
+}
+
+local function isSaplingItem(item)
+    if not item then
+        return false
+    end
+    local name = tostring(item.Name or "")
+    local lower = name:lower()
+    for _, kw in ipairs(SAPLING_KEYWORDS) do
+        if name == kw or lower:find(kw:lower(), 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
 safeCall(Tabs.Main, "Toggle", {
     Title = "Tự Động Trồng Cây Non",
     Default = false,
@@ -1306,7 +1325,7 @@ task.spawn(function()
                 local requestPlant = remoteEvents and remoteEvents:FindFirstChild("RequestPlantItem")
                 if itemsFolder and requestPlant then
                     for _, item in ipairs(itemsFolder:GetChildren()) do
-                        if item.Name == "Sapling" then
+                        if isSaplingItem(item) then
                             local part = item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart")
                             if part then
                                 if not item.PrimaryPart then
