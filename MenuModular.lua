@@ -1443,16 +1443,69 @@ local campfireDropPos = Vector3.new(0, 19, 0)
 local woodCutterPos = Vector3.new(21.15, 19, -6.12)
 local inFlightMapTransfers = setmetatable({}, { __mode = "k" })
 
-local function resolveMovableTarget(obj)
+local LIVE_CULTIST_FUEL_NAMES = {
+    ["Crossbow Cultist"] = true,
+    ["Cultist"] = true,
+}
+
+local function isAliveCultistTarget(obj)
+    local model = obj
+    if model and model:IsA("BasePart") and model.Parent and model.Parent:IsA("Model") then
+        model = model.Parent
+    end
+    if not model or not model:IsA("Model") or not LIVE_CULTIST_FUEL_NAMES[model.Name] then
+        return true
+    end
+
+    local lowerName = tostring(model.Name or ""):lower()
+    if lowerName:find("corpse", 1, true) or lowerName:find("dead", 1, true) or lowerName:find("body", 1, true) then
+        return false
+    end
+
+    local hum = model:FindFirstChildOfClass("Humanoid")
+    if hum then
+        local healthOk = tonumber(hum.Health)
+        if not healthOk or healthOk <= 0 then
+            return false
+        end
+        local stateOk = true
+        pcall(function()
+            local st = hum:GetState()
+            if st == Enum.HumanoidStateType.Dead then
+                stateOk = false
+            end
+        end)
+        if not stateOk then
+            return false
+        end
+    end
+
+    if model:GetAttribute("Dead") == true or model:GetAttribute("IsDead") == true or model:GetAttribute("Corpse") == true then
+        return false
+    end
+
+    return true
+end
+
+local function resolveMovableTarget(obj, requireAliveCultist)
     if not obj or not obj.Parent then
+        return nil, nil
+    end
+    if requireAliveCultist and not isAliveCultistTarget(obj) then
         return nil, nil
     end
     local target = obj
     if target:IsA("BasePart") and target.Parent and target.Parent:IsA("Model") and target.Parent ~= Workspace and target.Parent.Name == target.Name then
         target = target.Parent
     end
+    if requireAliveCultist and not isAliveCultistTarget(target) then
+        return nil, nil
+    end
     if target:IsA("Model") then
-        local part = target.PrimaryPart or target:FindFirstChildWhichIsA("BasePart", true) or target:FindFirstChild("Handle", true)
+        local part = target:FindFirstChild("HumanoidRootPart", true)
+            or target.PrimaryPart
+            or target:FindFirstChildWhichIsA("BasePart", true)
+            or target:FindFirstChild("Handle", true)
         if not part or not part:IsA("BasePart") then
             return nil, nil
         end
@@ -1466,9 +1519,12 @@ local function resolveMovableTarget(obj)
     return nil, nil
 end
 
-local function moveItemToPosGlobal(rawObj, position)
-    local target, part = resolveMovableTarget(rawObj)
+local function moveItemToPosGlobal(rawObj, position, requireAliveCultist)
+    local target, part = resolveMovableTarget(rawObj, requireAliveCultist)
     if not target or not part or inFlightMapTransfers[target] then
+        return
+    end
+    if requireAliveCultist and not isAliveCultistTarget(target) then
         return
     end
     if Players:GetPlayerFromCharacter(target) or (LocalPlayer.Character and target:IsDescendantOf(LocalPlayer.Character)) then
@@ -1481,6 +1537,9 @@ local function moveItemToPosGlobal(rawObj, position)
     inFlightMapTransfers[target] = true
     task.spawn(function()
         pcall(function()
+            if requireAliveCultist and not isAliveCultistTarget(target) then
+                return
+            end
             local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
             local startDrag = remoteEvents and remoteEvents:FindFirstChild("RequestStartDraggingItem")
             local stopDrag = remoteEvents and remoteEvents:FindFirstChild("StopDraggingItem")
@@ -1490,7 +1549,7 @@ local function moveItemToPosGlobal(rawObj, position)
             end
             task.wait(0.03)
 
-            if target and target.Parent then
+            if target and target.Parent and (not requireAliveCultist or isAliveCultistTarget(target)) then
                 if target:IsA("Model") then
                     pcall(function() target:PivotTo(CFrame.new(position)) end)
                     if target.PrimaryPart then
@@ -1514,7 +1573,7 @@ local function moveItemToPosGlobal(rawObj, position)
     end)
 end
 
-local function collectFullMapNamedTargets(enabledNameMap)
+local function collectFullMapNamedTargets(enabledNameMap, requireAliveCultist)
     local matched = {}
     local seen = setmetatable({}, { __mode = "k" })
 
@@ -1522,7 +1581,10 @@ local function collectFullMapNamedTargets(enabledNameMap)
         if not inst or not inst.Parent or not enabledNameMap[inst.Name] then
             return
         end
-        local target = resolveMovableTarget(inst)
+        if requireAliveCultist and not isAliveCultistTarget(inst) then
+            return
+        end
+        local target = resolveMovableTarget(inst, requireAliveCultist)
         if target and not seen[target] then
             seen[target] = true
             matched[#matched + 1] = target
@@ -1589,10 +1651,10 @@ task.spawn(function()
     while true do
         if getgenv().AutoFuelCampfireOn and next(getgenv().AutoFuelCampfireList) ~= nil then
             pcall(function()
-                local targets = collectFullMapNamedTargets(getgenv().AutoFuelCampfireList)
+                local targets = collectFullMapNamedTargets(getgenv().AutoFuelCampfireList, true)
                 for i = 1, #targets do
                     if not getgenv().AutoFuelCampfireOn then break end
-                    moveItemToPosGlobal(targets[i], campfireDropPos)
+                    moveItemToPosGlobal(targets[i], campfireDropPos, true)
                     if i % 12 == 0 then
                         task.wait(0.03)
                     end
@@ -1624,7 +1686,9 @@ safeCall(Tabs.Main, "Dropdown", {
         getgenv().AutoWoodCompressList = {}
         if type(selected) == "table" then
             for _, item in ipairs(selected) do
-                getgenv().AutoWoodCompressList[item] = true
+                if item ~= "Rifle" then
+                    getgenv().AutoWoodCompressList[item] = true
+                end
             end
         end
     end
@@ -1643,10 +1707,10 @@ task.spawn(function()
     while true do
         if getgenv().AutoWoodCompressOn and next(getgenv().AutoWoodCompressList) ~= nil then
             pcall(function()
-                local targets = collectFullMapNamedTargets(getgenv().AutoWoodCompressList)
+                local targets = collectFullMapNamedTargets(getgenv().AutoWoodCompressList, false)
                 for i = 1, #targets do
                     if not getgenv().AutoWoodCompressOn then break end
-                    moveItemToPosGlobal(targets[i], woodCutterPos)
+                    moveItemToPosGlobal(targets[i], woodCutterPos, false)
                     if i % 12 == 0 then
                         task.wait(0.03)
                     end
