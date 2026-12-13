@@ -2048,9 +2048,155 @@ safeCall(Tabs.Main, "Toggle", {
 })
 
 -- =========================================================
--- TAB AUTO TRANG BỊ (LẤY VẬT PHẨM TOÀN MAP KHÔNG GIỚI HẠN KHOẢNG CÁCH)
+-- TAB AUTO TRANG BỊ (LẤY VẬT PHẨM & KIM CƯƠNG TOÀN MAP KHÔNG GIỚI HẠN KHOẢNG CÁCH)
 -- =========================================================
 local autoEquipBusyMap = {}
+getgenv().AutoTakeDiamondsActive = false
+local autoTakeDiamondsRunning = false
+
+local function getNilDiamondInstances()
+    local results = {}
+    if type(getnilinstances) ~= "function" then
+        return results
+    end
+    local ok, nilList = pcall(getnilinstances)
+    if not ok or type(nilList) ~= "table" then
+        return results
+    end
+    for _, inst in ipairs(nilList) do
+        if typeof(inst) == "Instance" and inst.Name == "Diamond" then
+            table.insert(results, inst)
+        end
+    end
+    return results
+end
+
+local function collectFullMapDiamondCandidates()
+    local candidates = {}
+    local seen = {}
+
+    local function tryAdd(obj)
+        if typeof(obj) == "Instance" and not seen[obj] and tostring(obj.Name) == "Diamond" then
+            if obj:IsDescendantOf(LocalPlayer.Character or script) then
+                return
+            end
+            seen[obj] = true
+            table.insert(candidates, obj)
+        end
+    end
+
+    local itemsFolder = Workspace:FindFirstChild("Items")
+    if itemsFolder then
+        for _, desc in ipairs(itemsFolder:GetDescendants()) do
+            tryAdd(desc)
+        end
+    end
+
+    local mapFolder = Workspace:FindFirstChild("Map")
+    if mapFolder then
+        for _, desc in ipairs(mapFolder:GetDescendants()) do
+            tryAdd(desc)
+        end
+    end
+
+    local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
+    if tempStorage then
+        for _, desc in ipairs(tempStorage:GetDescendants()) do
+            tryAdd(desc)
+        end
+    end
+
+    for _, desc in ipairs(Workspace:GetDescendants()) do
+        tryAdd(desc)
+    end
+
+    for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
+        tryAdd(desc)
+    end
+
+    for _, nilInst in ipairs(getNilDiamondInstances()) do
+        tryAdd(nilInst)
+    end
+
+    return candidates
+end
+
+local function fireTakeDiamondsBatch(remoteEvents, targets)
+    if not remoteEvents then
+        return false
+    end
+    local takeRemote = remoteEvents:FindFirstChild("RequestTakeDiamonds")
+    if not takeRemote or not takeRemote:IsA("RemoteEvent") then
+        return false
+    end
+
+    local firedAny = false
+    if type(targets) == "table" and #targets > 0 then
+        for _, diamondObj in ipairs(targets) do
+            if typeof(diamondObj) == "Instance" then
+                pcall(function()
+                    takeRemote:FireServer(diamondObj)
+                    firedAny = true
+                end)
+            end
+        end
+    end
+
+    if not firedAny then
+        pcall(function()
+            takeRemote:FireServer()
+            firedAny = true
+        end)
+    end
+
+    return firedAny
+end
+
+local function pullDiamondsToBagOnce()
+    if autoEquipBusyMap["Diamond"] then
+        return
+    end
+    autoEquipBusyMap["Diamond"] = true
+    task.spawn(function()
+        pcall(function()
+            local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
+            if not remoteEvents then
+                return
+            end
+            local diamonds = collectFullMapDiamondCandidates()
+            fireTakeDiamondsBatch(remoteEvents, diamonds)
+        end)
+        autoEquipBusyMap["Diamond"] = nil
+    end)
+end
+
+local function setAutoTakeDiamonds(state)
+    local nextState = (state == true)
+    getgenv().AutoTakeDiamondsActive = nextState
+    if type(refreshAllFloatingButtons) == "function" then
+        refreshAllFloatingButtons()
+    end
+
+    if nextState then
+        pullDiamondsToBagOnce()
+        if not autoTakeDiamondsRunning then
+            autoTakeDiamondsRunning = true
+            task.spawn(function()
+                while getgenv().AutoTakeDiamondsActive do
+                    pcall(function()
+                        local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
+                        if remoteEvents then
+                            local diamonds = collectFullMapDiamondCandidates()
+                            fireTakeDiamondsBatch(remoteEvents, diamonds)
+                        end
+                    end)
+                    task.wait(0.35)
+                end
+                autoTakeDiamondsRunning = false
+            end)
+        end
+    end
+end
 
 local function isMatchingEquipName(name, exactTarget)
     local lower = tostring(name or ""):lower()
@@ -2215,6 +2361,21 @@ local function pullEquipItemToBagOnce(exactTarget)
 end
 
 safeCall(Tabs.AutoEquip, "Section", { Title = "Auto Trang Bị (Toàn Map)" })
+
+safeCall(Tabs.AutoEquip, "Button", {
+    Title = "Lấy Kim Cương Về Túi (Toàn Map)",
+    Callback = function()
+        pullDiamondsToBagOnce()
+    end
+})
+
+safeCall(Tabs.AutoEquip, "Toggle", {
+    Title = "Tự Động Lấy Kim Cương (Toàn Map)",
+    Default = false,
+    Callback = function(state)
+        setAutoTakeDiamonds(state)
+    end
+})
 
 local AUTO_EQUIP_BUTTONS = {
     { Title = "Lấy Strong Axe Về Túi", Item = "Strong Axe" },
@@ -3659,6 +3820,13 @@ local floatDefinitions = {
         getState = function() return getgenv().AutoRevivePlayersActive == true end,
         setState = function(state) setAutoRevivePlayers(state == true) end
     },
+    {
+        id = "AutoTakeDiamonds",
+        label = "Lấy Kim Cương",
+        defaultPos = UDim2.fromOffset(485, 470),
+        getState = function() return getgenv().AutoTakeDiamondsActive == true end,
+        setState = function(state) setAutoTakeDiamonds(state == true) end
+    },
 
     -- Auto Farm
     {
@@ -3893,6 +4061,7 @@ local function turnOffAllFeaturesOnExit()
 
     setAllModImState(false)
     setNpcGodMode(false, false)
+    setAutoTakeDiamonds(false)
 
     getgenv().AutoPlantSaplings = false
     getgenv().AutoFuelCampfireOn = false
