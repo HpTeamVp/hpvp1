@@ -302,8 +302,7 @@ local function registerFloatingFeature(opts)
             local ok, res = pcall(getState)
             if ok then active = (res == true) end
         end
-        btn.Text = label .. "
-" .. (active and "[ ON ]" or "[ OFF ]")
+        btn.Text = label .. "\n" .. (active and "[ ON ]" or "[ OFF ]")
         btn.BackgroundColor3 = active and Color3.fromRGB(34, 132, 78) or Color3.fromRGB(36, 39, 52)
         stroke.Color = Color3.fromRGB(0, 0, 0)
     end
@@ -757,8 +756,8 @@ local KillAuraToolDamageObject = killAuraRemoteEvents and (killAuraRemoteEvents:
 local KillAuraEquipItemHandle = killAuraRemoteEvents and (killAuraRemoteEvents:FindFirstChild("EquipItemHandle") or killAuraRemoteEvents:WaitForChild("EquipItemHandle", 10))
 
 local KILL_AURA_MIN_RADIUS = 0
-local KILL_AURA_MAX_RADIUS = 200
-local KILL_AURA_DEFAULT_RADIUS = 200
+local KILL_AURA_MAX_RADIUS = 150
+local KILL_AURA_DEFAULT_RADIUS = 100
 local KILL_AURA_LOOP_DELAY = 0.1
 local KILL_AURA_EQUIP_COOLDOWN = 1.5
 local KILL_AURA_NO_ID_SUFFIX = "_8982038982"
@@ -911,36 +910,25 @@ local function setKillAuraRadius(val)
 end
 
 -- =========================================================
--- KILL AURA CÂY (KHOẢNG CÁCH 90 - TỐI ĐA 4 CÂY - QUÉT 360 ĐỘ - TỐC ĐỘ CAO MƯỢT KHÔNG DELAY)
+-- KILL AURA CÂY (NO-HOLD, LỌC AXE, TỰ TĂNG ID, MƯỢT MÀN TỐI ĐA)
 -- =========================================================
-local TREE_MAX_RANGE = 90
-local TREE_MAX_TARGETS = 4
-local TREE_LOOP_DELAY = 0
-local TREE_SCAN_INTERVAL = 0.22
-local TREE_SCAN_YIELD_STEP = 220
-local TREE_MAX_INFLIGHT = 24
-local TREE_BATCH_LIMIT = TREE_MAX_TARGETS
+local TREE_MAX_RANGE = 115
+local TREE_MAX_TARGETS = 5
+local TREE_LOOP_DELAY = 0.04
+local TREE_CACHE_INTERVAL = 2.8
+local TREE_MIN_FORCE_RESCAN = 2.0
+local TREE_MAX_INFLIGHT = 10
 local TREE_ID_SUFFIX = "_8982038982"
 
 getgenv().TreeKillAuraActive = false
-getgenv().TreeKillAuraRadius = TREE_MAX_RANGE
-getgenv().TreeKillAuraMaxTrees = TREE_MAX_TARGETS
 local treeKillAuraRunning = false
+local treeScannerRunning = false
 local treeHitCounter = 1
+local cachedTreeTargets = {}
+local lastTreeCacheTime = 0
 local lastTreeEquippedAxe = nil
 local lastTreeEquipTime = 0
 local treeInFlightCalls = 0
-local treeCandidateCache = {}
-local treeCandidateSet = setmetatable({}, { __mode = "k" })
-local lastTreeScanTime = 0
-local treeScanInProgress = false
-local treeWatchConns = {}
-local treeTargetCursor = 1
-local cachedTreeDmgRemote = nil
-local cachedTreeEquipRemote = nil
-local lastTreeRemoteFetchTime = 0
-local cachedTreeAxeObj = nil
-local lastTreeAxeFetchTime = 0
 
 local TREE_KILL_AURA_KEYWORDS = {
 	"tree",
@@ -966,26 +954,15 @@ local function nextTreeDamageId()
 end
 
 local function getTreeKillAuraRemotes()
-	local now = os.clock()
-	if cachedTreeDmgRemote and cachedTreeDmgRemote.Parent and (now - lastTreeRemoteFetchTime) < 1.0 then
-		return cachedTreeDmgRemote, cachedTreeEquipRemote
-	end
-	lastTreeRemoteFetchTime = now
 	local remotes = ReplicatedStorage:FindFirstChild("RemoteEvents")
 	if not remotes then
-		cachedTreeDmgRemote = nil
-		cachedTreeEquipRemote = nil
 		return nil, nil
 	end
 	local dmgObj = remotes:FindFirstChild("ToolDamageObject")
 	local equipObj = remotes:FindFirstChild("EquipItemHandle")
 	if dmgObj and dmgObj:IsA("RemoteFunction") then
-		cachedTreeDmgRemote = dmgObj
-		cachedTreeEquipRemote = equipObj
 		return dmgObj, equipObj
 	end
-	cachedTreeDmgRemote = nil
-	cachedTreeEquipRemote = equipObj
 	return nil, equipObj
 end
 
@@ -994,27 +971,20 @@ local function isTreeAxeName(name)
 end
 
 local function findTreeAxeObj()
-	local now = os.clock()
-	if cachedTreeAxeObj and cachedTreeAxeObj.Parent and (now - lastTreeAxeFetchTime) < 0.25 then
-		return cachedTreeAxeObj
-	end
-	lastTreeAxeFetchTime = now
 	local containers = {
-		LocalPlayer.Character,
 		LocalPlayer:FindFirstChild("Inventory"),
 		LocalPlayer:FindFirstChild("Backpack"),
+		LocalPlayer.Character,
 	}
 	for _, container in ipairs(containers) do
 		if container then
 			for _, item in ipairs(container:GetChildren()) do
 				if isTreeAxeName(item.Name) then
-					cachedTreeAxeObj = item
 					return item
 				end
 			end
 		end
 	end
-	cachedTreeAxeObj = nil
 	return nil
 end
 
@@ -1023,19 +993,17 @@ local function fakeEquipTreeAxe(equipRemote, axeObj)
 		return
 	end
 	local now = os.clock()
-	if axeObj == lastTreeEquippedAxe and (now - lastTreeEquipTime) < 1.5 then
+	if axeObj == lastTreeEquippedAxe and (now - lastTreeEquipTime) < 2.0 then
 		return
 	end
 	lastTreeEquippedAxe = axeObj
 	lastTreeEquipTime = now
-	task.spawn(function()
-		pcall(function()
-			if equipRemote:IsA("RemoteEvent") then
-				equipRemote:FireServer("FireAllClients", axeObj)
-			elseif equipRemote:IsA("RemoteFunction") then
-				equipRemote:InvokeServer("FireAllClients", axeObj)
-			end
-		end)
+	pcall(function()
+		if equipRemote:IsA("RemoteEvent") then
+			equipRemote:FireServer("FireAllClients", axeObj)
+		elseif equipRemote:IsA("RemoteFunction") then
+			equipRemote:InvokeServer("FireAllClients", axeObj)
+		end
 	end)
 end
 
@@ -1094,9 +1062,24 @@ local function getTreeKillAuraPivotCFrame(treeModel)
 	return nil
 end
 
-local function getTreeSearchRoots()
+local function refreshTreeKillAuraCache(force)
+	local now = os.clock()
+	if force then
+		if (now - lastTreeCacheTime) < TREE_MIN_FORCE_RESCAN and #cachedTreeTargets > 0 then
+			return cachedTreeTargets
+		end
+	else
+		if (now - lastTreeCacheTime) < TREE_CACHE_INTERVAL and #cachedTreeTargets > 0 then
+			return cachedTreeTargets
+		end
+	end
+	lastTreeCacheTime = now
+
+	local list = {}
+	local seen = {}
 	local map = Workspace:FindFirstChild("Map")
 	local roots = {}
+
 	if map then
 		for _, fName in ipairs({ "Foliage", "Landmarks" }) do
 			local f = map:FindFirstChild(fName)
@@ -1110,158 +1093,72 @@ local function getTreeSearchRoots()
 	else
 		table.insert(roots, Workspace)
 	end
-	return roots
-end
 
-local function clearTreeWatchers()
-	for _, conn in ipairs(treeWatchConns) do
-		pcall(function() conn:Disconnect() end)
+	local step = 0
+	for _, root in ipairs(roots) do
+		for _, desc in ipairs(root:GetDescendants()) do
+			step += 1
+			if step >= 120 then
+				step = 0
+				task.wait()
+			end
+			if not seen[desc] and isTreeKillAuraCandidate(desc) then
+				seen[desc] = true
+				table.insert(list, desc)
+			end
+		end
 	end
-	table.clear(treeWatchConns)
+
+	cachedTreeTargets = list
+	return cachedTreeTargets
 end
 
-local function addTreeModelToCache(model)
-	if not model or not model.Parent or treeCandidateSet[model] or not isTreeKillAuraCandidate(model) then
+local function startTreeCacheWorker()
+	if treeScannerRunning then
 		return
 	end
-	treeCandidateSet[model] = true
-	table.insert(treeCandidateCache, model)
-end
-
-local function refreshTreeCandidateCacheAsync()
-	if treeScanInProgress or not getgenv().TreeKillAuraActive then
-		return
-	end
-	treeScanInProgress = true
-	lastTreeScanTime = os.clock()
+	treeScannerRunning = true
 	task.spawn(function()
-		local nextCache = {}
-		local nextSet = setmetatable({}, { __mode = "k" })
-		local roots = getTreeSearchRoots()
-		local steps = 0
-
-		for _, root in ipairs(roots) do
-			if not getgenv().TreeKillAuraActive then
-				break
-			end
-			for _, desc in ipairs(root:GetDescendants()) do
-				if not getgenv().TreeKillAuraActive then
-					break
-				end
-				steps += 1
-				if steps >= TREE_SCAN_YIELD_STEP then
-					steps = 0
-					task.wait()
-				end
-				if desc and desc.Parent and not nextSet[desc] and isTreeKillAuraCandidate(desc) then
-					nextSet[desc] = true
-					table.insert(nextCache, desc)
-				end
-			end
+		while getgenv().TreeKillAuraActive do
+			pcall(function()
+				refreshTreeKillAuraCache(false)
+			end)
+			task.wait(TREE_CACHE_INTERVAL)
 		end
-
-		if getgenv().TreeKillAuraActive then
-			treeCandidateCache = nextCache
-			treeCandidateSet = nextSet
-		end
-		treeScanInProgress = false
+		treeScannerRunning = false
 	end)
 end
 
-local function bindTreeCandidateWatchers()
-	clearTreeWatchers()
-	local roots = getTreeSearchRoots()
-	for _, root in ipairs(roots) do
-		table.insert(treeWatchConns, root.DescendantAdded:Connect(function(desc)
-			if getgenv().TreeKillAuraActive and desc and desc:IsA("Model") then
-				addTreeModelToCache(desc)
-			end
-		end))
+local function getNearestTreeKillAuraTargets(originPos, maxDist, maxCount)
+	local pool = cachedTreeTargets
+	if #pool == 0 then
+		return {}
 	end
-end
-
-local function getAllTreesInRange(originPos, maxDist, maxCount)
-	local now = os.clock()
-	if #treeCandidateCache == 0 or (now - lastTreeScanTime) >= TREE_SCAN_INTERVAL then
-		refreshTreeCandidateCacheAsync()
-	end
-
 	local found = {}
 	local sqMaxDist = maxDist * maxDist
-	local aliveCache = {}
-	local aliveSet = setmetatable({}, { __mode = "k" })
 
-	for i = 1, #treeCandidateCache do
-		local model = treeCandidateCache[i]
-		if model and model.Parent and not aliveSet[model] then
-			aliveSet[model] = true
-			table.insert(aliveCache, model)
+	for _, model in ipairs(pool) do
+		if model and model.Parent then
 			local cf = getTreeKillAuraPivotCFrame(model)
 			if cf then
-				local dx = cf.Position.X - originPos.X
-				local dy = cf.Position.Y - originPos.Y
-				local dz = cf.Position.Z - originPos.Z
-				local sqDist = dx * dx + dy * dy + dz * dz
+				local delta = cf.Position - originPos
+				local sqDist = delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z
 				if sqDist <= sqMaxDist then
-					local angle360 = math.deg(math.atan2(dz, dx)) % 360
-					table.insert(found, { model = model, cf = cf, sqDist = sqDist, angle360 = angle360 })
+					table.insert(found, { model = model, cf = cf, dist = math.sqrt(sqDist) })
 				end
 			end
 		end
-	end
-
-	treeCandidateCache = aliveCache
-	treeCandidateSet = aliveSet
-
-	-- Quét 360 độ quanh tâm người chơi: chia đều vùng góc 360° rồi sắp xếp theo khoảng cách
-	local limit = math.max(1, math.floor(tonumber(maxCount) or TREE_MAX_TARGETS))
-	if #found > limit then
-		local sectorBuckets = {}
-		for b = 1, limit do
-			sectorBuckets[b] = {}
-		end
-		local sectorSpan = 360 / limit
-		for _, entry in ipairs(found) do
-			local bucketIdx = math.clamp(math.floor((entry.angle360 or 0) / sectorSpan) + 1, 1, limit)
-			table.insert(sectorBuckets[bucketIdx], entry)
-		end
-		for b = 1, limit do
-			table.sort(sectorBuckets[b], function(a, bEntry)
-				return a.sqDist < bEntry.sqDist
-			end)
-		end
-
-		local selected = {}
-		local pickedSet = {}
-		for b = 1, limit do
-			if #sectorBuckets[b] > 0 and #selected < limit then
-				local chosen = sectorBuckets[b][1]
-				pickedSet[chosen.model] = true
-				table.insert(selected, chosen)
-			end
-		end
-		if #selected < limit then
-			table.sort(found, function(a, b)
-				return a.sqDist < b.sqDist
-			end)
-			for _, entry in ipairs(found) do
-				if not pickedSet[entry.model] then
-					pickedSet[entry.model] = true
-					table.insert(selected, entry)
-					if #selected >= limit then
-						break
-					end
-				end
-			end
-		end
-		found = selected
 	end
 
 	table.sort(found, function(a, b)
-		return a.sqDist < b.sqDist
+		return a.dist < b.dist
 	end)
 
-	return found
+	local result = {}
+	for i = 1, math.min(#found, maxCount) do
+		table.insert(result, found[i])
+	end
+	return result
 end
 
 local function buildTreeNearHitCFrame(treeCf, hrp)
@@ -1276,47 +1173,17 @@ local function buildTreeNearHitCFrame(treeCf, hrp)
 	return CFrame.lookAt(hitPos, treeCf.Position)
 end
 
-local function dispatchTreeHit(dmgRemote, axeObj, hrp, entry)
-	if not entry or not entry.model or not entry.model.Parent or treeInFlightCalls >= TREE_MAX_INFLIGHT then
-		return
-	end
-	local dmgId = nextTreeDamageId()
-	local hitCf = buildTreeNearHitCFrame(entry.cf, hrp)
-	local modelRef = entry.model
-	treeInFlightCalls += 1
-	task.spawn(function()
-		pcall(function()
-			dmgRemote:InvokeServer(
-				modelRef,
-				axeObj,
-				dmgId,
-				hitCf,
-				false
-			)
-		end)
-		treeInFlightCalls = math.max(0, treeInFlightCalls - 1)
-	end)
-end
-
 local function setTreeKillAura(state)
 	getgenv().TreeKillAuraActive = (state == true)
 	if type(refreshAllFloatingButtons) == "function" then
 		refreshAllFloatingButtons()
 	end
-	if getgenv().TreeKillAuraActive then
-		cachedTreeDmgRemote = nil
-		cachedTreeEquipRemote = nil
-		cachedTreeAxeObj = nil
-		table.clear(treeCandidateCache)
-		treeCandidateSet = setmetatable({}, { __mode = "k" })
-		lastTreeScanTime = 0
-		treeTargetCursor = 1
-		bindTreeCandidateWatchers()
-		refreshTreeCandidateCacheAsync()
-		if not treeKillAuraRunning then
-			treeKillAuraRunning = true
-			task.spawn(function()
-				while getgenv().TreeKillAuraActive do
+	if getgenv().TreeKillAuraActive and not treeKillAuraRunning then
+		treeKillAuraRunning = true
+		startTreeCacheWorker()
+		task.spawn(function()
+			while getgenv().TreeKillAuraActive do
+				pcall(function()
 					if treeInFlightCalls < TREE_MAX_INFLIGHT then
 						local char = LocalPlayer.Character
 						local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -1325,57 +1192,40 @@ local function setTreeKillAura(state)
 							local axeObj = findTreeAxeObj()
 							if axeObj then
 								fakeEquipTreeAxe(equipRemote, axeObj)
-								local activeRange = tonumber(getgenv().TreeKillAuraRadius) or TREE_MAX_RANGE
-								local activeMaxTrees = math.max(1, math.floor(tonumber(getgenv().TreeKillAuraMaxTrees) or TREE_MAX_TARGETS))
-								local targets = getAllTreesInRange(hrp.Position, activeRange, activeMaxTrees)
-								local nTargets = #targets
-								if nTargets > 0 then
-									if treeTargetCursor > nTargets then
-										treeTargetCursor = 1
+								local targets = getNearestTreeKillAuraTargets(hrp.Position, TREE_MAX_RANGE, TREE_MAX_TARGETS)
+								for _, entry in ipairs(targets) do
+									if not getgenv().TreeKillAuraActive then
+										break
 									end
-									local availableSlots = TREE_MAX_INFLIGHT - treeInFlightCalls
-									local toSend = math.min(nTargets, activeMaxTrees, TREE_BATCH_LIMIT, availableSlots)
-									for _ = 1, toSend do
-										if not getgenv().TreeKillAuraActive or treeInFlightCalls >= TREE_MAX_INFLIGHT then
-											break
-										end
-										if treeTargetCursor > nTargets then
-											treeTargetCursor = 1
-										end
-										local entry = targets[treeTargetCursor]
-										treeTargetCursor += 1
-										if entry then
-											dispatchTreeHit(dmgRemote, axeObj, hrp, entry)
-										end
+									if treeInFlightCalls >= TREE_MAX_INFLIGHT then
+										break
+									end
+									if entry.model and entry.model.Parent then
+										local dmgId = nextTreeDamageId()
+										local hitCf = buildTreeNearHitCFrame(entry.cf, hrp)
+										treeInFlightCalls += 1
+										task.spawn(function()
+											pcall(function()
+												dmgRemote:InvokeServer(
+													entry.model,
+													axeObj,
+													dmgId,
+													hitCf,
+													false
+												)
+											end)
+											treeInFlightCalls = math.max(0, treeInFlightCalls - 1)
+										end)
 									end
 								end
 							end
 						end
 					end
-					if TREE_LOOP_DELAY > 0 then
-						task.wait(TREE_LOOP_DELAY)
-					else
-						RunService.Heartbeat:Wait()
-					end
-				end
-				clearTreeWatchers()
-				table.clear(treeCandidateCache)
-				treeCandidateSet = setmetatable({}, { __mode = "k" })
-				cachedTreeDmgRemote = nil
-				cachedTreeEquipRemote = nil
-				cachedTreeAxeObj = nil
-				treeInFlightCalls = 0
-				treeKillAuraRunning = false
-			end)
-		end
-	else
-		clearTreeWatchers()
-		table.clear(treeCandidateCache)
-		treeCandidateSet = setmetatable({}, { __mode = "k" })
-		cachedTreeDmgRemote = nil
-		cachedTreeEquipRemote = nil
-		cachedTreeAxeObj = nil
-		treeInFlightCalls = 0
+				end)
+				task.wait(TREE_LOOP_DELAY)
+			end
+			treeKillAuraRunning = false
+		end)
 	end
 end
 
@@ -1400,7 +1250,7 @@ local function isSaplingItem(item)
     return false
 end
 
-safeCall(Tabs.Main, "Section", { Title = "Kill Aura (Tối Đa 200)" })
+safeCall(Tabs.Main, "Section", { Title = "Kill Aura (Tối Đa 150)" })
 
 safeCall(Tabs.Main, "Toggle", {
     Title = "Bật Kill Aura",
@@ -1412,7 +1262,7 @@ safeCall(Tabs.Main, "Toggle", {
 
 safeCall(Tabs.Main, "Slider", {
     Title = "Bán Kính Kill Aura",
-    Value = { Min = 0, Max = 200, Default = 200 },
+    Value = { Min = 0, Max = 150, Default = 100 },
     Step = 1,
     Callback = function(val)
         setKillAuraRadius(val)
@@ -1420,7 +1270,7 @@ safeCall(Tabs.Main, "Slider", {
 })
 
 safeCall(Tabs.Main, "Toggle", {
-    Title = "Bật Kill Aura Cây (360° - 90 - 4 Cây)",
+    Title = "Bật Kill Aura Cây",
     Default = false,
     Callback = function(state)
         setTreeKillAura(state)
@@ -3428,7 +3278,8 @@ function KhacTab:Init(root)
 	end)
 
 	khacFeature("FixLag", function(m)
-		local alive = true
+		local log, alive = {}, true
+		local seenObjs = setmetatable({}, { __mode = "k" })
 		local snap = {
 			terrainWaterWaveSize = nil,
 			terrainWaterWaveSpeed = nil,
@@ -3443,17 +3294,15 @@ function KhacTab:Init(root)
 			technology = nil,
 			physicsSteppingMethod = nil,
 			maxParticles = nil,
-			qualityLevel = nil,
 		}
+
+		local function recordProp(obj, prop, oldVal)
+			log[#log + 1] = { obj, prop, oldVal }
+		end
 
 		local function applyGraphicsReductionConfig()
 			pcall(function()
 				local r = settings().Rendering
-				if snap.qualityLevel == nil then
-					snap.qualityLevel = r.QualityLevel
-				end
-				r.QualityLevel = Enum.QualityLevel.Level01
-
 				if snap.meshPartDetailLevel == nil and Enum.MeshPartDetailLevel then
 					snap.meshPartDetailLevel = r.MeshPartDetailLevel
 				end
@@ -3515,15 +3364,21 @@ function KhacTab:Init(root)
 					end
 				end)
 				for _, child in ipairs(Lighting:GetChildren()) do
-					if child:IsA("PostEffect") then
-						child.Enabled = false
-					elseif child:IsA("Atmosphere") then
-						child.Density = 0
-						child.Haze = 0
+					if child:IsA("PostEffect") or child:IsA("Atmosphere") or child:IsA("Sky") then
+						if child:IsA("PostEffect") and child.Enabled then
+							recordProp(child, "Enabled", true)
+							child.Enabled = false
+						elseif child:IsA("Atmosphere") then
+							recordProp(child, "Density", child.Density)
+							recordProp(child, "Haze", child.Haze)
+							child.Density = 0
+							child.Haze = 0
+						end
 					end
 				end
 				for _, desc in ipairs(Lighting:GetDescendants()) do
-					if desc:IsA("PostEffect") then
+					if desc:IsA("PostEffect") and desc.Enabled then
+						recordProp(desc, "Enabled", true)
 						desc.Enabled = false
 					end
 				end
@@ -3532,16 +3387,22 @@ function KhacTab:Init(root)
 
 		local function reduceObjectGraphics(o)
 			if not alive or not o or not o.Parent then return end
+			if seenObjs[o] then return end
+			seenObjs[o] = true
 
 			if o:IsA("ParticleEmitter") or o:IsA("Trail") or o:IsA("Beam") or o:IsA("Smoke")
 				or o:IsA("Fire") or o:IsA("Sparkles") or o:IsA("PostEffect")
 				or o:IsA("Explosion") or o:IsA("Highlight") then
 				if o.Enabled then
+					recordProp(o, "Enabled", true)
 					o.Enabled = false
 				end
 				pcall(function()
 					if o:IsA("ParticleEmitter") then
-						o.Rate = 0
+						if o.Rate > 0 then
+							recordProp(o, "Rate", o.Rate)
+							o.Rate = 0
+						end
 						o.Lifetime = NumberRange.new(0.01, 0.01)
 					elseif o:IsA("Trail") or o:IsA("Beam") then
 						o.Lifetime = NumberRange.new(0.01, 0.01)
@@ -3549,6 +3410,7 @@ function KhacTab:Init(root)
 				end)
 			elseif o:IsA("PointLight") or o:IsA("SpotLight") or o:IsA("SurfaceLight") then
 				if o.Enabled then
+					recordProp(o, "Enabled", true)
 					o.Enabled = false
 				end
 				pcall(function()
@@ -3556,6 +3418,7 @@ function KhacTab:Init(root)
 				end)
 			elseif o:IsA("Decal") or o:IsA("Texture") then
 				if o.Transparency ~= 1 then
+					recordProp(o, "Transparency", o.Transparency)
 					o.Transparency = 1
 				end
 			elseif o:IsA("SurfaceAppearance") then
@@ -3564,84 +3427,75 @@ function KhacTab:Init(root)
 				end)
 			elseif o:IsA("BillboardGui") or o:IsA("SurfaceGui") then
 				if o.Enabled then
+					recordProp(o, "Enabled", true)
 					o.Enabled = false
 				end
 			elseif o:IsA("MeshPart") then
 				pcall(function()
 					if o.TextureID ~= "" then
+						recordProp(o, "TextureID", o.TextureID)
 						o.TextureID = ""
 					end
 				end)
 				pcall(function()
 					if Enum.RenderFidelity and Enum.RenderFidelity.Performance and o.RenderFidelity ~= Enum.RenderFidelity.Performance then
+						recordProp(o, "RenderFidelity", o.RenderFidelity)
 						o.RenderFidelity = Enum.RenderFidelity.Performance
 					end
 				end)
 				if o.CastShadow then
+					recordProp(o, "CastShadow", true)
 					o.CastShadow = false
 				end
 				pcall(function()
 					if o.Material ~= Enum.Material.SmoothPlastic and o.Material ~= Enum.Material.Plastic then
+						recordProp(o, "Material", o.Material)
 						o.Material = Enum.Material.SmoothPlastic
 					end
 				end)
 			elseif o:IsA("UnionOperation") then
 				pcall(function()
 					if o.UsePartColor == false then
+						recordProp(o, "UsePartColor", false)
 						o.UsePartColor = true
 					end
 				end)
 				pcall(function()
 					if Enum.RenderFidelity and Enum.RenderFidelity.Performance and o.RenderFidelity ~= Enum.RenderFidelity.Performance then
+						recordProp(o, "RenderFidelity", o.RenderFidelity)
 						o.RenderFidelity = Enum.RenderFidelity.Performance
 					end
 				end)
 				if o.CastShadow then
+					recordProp(o, "CastShadow", true)
 					o.CastShadow = false
 				end
 				pcall(function()
 					if o.Material ~= Enum.Material.SmoothPlastic and o.Material ~= Enum.Material.Plastic then
+						recordProp(o, "Material", o.Material)
 						o.Material = Enum.Material.SmoothPlastic
 					end
 				end)
 			elseif o:IsA("BasePart") then
 				if o.CastShadow then
+					recordProp(o, "CastShadow", true)
 					o.CastShadow = false
 				end
 				pcall(function()
 					if o.Material ~= Enum.Material.SmoothPlastic and o.Material ~= Enum.Material.Plastic then
+						recordProp(o, "Material", o.Material)
 						o.Material = Enum.Material.SmoothPlastic
 					end
 				end)
 			end
 		end
 
-		local function clearLagCache()
-			pcall(function()
-				if type(collectgarbage) == "function" then
-					collectgarbage("collect")
-				end
-			end)
-			pcall(function()
-				local debris = game:GetService("Debris")
-				if debris then
-					for _, child in ipairs(debris:GetChildren()) do
-						pcall(function() child:Destroy() end)
-					end
-				end
-			end)
-			pcall(function()
-				local tempFolder = Workspace:FindFirstChild("Debris") or Workspace:FindFirstChild("Effects")
-				if tempFolder then
-					for _, child in ipairs(tempFolder:GetChildren()) do
-						pcall(function() child:Destroy() end)
-					end
-				end
-			end)
-		end
-
+		local q
+		pcall(function()
+			q = settings().Rendering.QualityLevel
+			settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+		end)
 		applyGraphicsReductionConfig()
-		clearLagCache()
 
 		local scanQueue = {}
 		local scanIndex = 1
@@ -3651,25 +3505,26 @@ function KhacTab:Init(root)
 			if not alive or not root or not root.Parent then return end
 			for _, o in ipairs(root:GetDescendants()) do
 				if not alive then return end
-				scanQueue[#scanQueue + 1] = o
+				if not seenObjs[o] then
+					scanQueue[#scanQueue + 1] = o
+				end
 			end
 			if not scanningBatch then
 				scanningBatch = true
 				task.spawn(function()
 					while alive and scanIndex <= #scanQueue do
 						local stepCount = 0
-						while alive and scanIndex <= #scanQueue and stepCount < 350 do
+						while alive and scanIndex <= #scanQueue and stepCount < 250 do
 							local item = scanQueue[scanIndex]
 							scanIndex += 1
 							stepCount += 1
 							reduceObjectGraphics(item)
 						end
-						if scanIndex > 2048 then
+						if scanIndex > 4000 then
 							local rem = {}
 							for i = scanIndex, #scanQueue do
 								rem[#rem + 1] = scanQueue[i]
 							end
-							table.clear(scanQueue)
 							scanQueue = rem
 							scanIndex = 1
 						end
@@ -3715,7 +3570,6 @@ function KhacTab:Init(root)
 			recheckAcc += dt
 			if recheckAcc >= 4 then
 				recheckAcc = 0
-				clearLagCache()
 				pcall(function()
 					settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
 					if Lighting.GlobalShadows then
@@ -3728,10 +3582,15 @@ function KhacTab:Init(root)
 		m:Add(function()
 			alive = false
 			table.clear(scanQueue)
-			clearLagCache()
-			if snap.qualityLevel ~= nil then
-				pcall(function() settings().Rendering.QualityLevel = snap.qualityLevel end)
+			table.clear(seenObjs)
+			for i = #log, 1, -1 do
+				local r = log[i]
+				if r[1] and r[1].Parent then
+					pcall(function() r[1][r[2]] = r[3] end)
+				end
 			end
+			table.clear(log)
+			if q then pcall(function() settings().Rendering.QualityLevel = q end) end
 			pcall(function()
 				local r = settings().Rendering
 				if snap.meshPartDetailLevel ~= nil then r.MeshPartDetailLevel = snap.meshPartDetailLevel end
