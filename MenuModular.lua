@@ -1,4 +1,12 @@
--- Script Việt Hoá bởi Hoàng Kim Moder (Đã tối ưu & sửa lỗi hiển thị Menu trên Delta Roblox VNG)
+-- Script Việt Hoá bởi Hoàng Kim Moder (Đã thêm bộ chẩn đoán lỗi & ép hiển thị GUI trên Delta VNG)
+
+local function safeLog(msg)
+    pcall(function()
+        print("[HKM_DEBUG] " .. tostring(msg))
+    end)
+end
+
+safeLog("Bắt đầu chạy script...")
 
 local function fetchRawUrl(url)
     local reqFn = (type(request) == "function" and request)
@@ -55,6 +63,7 @@ local function loadWindUI()
             if type(fn) == "function" then
                 local runOk, lib = pcall(fn)
                 if runOk and type(lib) == "table" and type(lib.CreateWindow) == "function" then
+                    safeLog("Tải thành công WindUI từ: " .. url)
                     return lib
                 else
                     warn("[WindUI] runtime err:", tostring(lib))
@@ -66,12 +75,22 @@ local function loadWindUI()
             warn("[WindUI] fetch failed:", url)
         end
     end
+    safeLog("Không tải được WindUI từ mọi URL.")
     return nil
 end
 
 local Players = game:GetService("Players")
-local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
-local PlayerGui = LocalPlayer:WaitForChild("PlayerGui", 15)
+local LocalPlayer = Players.LocalPlayer
+if not LocalPlayer then
+    local elapsed = 0
+    while not Players.LocalPlayer and elapsed < 10 do
+        task.wait(0.2)
+        elapsed += 0.2
+    end
+    LocalPlayer = Players.LocalPlayer
+end
+
+local PlayerGui = LocalPlayer and (LocalPlayer:FindFirstChild("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 10))
 local StarterGui = game:GetService("StarterGui")
 local CoreGui = game:GetService("CoreGui")
 local RunService = game:GetService("RunService")
@@ -88,8 +107,10 @@ local function getActiveCamera()
     return Camera
 end
 
-Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
-    Camera = Workspace.CurrentCamera
+pcall(function()
+    Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+        Camera = Workspace.CurrentCamera
+    end)
 end)
 
 local function notifyMenuStatus(title, text)
@@ -106,7 +127,7 @@ local function isGuiParentAccessible(p)
     if not p or typeof(p) ~= "Instance" then
         return false
     end
-    if p == PlayerGui then
+    if PlayerGui and p == PlayerGui then
         return true
     end
     local ok = pcall(function()
@@ -134,7 +155,9 @@ local function getSafeGuiParents()
         end
     end)
 
-    addParent(PlayerGui)
+    if PlayerGui then
+        addParent(PlayerGui)
+    end
 
     pcall(function()
         if type(gethiddenui) == "function" then
@@ -146,14 +169,13 @@ local function getSafeGuiParents()
         addParent(CoreGui)
     end)
 
-    if #parents == 0 and PlayerGui then
-        table.insert(parents, PlayerGui)
-    end
-
     return parents
 end
 
 local function resolvePrimaryGuiParent()
+    if PlayerGui and isGuiParentAccessible(PlayerGui) then
+        return PlayerGui
+    end
     local safeParents = getSafeGuiParents()
     for _, p in ipairs(safeParents) do
         if p ~= CoreGui then
@@ -170,6 +192,59 @@ local FallbackTabButtonsFrame = nil
 local FallbackContentFrame = nil
 local FallbackTabPages = {}
 local FallbackActiveTab = nil
+local DebugStatusLabel = nil
+
+local function setDebugText(txt)
+    safeLog(txt)
+    if DebugStatusLabel and DebugStatusLabel.Parent then
+        pcall(function()
+            DebugStatusLabel.Text = "HKM: " .. tostring(txt)
+        end)
+    end
+end
+
+local function mountEmergencyHud()
+    local parent = resolvePrimaryGuiParent()
+    if not parent then
+        safeLog("CẢNH BÁO: Không tìm thấy parent hợp lệ cho GUI.")
+        return
+    end
+    if parent:FindFirstChild("HoangKimEmergencyHud") then
+        return
+    end
+    pcall(function()
+        local hud = Instance.new("ScreenGui")
+        hud.Name = "HoangKimEmergencyHud"
+        hud.ResetOnSpawn = false
+        hud.IgnoreGuiInset = true
+        hud.DisplayOrder = 999
+        hud.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+        hud.Parent = parent
+
+        local badge = Instance.new("TextLabel")
+        badge.Name = "DebugBadge"
+        badge.Size = UDim2.fromOffset(250, 26)
+        badge.Position = UDim2.fromOffset(14, 14)
+        badge.BackgroundColor3 = Color3.fromRGB(20, 24, 34)
+        badge.BackgroundTransparency = 0.15
+        badge.Font = Enum.Font.GothamBold
+        badge.TextSize = 11
+        badge.TextColor3 = Color3.fromRGB(130, 255, 175)
+        badge.TextXAlignment = Enum.TextXAlignment.Left
+        badge.Text = "HKM: Đang khởi tạo..."
+        badge.Active = true
+        badge.Draggable = true
+        badge.Parent = hud
+
+        local bc = Instance.new("UICorner")
+        bc.CornerRadius = UDim.new(0, 6)
+        bc.Parent = badge
+
+        DebugStatusLabel = badge
+    end)
+end
+
+mountEmergencyHud()
 
 local function forceShowAllMenuGuis()
     pcall(function()
@@ -206,7 +281,7 @@ local function forceShowAllMenuGuis()
 
     if FallbackGui and FallbackGui:IsA("ScreenGui") then
         FallbackGui.Enabled = true
-        FallbackGui.DisplayOrder = math.max(FallbackGui.DisplayOrder or 0, 500)
+        FallbackGui.DisplayOrder = math.max(FallbackGui.DisplayOrder or 0, 520)
     end
     if FallbackMainFrame and FallbackMainFrame.Parent then
         FallbackMainFrame.Visible = true
@@ -226,6 +301,10 @@ local function ensureFallbackMenu()
     end
 
     local parent = resolvePrimaryGuiParent()
+    if not parent then
+        setDebugText("Lỗi: Không có GUI parent")
+        return false
+    end
 
     local oldFb = parent:FindFirstChild("HoangKimFallbackMenuGui")
     if oldFb then oldFb:Destroy() end
@@ -240,8 +319,8 @@ local function ensureFallbackMenu()
 
     local frame = Instance.new("Frame")
     frame.Name = "Window"
-    frame.Size = UDim2.fromOffset(500, 340)
-    frame.Position = UDim2.new(0.5, -250, 0.5, -170)
+    frame.Size = UDim2.fromOffset(480, 320)
+    frame.Position = UDim2.new(0.5, -240, 0.5, -160)
     frame.BackgroundColor3 = Color3.fromRGB(22, 24, 34)
     frame.BorderSizePixel = 0
     frame.Active = true
@@ -269,7 +348,7 @@ local function ensureFallbackMenu()
     titleLbl.Position = UDim2.fromOffset(12, 0)
     titleLbl.BackgroundTransparency = 1
     titleLbl.Font = Enum.Font.GothamBold
-    titleLbl.TextSize = 14
+    titleLbl.TextSize = 13
     titleLbl.TextXAlignment = Enum.TextXAlignment.Left
     titleLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
     titleLbl.Text = "HOÀNG KIM MODER (MENU DỰ PHÒNG)"
@@ -290,7 +369,7 @@ local function ensureFallbackMenu()
     end)
 
     local leftBar = Instance.new("ScrollingFrame")
-    leftBar.Size = UDim2.new(0, 126, 1, -42)
+    leftBar.Size = UDim2.new(0, 122, 1, -42)
     leftBar.Position = UDim2.fromOffset(6, 40)
     leftBar.BackgroundColor3 = Color3.fromRGB(27, 30, 42)
     leftBar.ScrollBarThickness = 3
@@ -303,8 +382,8 @@ local function ensureFallbackMenu()
     leftLayout.Parent = leftBar
 
     local rightArea = Instance.new("Frame")
-    rightArea.Size = UDim2.new(1, -142, 1, -42)
-    rightArea.Position = UDim2.fromOffset(136, 40)
+    rightArea.Size = UDim2.new(1, -138, 1, -42)
+    rightArea.Position = UDim2.fromOffset(132, 40)
     rightArea.BackgroundColor3 = Color3.fromRGB(25, 28, 39)
     rightArea.Parent = frame
 
@@ -316,7 +395,7 @@ local function ensureFallbackMenu()
     local reopenBtn = Instance.new("TextButton")
     reopenBtn.Name = "HKM_ReopenMenuBtn"
     reopenBtn.Size = UDim2.fromOffset(112, 34)
-    reopenBtn.Position = UDim2.fromOffset(16, 120)
+    reopenBtn.Position = UDim2.fromOffset(16, 52)
     reopenBtn.BackgroundColor3 = Color3.fromRGB(40, 45, 64)
     reopenBtn.Font = Enum.Font.GothamBold
     reopenBtn.TextSize = 11
@@ -334,6 +413,7 @@ local function ensureFallbackMenu()
         frame.Visible = not frame.Visible
     end)
 
+    setDebugText("Fallback Menu đã hiển thị")
     return true
 end
 
@@ -531,9 +611,11 @@ local function safeCreateTab(title, icon)
     return fbPage or dummyTab
 end
 
+setDebugText("Đang tải WindUI...")
 local WindUI = loadWindUI()
 
 if WindUI then
+    setDebugText("Đang tạo cửa sổ WindUI...")
     local okWin, winRes = pcall(function()
         return WindUI:CreateWindow({
             Folder = "HoangKimModer",
@@ -547,6 +629,7 @@ if WindUI then
     end)
     if okWin and winRes and type(winRes.Tab) == "function" then
         Window = winRes
+        setDebugText("WindUI Window sẵn sàng")
         task.defer(forceShowAllMenuGuis)
     else
         warn("[WindUI] CreateWindow err or invalid window:", tostring(winRes))
@@ -554,11 +637,11 @@ if WindUI then
         notifyMenuStatus("HOÀNG KIM MODER", "Đang dùng Menu Dự Phòng (Delta VNG).")
     end
 else
-    warn("[WindUI] Không tải được thư viện WindUI từ mọi nguồn.")
     ensureFallbackMenu()
     notifyMenuStatus("HOÀNG KIM MODER", "Không tải được WindUI. Đang bật Menu Dự Phòng.")
 end
 
+setDebugText("Đang tạo các Tab...")
 local Tabs = {
     Main = safeCreateTab("Main", "star"),
     AutoDays = safeCreateTab("Auto Farm", "sun"),
@@ -569,8 +652,8 @@ local Tabs = {
     AutoEquip = safeCreateTab("Auto Trang Bị", "shield"),
     OnOff = safeCreateTab("floating", "toggle-right")
 }
+setDebugText("Hoàn tất tạo Tab")
 
--- Đảm bảo sau khi tạo xong toàn bộ Tab, menu luôn được bật hiển thị rõ ràng
 task.defer(function()
     forceShowAllMenuGuis()
     task.wait(0.35)
@@ -597,7 +680,7 @@ local FeatureControllers = {}
 local FloatingRegistry = {}
 local primaryGuiParent = resolvePrimaryGuiParent()
 
-local existingFloatGui = primaryGuiParent:FindFirstChild("HoangKimFloatingButtonsGui") or PlayerGui:FindFirstChild("HoangKimFloatingButtonsGui")
+local existingFloatGui = primaryGuiParent and (primaryGuiParent:FindFirstChild("HoangKimFloatingButtonsGui") or (PlayerGui and PlayerGui:FindFirstChild("HoangKimFloatingButtonsGui")))
 if existingFloatGui then
     existingFloatGui:Destroy()
 end
@@ -608,7 +691,9 @@ FloatingGui.ResetOnSpawn = false
 FloatingGui.IgnoreGuiInset = true
 FloatingGui.DisplayOrder = 250
 FloatingGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-FloatingGui.Parent = primaryGuiParent
+if primaryGuiParent then
+    FloatingGui.Parent = primaryGuiParent
+end
 
 local function makeFreeDraggable(guiObject, onFinishDrag)
     local dragging = false
@@ -822,9 +907,9 @@ end
 local function getCachedPlayerBody()
     local now = os.clock()
     if GlobalMenuCache.hrp and GlobalMenuCache.hrp.Parent and GlobalMenuCache.hum and GlobalMenuCache.hum.Parent and (now - GlobalMenuCache.charTime) < 0.1 then
-        return LocalPlayer.Character, GlobalMenuCache.hrp, GlobalMenuCache.hum
+        return LocalPlayer and LocalPlayer.Character, GlobalMenuCache.hrp, GlobalMenuCache.hum
     end
-    local c = LocalPlayer.Character
+    local c = LocalPlayer and LocalPlayer.Character
     if not c then
         return nil, nil, nil
     end
@@ -860,7 +945,7 @@ local function godNotify(title, text)
 end
 
 local function hookHum(char)
-    local hum = char:FindFirstChildOfClass("Humanoid")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
     if hum and hookfunction then
         pcall(function()
             hookfunction(hum.TakeDamage, function() end)
@@ -927,10 +1012,12 @@ local function setNpcGodMode(state, showNotify)
         godActive = true
         disconnectCharListeners()
 
-        if LocalPlayer.Character then
+        if LocalPlayer and LocalPlayer.Character then
             hookHum(LocalPlayer.Character)
         end
-        table.insert(godHumConns, LocalPlayer.CharacterAdded:Connect(hookHum))
+        if LocalPlayer then
+            table.insert(godHumConns, LocalPlayer.CharacterAdded:Connect(hookHum))
+        end
 
         if shouldNotify and not wasAlreadyOn then
             godNotify("God Mode", "NPC + Projectile damage blocked.")
@@ -949,11 +1036,13 @@ local function isNpcGodModeActive()
     return godActive
 end
 
-LocalPlayer.CharacterAdded:Connect(function(char)
-    if godActive then
-        hookHum(char)
-    end
-end)
+if LocalPlayer then
+    LocalPlayer.CharacterAdded:Connect(function(char)
+        if godActive then
+            hookHum(char)
+        end
+    end)
+end
 
 -- =========================================================
 -- MODULE: ALL MOD IM (TẮT HOẠT ĐỘNG MOD + ĐỨNG YÊN + BẤT ĐỘNG - TỐI ƯU CHỐNG LAG)
@@ -993,7 +1082,7 @@ local function disconnectAllModImListeners()
 end
 
 local function isMobOrNpcModel(model)
-    if not model or not model:IsA("Model") or model == LocalPlayer.Character then
+    if not model or not model:IsA("Model") or (LocalPlayer and model == LocalPlayer.Character) then
         return false
     end
     if Players:GetPlayerFromCharacter(model) then
@@ -1224,9 +1313,6 @@ end
 -- =========================================================
 -- TAB CHÍNH (GODMODE NPC TRÊN FARM CÂY)
 -- =========================================================
--- =================================================================
--- KILL AURA (ĐỘC LẬP - TỐI ĐA 150 - KHÔNG ID CỐ ĐỊNH - KHÔNG ƯU TIÊN)
--- =================================================================
 local killAuraRemoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents") or ReplicatedStorage:WaitForChild("RemoteEvents", 10)
 local KillAuraToolDamageObject = killAuraRemoteEvents and (killAuraRemoteEvents:FindFirstChild("ToolDamageObject") or killAuraRemoteEvents:WaitForChild("ToolDamageObject", 10))
 local KillAuraEquipItemHandle = killAuraRemoteEvents and (killAuraRemoteEvents:FindFirstChild("EquipItemHandle") or killAuraRemoteEvents:WaitForChild("EquipItemHandle", 10))
@@ -1300,9 +1386,9 @@ local function getAnyKillAuraToolNoId()
 	end
 	lastKillAuraToolScanTime = now
 	local containers = {
-		LocalPlayer:FindFirstChild("Inventory"),
-		LocalPlayer:FindFirstChild("Backpack"),
-		LocalPlayer.Character,
+		LocalPlayer and LocalPlayer:FindFirstChild("Inventory"),
+		LocalPlayer and LocalPlayer:FindFirstChild("Backpack"),
+		LocalPlayer and LocalPlayer.Character,
 	}
 	for _, container in ipairs(containers) do
 		if container then
@@ -1483,9 +1569,9 @@ local function findTreeAxeObj()
 	end
 	lastTreeAxeScanTime = now
 	local containers = {
-		LocalPlayer:FindFirstChild("Inventory"),
-		LocalPlayer:FindFirstChild("Backpack"),
-		LocalPlayer.Character,
+		LocalPlayer and LocalPlayer:FindFirstChild("Inventory"),
+		LocalPlayer and LocalPlayer:FindFirstChild("Backpack"),
+		LocalPlayer and LocalPlayer.Character,
 	}
 	for _, container in ipairs(containers) do
 		if container then
@@ -2138,7 +2224,7 @@ local function findNearestFoodItem()
 end
 
 local function consumeInventoryFood()
-    local inventory = LocalPlayer:FindFirstChild("Inventory")
+    local inventory = LocalPlayer and LocalPlayer:FindFirstChild("Inventory")
     if not inventory then return end
     for foodName, enabled in pairs(getgenv().autoConsumeList) do
         if enabled then
@@ -2218,7 +2304,7 @@ local function getSack()
         return cachedSack
     end
     lastSackScanTime = now
-    local inv = LocalPlayer:FindFirstChild("Inventory")
+    local inv = LocalPlayer and LocalPlayer:FindFirstChild("Inventory")
     if not inv then
         cachedSack = nil
         return nil
@@ -2340,9 +2426,9 @@ end
 
 local function hasReviveItemInBag()
     local containers = {
-        LocalPlayer:FindFirstChild("Inventory"),
-        LocalPlayer:FindFirstChild("Backpack"),
-        LocalPlayer.Character,
+        LocalPlayer and LocalPlayer:FindFirstChild("Inventory"),
+        LocalPlayer and LocalPlayer:FindFirstChild("Backpack"),
+        LocalPlayer and LocalPlayer.Character,
     }
     for _, container in ipairs(containers) do
         if container then
@@ -2438,7 +2524,7 @@ local function collectFullMapReviveCandidates(force)
     local charsFolder = getCachedCharactersFolder()
     if charsFolder then
         for _, desc in ipairs(charsFolder:GetDescendants()) do
-            if not desc:IsDescendantOf(LocalPlayer.Character or script) then
+            if not desc:IsDescendantOf((LocalPlayer and LocalPlayer.Character) or script) then
                 tryAdd(desc)
             end
         end
@@ -2496,7 +2582,7 @@ end
 local function findAllDownedBodies()
     local found = {}
     local seen = {}
-    local selfBodyName = LocalPlayer.Name .. " Body"
+    local selfBodyName = (LocalPlayer and LocalPlayer.Name or "") .. " Body"
 
     local function tryBody(obj)
         if obj and obj.Parent and not seen[obj] and obj.Name ~= selfBodyName and obj.Name:sub(-5) == " Body" then
@@ -2595,7 +2681,7 @@ end
 local function bindDownedBodyFastWatcher()
     disconnectAutoReviveWatchers()
 
-    local selfBodyName = LocalPlayer.Name .. " Body"
+    local selfBodyName = (LocalPlayer and LocalPlayer.Name or "") .. " Body"
     local charsFolder = getCachedCharactersFolder()
     local watchTarget = charsFolder or Workspace
 
@@ -2709,7 +2795,7 @@ local function collectFullMapDiamondCandidates(force)
     if not force and #cachedDiamondList > 0 and (now - lastDiamondCacheTime) < 0.75 then
         local aliveList = {}
         for _, d in ipairs(cachedDiamondList) do
-            if typeof(d) == "Instance" and not d:IsDescendantOf(LocalPlayer.Character or script) then
+            if typeof(d) == "Instance" and not d:IsDescendantOf((LocalPlayer and LocalPlayer.Character) or script) then
                 table.insert(aliveList, d)
             end
         end
@@ -2724,7 +2810,7 @@ local function collectFullMapDiamondCandidates(force)
 
     local function tryAdd(obj)
         if typeof(obj) == "Instance" and not seen[obj] and tostring(obj.Name) == "Diamond" then
-            if obj:IsDescendantOf(LocalPlayer.Character or script) then
+            if obj:IsDescendantOf((LocalPlayer and LocalPlayer.Character) or script) then
                 return
             end
             seen[obj] = true
@@ -2864,9 +2950,9 @@ end
 
 local function hasEquipItemInBag(exactTarget)
     local containers = {
-        LocalPlayer:FindFirstChild("Inventory"),
-        LocalPlayer:FindFirstChild("Backpack"),
-        LocalPlayer.Character,
+        LocalPlayer and LocalPlayer:FindFirstChild("Inventory"),
+        LocalPlayer and LocalPlayer:FindFirstChild("Backpack"),
+        LocalPlayer and LocalPlayer.Character,
     }
     for _, container in ipairs(containers) do
         if container then
@@ -2934,7 +3020,7 @@ local function collectFullMapEquipCandidates(exactTarget)
     local charsFolder = getCachedCharactersFolder()
     if charsFolder then
         for _, desc in ipairs(charsFolder:GetDescendants()) do
-            if not desc:IsDescendantOf(LocalPlayer.Character or script) then
+            if not desc:IsDescendantOf((LocalPlayer and LocalPlayer.Character) or script) then
                 tryAdd(desc)
             end
         end
@@ -3764,7 +3850,7 @@ function KhacNoClip:Set(reason, on)
 	if next(self.reasons) then
 		if not self.conn then
 			self.conn = RunService.Stepped:Connect(function()
-				local c = LocalPlayer.Character
+				local c = LocalPlayer and LocalPlayer.Character
 				if not c then return end
 				for _, p in ipairs(c:GetDescendants()) do
 					if p:IsA("BasePart") then
@@ -3787,7 +3873,7 @@ end
 local function khacGroundY(hrp)
 	local rp = RaycastParams.new()
 	rp.FilterType = Enum.RaycastFilterType.Exclude
-	local fl = { LocalPlayer.Character }
+	local fl = { LocalPlayer and LocalPlayer.Character }
 	for _, x in ipairs(KhacRayIgnore) do fl[#fl + 1] = x end
 	rp.FilterDescendantsInstances = fl
 	local r = Workspace:Raycast(hrp.Position, Vector3.new(0, -1000, 0), rp)
@@ -4353,7 +4439,7 @@ function KhacTab:Init(root)
 			local charsFolder = getCachedCharactersFolder()
 			if hrp and charsFolder then
 				for _, model in ipairs(charsFolder:GetChildren()) do
-					if model:IsA("Model") and model ~= LocalPlayer.Character then
+					if model:IsA("Model") and (not LocalPlayer or model ~= LocalPlayer.Character) then
 						local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
 						if root and root:IsA("BasePart") then
 							local dist = (root.Position - hrp.Position).Magnitude
@@ -4388,24 +4474,26 @@ function KhacTab:Init(root)
 	end)
 
 	local khacCharFlags = { "Speed", "FlyAir", "FlyDron", "FlyDown", "NoClip", "JumpingAir", "PlayerBarrier" }
-	root:Add(LocalPlayer.CharacterAdded:Connect(function(char)
-		GlobalMenuCache.hrp = nil
-		GlobalMenuCache.hum = nil
-		GlobalMenuCache.charTime = 0
-		KhacNoClip.snap = {}
-		KhacState.Snap.fly_ps_FlyAir = nil
-		KhacState.Snap.fly_ps_FlyDron = nil
-		KhacState.Snap.fly_ps_FlyDown = nil
-		char:WaitForChild("HumanoidRootPart", 10)
-		char:WaitForChild("Humanoid", 10)
-		task.wait(0.2)
-		for _, f in ipairs(khacCharFlags) do
-			if KhacState:Get(f) then
-				KhacState:Set(f, false)
-				KhacState:Set(f, true)
+	if LocalPlayer then
+		root:Add(LocalPlayer.CharacterAdded:Connect(function(char)
+			GlobalMenuCache.hrp = nil
+			GlobalMenuCache.hum = nil
+			GlobalMenuCache.charTime = 0
+			KhacNoClip.snap = {}
+			KhacState.Snap.fly_ps_FlyAir = nil
+			KhacState.Snap.fly_ps_FlyDron = nil
+			KhacState.Snap.fly_ps_FlyDown = nil
+			char:WaitForChild("HumanoidRootPart", 10)
+			char:WaitForChild("Humanoid", 10)
+			task.wait(0.2)
+			for _, f in ipairs(khacCharFlags) do
+				if KhacState:Get(f) then
+					KhacState:Set(f, false)
+					KhacState:Set(f, true)
+				end
 			end
-		end
-	end))
+		end))
+	end
 end
 
 KhacTab.PageDef = {
@@ -4466,7 +4554,6 @@ end
 -- ĐĂNG KÝ NÚT NỔI & TAB ON/OFF CHO CÁC CHỨC NĂNG CÒN LẠI
 -- =========================================================
 local floatDefinitions = {
-    -- Main
     {
         id = "KillAura",
         label = "Kill Aura",
@@ -4544,8 +4631,6 @@ local floatDefinitions = {
         getState = function() return getgenv().AutoTakeDiamondsActive == true end,
         setState = function(state) setAutoTakeDiamonds(state == true) end
     },
-
-    -- Auto Farm
     {
         id = "AutoDays",
         label = "Cày Ngày",
@@ -4562,8 +4647,6 @@ local floatDefinitions = {
         getState = function() return getgenv().AutoDaysAutoCookEnabled == true end,
         setState = function(state) getgenv().AutoDaysAutoCookEnabled = (state == true); refreshAllFloatingButtons() end
     },
-
-    -- Hitbox Model
     {
         id = "HitboxWolf",
         label = "Hitbox Sói",
@@ -4641,8 +4724,6 @@ local floatDefinitions = {
         getState = function() return hitboxSettings.Show == true end,
         setState = function(state) hitboxSettings.Show = (state == true); refreshAllFloatingButtons() end
     },
-
-    -- Kéo Vật Phẩm
     {
         id = "AutoOpenChest",
         label = "Mở Rương",
@@ -4653,8 +4734,6 @@ local floatDefinitions = {
             refreshAllFloatingButtons()
         end
     },
-
-    -- Tab Khác
     {
         id = "PlayerBarrier",
         label = "Player Barrier",
@@ -4767,6 +4846,7 @@ end
 
 refreshAllFloatingButtons()
 task.defer(forceShowAllMenuGuis)
+setDebugText("Sẵn sàng - Menu đã tải")
 
 -- =========================================================
 -- TỰ ĐỘNG TẮT TẤT CẢ CHỨC NĂNG KHI ẤN THOÁT MENU (KHÔNG BÁO KHI THU NHỎ -)
@@ -4818,6 +4898,9 @@ local function turnOffAllFeaturesOnExit()
     if FallbackGui then
         pcall(function() FallbackGui:Destroy() end)
     end
+    if DebugStatusLabel and DebugStatusLabel.Parent then
+        pcall(function() DebugStatusLabel.Parent:Destroy() end)
+    end
 end
 
 local exitHooked = false
@@ -4853,7 +4936,7 @@ hookMenuExitSignal()
 -- =========================================================
 -- 2 NÚT MŨI TÊN LÊN/XUỐNG ĐỘC LẬP BÊN PHẢI (CHỈ HIỆN KHI FLY AIR ON)
 -- =========================================================
-local existingAltGui = primaryGuiParent:FindFirstChild("HoangKimFlyAirButtonsGui") or PlayerGui:FindFirstChild("HoangKimFlyAirButtonsGui")
+local existingAltGui = primaryGuiParent and (primaryGuiParent:FindFirstChild("HoangKimFlyAirButtonsGui") or (PlayerGui and PlayerGui:FindFirstChild("HoangKimFlyAirButtonsGui")))
 if existingAltGui then
     existingAltGui:Destroy()
 end
@@ -4864,7 +4947,9 @@ FlyAirButtonsGui.ResetOnSpawn = false
 FlyAirButtonsGui.IgnoreGuiInset = true
 FlyAirButtonsGui.DisplayOrder = 300
 FlyAirButtonsGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-FlyAirButtonsGui.Parent = primaryGuiParent
+if primaryGuiParent then
+    FlyAirButtonsGui.Parent = primaryGuiParent
+end
 
 local BtnUpAlt = Instance.new("TextButton")
 BtnUpAlt.Name = "HKM_FlyAir_Up"
