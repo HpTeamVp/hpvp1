@@ -1,4 +1,24 @@
 -- Script Việt Hoá bởi Hoàng Kim Moder
+local function fetchRawUrl(url)
+    if type(game.HttpGet) == "function" then
+        local ok, res = pcall(function()
+            return game:HttpGet(url)
+        end)
+        if ok and type(res) == "string" and #res > 500 then
+            return res
+        end
+    end
+    if type(httpget) == "function" then
+        local ok, res = pcall(function()
+            return httpget(url)
+        end)
+        if ok and type(res) == "string" and #res > 500 then
+            return res
+        end
+    end
+    return nil
+end
+
 local function loadWindUI()
     local urls = {
         "https://github.com/Footagesus/WindUI/releases/latest/download/main.lua",
@@ -6,19 +26,21 @@ local function loadWindUI()
         "https://raw.githubusercontent.com/Footagesus/WindUI/main/main.lua",
     }
     for _, url in ipairs(urls) do
-        local ok, raw = pcall(function()
-            return game:HttpGet(url)
-        end)
-        if ok and type(raw) == "string" and #raw > 500 then
+        local raw = fetchRawUrl(url)
+        if raw then
             local fn, loadErr = loadstring(raw)
             if type(fn) == "function" then
                 local runOk, lib = pcall(fn)
-                if runOk and lib then
+                if runOk and type(lib) == "table" and type(lib.CreateWindow) == "function" then
                     return lib
+                else
+                    warn("[WindUI] runtime err:", tostring(lib))
                 end
             else
-                warn("[WindUI] loadstring err:", loadErr)
+                warn("[WindUI] loadstring err:", tostring(loadErr))
             end
+        else
+            warn("[WindUI] fetch failed:", url)
         end
     end
     return nil
@@ -35,6 +57,16 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UIS = game:GetService("UserInputService")
+
+local function notifyMenuStatus(title, text)
+    pcall(function()
+        StarterGui:SetCore("SendNotification", {
+            Title = title,
+            Text = text,
+            Duration = 4,
+        })
+    end)
+end
 
 local function getSafeGuiParents()
     local parents = { PlayerGui }
@@ -55,7 +87,7 @@ local function getSafeGuiParents()
 end
 
 local Window = nil
-if WindUI and type(WindUI.CreateWindow) == "function" then
+if WindUI then
     local okWin, winRes = pcall(function()
         return WindUI:CreateWindow({
             Folder = "HoangKimModer",
@@ -69,7 +101,13 @@ if WindUI and type(WindUI.CreateWindow) == "function" then
     end)
     if okWin and winRes then
         Window = winRes
+    else
+        warn("[WindUI] CreateWindow err:", tostring(winRes))
+        notifyMenuStatus("HOÀNG KIM MODER", "Tạo cửa sổ WindUI thất bại. Kiểm tra Console.")
     end
+else
+    warn("[WindUI] Không tải được thư viện WindUI từ mọi nguồn.")
+    notifyMenuStatus("HOÀNG KIM MODER", "Không tải được WindUI. Kiểm tra mạng/HttpGet.")
 end
 
 local function applyBlackBorderRecursively(rootInstance)
@@ -710,7 +748,6 @@ end
 -- =========================================================
 -- TAB CHÍNH (GODMODE NPC TRÊN FARM CÂY)
 -- =========================================================
--- =================================================================
 -- =================================================================
 -- KILL AURA (ĐỘC LẬP - TỐI ĐA 150 - KHÔNG ID CỐ ĐỊNH - KHÔNG ƯU TIÊN)
 -- =================================================================
@@ -1776,7 +1813,7 @@ local function collectFullMapReviveCandidates()
     return ordered
 end
 
-local function fastPullReviveItem(remoteEvents, candidate)
+local function fastPullItem(remoteEvents, candidate)
     if not candidate or not candidate.Parent then
         return
     end
@@ -1854,7 +1891,7 @@ local function reviveSingleBodyFast(body, remoteEvents)
         for i = 1, maxTry do
             local cand = candidates[i]
             if cand and cand.Parent then
-                fastPullReviveItem(remoteEvents, cand)
+                fastPullItem(remoteEvents, cand)
             end
         end
 
@@ -1991,28 +2028,28 @@ safeCall(Tabs.Main, "Toggle", {
     end
 })
 
-
 -- =========================================================
--- TAB AUTO TRANG BỊ (LẤY STRONG AXE TOÀN MAP KHÔNG GIỚI HẠN KHOẢNG CÁCH)
+-- TAB AUTO TRANG BỊ (LẤY VẬT PHẨM TOÀN MAP KHÔNG GIỚI HẠN KHOẢNG CÁCH)
 -- =========================================================
-local strongAxePullBusy = false
+local autoEquipBusyMap = {}
 
-local function isStrongAxeName(name)
+local function isMatchingEquipName(name, exactTarget)
     local lower = tostring(name or ""):lower()
-    return lower == "strong axe" or lower:find("strong axe", 1, true) ~= nil
+    local targetLower = tostring(exactTarget or ""):lower()
+    return lower == targetLower or lower:find(targetLower, 1, true) ~= nil
 end
 
-local function isValidStrongAxeInstance(obj)
+local function isValidEquipInstance(obj, exactTarget)
     if not obj or not obj.Parent then
         return false
     end
-    if not isStrongAxeName(obj.Name) then
+    if not isMatchingEquipName(obj.Name, exactTarget) then
         return false
     end
     return obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Folder") or obj:IsA("Configuration") or obj:IsA("Accessory")
 end
 
-local function hasStrongAxeInBag()
+local function hasEquipItemInBag(exactTarget)
     local containers = {
         LocalPlayer:FindFirstChild("Inventory"),
         LocalPlayer:FindFirstChild("Backpack"),
@@ -2021,12 +2058,12 @@ local function hasStrongAxeInBag()
     for _, container in ipairs(containers) do
         if container then
             for _, child in ipairs(container:GetChildren()) do
-                if isStrongAxeName(child.Name) then
+                if isMatchingEquipName(child.Name, exactTarget) then
                     return true
                 end
             end
             for _, desc in ipairs(container:GetDescendants()) do
-                if isStrongAxeName(desc.Name) then
+                if isMatchingEquipName(desc.Name, exactTarget) then
                     return true
                 end
             end
@@ -2035,32 +2072,32 @@ local function hasStrongAxeInBag()
     return false
 end
 
-local function scoreStrongAxeItem(obj)
+local function scoreEquipItem(obj, exactTarget)
     local name = tostring(obj and obj.Name or "")
-    local score = (name == "Strong Axe") and 1 or 5
+    local score = (name == exactTarget) and 1 or 5
     if obj and obj.Parent == ReplicatedStorage:FindFirstChild("TempStorage") then
         score -= 1
     end
     return score
 end
 
-local function collectFullMapStrongAxeCandidates()
+local function collectFullMapEquipCandidates(exactTarget)
     local candidates = {}
     local seen = {}
 
     local function tryAdd(obj)
-        if obj and obj.Parent and not seen[obj] and isValidStrongAxeInstance(obj) then
+        if obj and obj.Parent and not seen[obj] and isValidEquipInstance(obj, exactTarget) then
             seen[obj] = true
             table.insert(candidates, {
                 obj = obj,
-                prio = scoreStrongAxeItem(obj),
+                prio = scoreEquipItem(obj, exactTarget),
             })
         end
     end
 
     local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
     if tempStorage then
-        tryAdd(tempStorage:FindFirstChild("Strong Axe"))
+        tryAdd(tempStorage:FindFirstChild(exactTarget))
         for _, desc in ipairs(tempStorage:GetDescendants()) do
             tryAdd(desc)
         end
@@ -2068,7 +2105,7 @@ local function collectFullMapStrongAxeCandidates()
 
     local itemsFolder = Workspace:FindFirstChild("Items")
     if itemsFolder then
-        tryAdd(itemsFolder:FindFirstChild("Strong Axe"))
+        tryAdd(itemsFolder:FindFirstChild(exactTarget))
         for _, desc in ipairs(itemsFolder:GetDescendants()) do
             tryAdd(desc)
         end
@@ -2120,1912 +2157,68 @@ local function collectFullMapStrongAxeCandidates()
     return ordered
 end
 
-local function pullStrongAxeToBagOnce()
-    if strongAxePullBusy then
+local function pullEquipItemToBagOnce(exactTarget)
+    if autoEquipBusyMap[exactTarget] then
         return
     end
-    strongAxePullBusy = true
+    autoEquipBusyMap[exactTarget] = true
     task.spawn(function()
         pcall(function()
             local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
             if not remoteEvents then
                 return
             end
-            if hasStrongAxeInBag() then
+            if hasEquipItemInBag(exactTarget) then
                 return
             end
 
-            local candidates = collectFullMapStrongAxeCandidates()
+            local candidates = collectFullMapEquipCandidates(exactTarget)
             local maxTry = math.min(#candidates, 5)
             for i = 1, maxTry do
                 local cand = candidates[i]
                 if cand and cand.Parent then
-                    fastPullReviveItem(remoteEvents, cand)
+                    fastPullItem(remoteEvents, cand)
                 end
             end
 
             if maxTry > 0 then
                 local deadline = os.clock() + 0.35
                 while os.clock() < deadline do
-                    if hasStrongAxeInBag() then
+                    if hasEquipItemInBag(exactTarget) then
                         break
                     end
                     task.wait(0.02)
                 end
             end
         end)
-        strongAxePullBusy = false
+        autoEquipBusyMap[exactTarget] = nil
     end)
 end
 
 safeCall(Tabs.AutoEquip, "Section", { Title = "Auto Trang Bị (Toàn Map)" })
 
-safeCall(Tabs.AutoEquip, "Button", {
-    Title = "Lấy Strong Axe Về Túi",
-    Callback = function()
-        pullStrongAxeToBagOnce()
-    end
-})
-
-local giantSackPullBusy = false
-
-local function isGiantSackName(name)
-    local lower = tostring(name or ""):lower()
-    return lower == "giant sack" or lower:find("giant sack", 1, true) ~= nil
-end
-
-local function isValidGiantSackInstance(obj)
-    if not obj or not obj.Parent then
-        return false
-    end
-    if not isGiantSackName(obj.Name) then
-        return false
-    end
-    return obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Folder") or obj:IsA("Configuration") or obj:IsA("Accessory")
-end
-
-local function hasGiantSackInBag()
-    local containers = {
-        LocalPlayer:FindFirstChild("Inventory"),
-        LocalPlayer:FindFirstChild("Backpack"),
-        LocalPlayer.Character,
-    }
-    for _, container in ipairs(containers) do
-        if container then
-            for _, child in ipairs(container:GetChildren()) do
-                if isGiantSackName(child.Name) then
-                    return true
-                end
-            end
-            for _, desc in ipairs(container:GetDescendants()) do
-                if isGiantSackName(desc.Name) then
-                    return true
-                end
-            end
-        end
-    end
-    return false
-end
-
-local function scoreGiantSackItem(obj)
-    local name = tostring(obj and obj.Name or "")
-    local score = (name == "Giant Sack") and 1 or 5
-    if obj and obj.Parent == ReplicatedStorage:FindFirstChild("TempStorage") then
-        score -= 1
-    end
-    return score
-end
-
-local function collectFullMapGiantSackCandidates()
-    local candidates = {}
-    local seen = {}
-
-    local function tryAdd(obj)
-        if obj and obj.Parent and not seen[obj] and isValidGiantSackInstance(obj) then
-            seen[obj] = true
-            table.insert(candidates, {
-                obj = obj,
-                prio = scoreGiantSackItem(obj),
-            })
-        end
-    end
-
-    local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
-    if tempStorage then
-        tryAdd(tempStorage:FindFirstChild("Giant Sack"))
-        for _, desc in ipairs(tempStorage:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local itemsFolder = Workspace:FindFirstChild("Items")
-    if itemsFolder then
-        tryAdd(itemsFolder:FindFirstChild("Giant Sack"))
-        for _, desc in ipairs(itemsFolder:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local mapFolder = Workspace:FindFirstChild("Map")
-    if mapFolder then
-        for _, desc in ipairs(mapFolder:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local charsFolder = Workspace:FindFirstChild("Characters")
-    if charsFolder then
-        for _, desc in ipairs(charsFolder:GetDescendants()) do
-            if not desc:IsDescendantOf(LocalPlayer.Character or script) then
-                tryAdd(desc)
-            end
-        end
-    end
-
-    for _, desc in ipairs(Workspace:GetDescendants()) do
-        if desc:IsDescendantOf(LocalPlayer.Character or script) then
-            continue
-        end
-        if itemsFolder and desc:IsDescendantOf(itemsFolder) then
-            continue
-        end
-        if mapFolder and desc:IsDescendantOf(mapFolder) then
-            continue
-        end
-        if charsFolder and desc:IsDescendantOf(charsFolder) then
-            continue
-        end
-        tryAdd(desc)
-    end
-
-    table.sort(candidates, function(a, b)
-        if a.prio ~= b.prio then
-            return a.prio < b.prio
-        end
-        return tostring(a.obj.Name) < tostring(b.obj.Name)
-    end)
-
-    local ordered = {}
-    for _, entry in ipairs(candidates) do
-        table.insert(ordered, entry.obj)
-    end
-    return ordered
-end
-
-local function pullGiantSackToBagOnce()
-    if giantSackPullBusy then
-        return
-    end
-    giantSackPullBusy = true
-    task.spawn(function()
-        pcall(function()
-            local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-            if not remoteEvents then
-                return
-            end
-            if hasGiantSackInBag() then
-                return
-            end
-
-            local candidates = collectFullMapGiantSackCandidates()
-            local maxTry = math.min(#candidates, 5)
-            for i = 1, maxTry do
-                local cand = candidates[i]
-                if cand and cand.Parent then
-                    fastPullReviveItem(remoteEvents, cand)
-                end
-            end
-
-            if maxTry > 0 then
-                local deadline = os.clock() + 0.35
-                while os.clock() < deadline do
-                    if hasGiantSackInBag() then
-                        break
-                    end
-                    task.wait(0.02)
-                end
-            end
-        end)
-        giantSackPullBusy = false
-    end)
-end
-
-safeCall(Tabs.AutoEquip, "Button", {
-    Title = "Lấy Túi Khổng Lồ Về Túi",
-    Callback = function()
-        pullGiantSackToBagOnce()
-    end
-})
-local autoEquipItem_1Busy = false
-
-local function isautoEquipItem_1Name(name)
-    local lower = tostring(name or ""):lower()
-    return lower == "spear" or lower:find("spear", 1, true) ~= nil
-end
-
-local function isValidautoEquipItem_1Instance(obj)
-    if not obj or not obj.Parent then
-        return false
-    end
-    if not isautoEquipItem_1Name(obj.Name) then
-        return false
-    end
-    return obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Folder") or obj:IsA("Configuration") or obj:IsA("Accessory")
-end
-
-local function hasautoEquipItem_1InBag()
-    local containers = {
-        LocalPlayer:FindFirstChild("Inventory"),
-        LocalPlayer:FindFirstChild("Backpack"),
-        LocalPlayer.Character,
-    }
-    for _, container in ipairs(containers) do
-        if container then
-            for _, child in ipairs(container:GetChildren()) do
-                if isautoEquipItem_1Name(child.Name) then
-                    return true
-                end
-            end
-            for _, desc in ipairs(container:GetDescendants()) do
-                if isautoEquipItem_1Name(desc.Name) then
-                    return true
-                end
-            end
-        end
-    end
-    return false
-end
-
-local function scoreautoEquipItem_1Item(obj)
-    local name = tostring(obj and obj.Name or "")
-    local score = (name == "Spear") and 1 or 5
-    if obj and obj.Parent == ReplicatedStorage:FindFirstChild("TempStorage") then
-        score -= 1
-    end
-    return score
-end
-
-local function collectFullMapautoEquipItem_1Candidates()
-    local candidates = {}
-    local seen = {}
-
-    local function tryAdd(obj)
-        if obj and obj.Parent and not seen[obj] and isValidautoEquipItem_1Instance(obj) then
-            seen[obj] = true
-            table.insert(candidates, {
-                obj = obj,
-                prio = scoreautoEquipItem_1Item(obj),
-            })
-        end
-    end
-
-    local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
-    if tempStorage then
-        tryAdd(tempStorage:FindFirstChild("Spear"))
-        for _, desc in ipairs(tempStorage:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local itemsFolder = Workspace:FindFirstChild("Items")
-    if itemsFolder then
-        tryAdd(itemsFolder:FindFirstChild("Spear"))
-        for _, desc in ipairs(itemsFolder:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local mapFolder = Workspace:FindFirstChild("Map")
-    if mapFolder then
-        for _, desc in ipairs(mapFolder:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local charsFolder = Workspace:FindFirstChild("Characters")
-    if charsFolder then
-        for _, desc in ipairs(charsFolder:GetDescendants()) do
-            if not desc:IsDescendantOf(LocalPlayer.Character or script) then
-                tryAdd(desc)
-            end
-        end
-    end
-
-    for _, desc in ipairs(Workspace:GetDescendants()) do
-        if desc:IsDescendantOf(LocalPlayer.Character or script) then
-            continue
-        end
-        if itemsFolder and desc:IsDescendantOf(itemsFolder) then
-            continue
-        end
-        if mapFolder and desc:IsDescendantOf(mapFolder) then
-            continue
-        end
-        if charsFolder and desc:IsDescendantOf(charsFolder) then
-            continue
-        end
-        tryAdd(desc)
-    end
-
-    table.sort(candidates, function(a, b)
-        if a.prio ~= b.prio then
-            return a.prio < b.prio
-        end
-        return tostring(a.obj.Name) < tostring(b.obj.Name)
-    end)
-
-    local ordered = {}
-    for _, entry in ipairs(candidates) do
-        table.insert(ordered, entry.obj)
-    end
-    return ordered
-end
-
-local function pullautoEquipItem_1ToBagOnce()
-    if autoEquipItem_1Busy then
-        return
-    end
-    autoEquipItem_1Busy = true
-    task.spawn(function()
-        pcall(function()
-            local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-            if not remoteEvents then
-                return
-            end
-            if hasautoEquipItem_1InBag() then
-                return
-            end
-
-            local candidates = collectFullMapautoEquipItem_1Candidates()
-            local maxTry = math.min(#candidates, 5)
-            for i = 1, maxTry do
-                local cand = candidates[i]
-                if cand and cand.Parent then
-                    fastPullReviveItem(remoteEvents, cand)
-                end
-            end
-
-            if maxTry > 0 then
-                local deadline = os.clock() + 0.35
-                while os.clock() < deadline do
-                    if hasautoEquipItem_1InBag() then
-                        break
-                    end
-                    task.wait(0.02)
-                end
-            end
-        end)
-        autoEquipItem_1Busy = false
-    end)
-end
-
-safeCall(Tabs.AutoEquip, "Button", {
-    Title = "Lấy Giáo Về Túi",
-    Callback = function()
-        pullautoEquipItem_1ToBagOnce()
-    end
-})
-local autoEquipItem_2Busy = false
-
-local function isautoEquipItem_2Name(name)
-    local lower = tostring(name or ""):lower()
-    return lower == "leather armor" or lower:find("leather armor", 1, true) ~= nil
-end
-
-local function isValidautoEquipItem_2Instance(obj)
-    if not obj or not obj.Parent then
-        return false
-    end
-    if not isautoEquipItem_2Name(obj.Name) then
-        return false
-    end
-    return obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Folder") or obj:IsA("Configuration") or obj:IsA("Accessory")
-end
-
-local function hasautoEquipItem_2InBag()
-    local containers = {
-        LocalPlayer:FindFirstChild("Inventory"),
-        LocalPlayer:FindFirstChild("Backpack"),
-        LocalPlayer.Character,
-    }
-    for _, container in ipairs(containers) do
-        if container then
-            for _, child in ipairs(container:GetChildren()) do
-                if isautoEquipItem_2Name(child.Name) then
-                    return true
-                end
-            end
-            for _, desc in ipairs(container:GetDescendants()) do
-                if isautoEquipItem_2Name(desc.Name) then
-                    return true
-                end
-            end
-        end
-    end
-    return false
-end
-
-local function scoreautoEquipItem_2Item(obj)
-    local name = tostring(obj and obj.Name or "")
-    local score = (name == "Leather Armor") and 1 or 5
-    if obj and obj.Parent == ReplicatedStorage:FindFirstChild("TempStorage") then
-        score -= 1
-    end
-    return score
-end
-
-local function collectFullMapautoEquipItem_2Candidates()
-    local candidates = {}
-    local seen = {}
-
-    local function tryAdd(obj)
-        if obj and obj.Parent and not seen[obj] and isValidautoEquipItem_2Instance(obj) then
-            seen[obj] = true
-            table.insert(candidates, {
-                obj = obj,
-                prio = scoreautoEquipItem_2Item(obj),
-            })
-        end
-    end
-
-    local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
-    if tempStorage then
-        tryAdd(tempStorage:FindFirstChild("Leather Armor"))
-        for _, desc in ipairs(tempStorage:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local itemsFolder = Workspace:FindFirstChild("Items")
-    if itemsFolder then
-        tryAdd(itemsFolder:FindFirstChild("Leather Armor"))
-        for _, desc in ipairs(itemsFolder:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local mapFolder = Workspace:FindFirstChild("Map")
-    if mapFolder then
-        for _, desc in ipairs(mapFolder:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local charsFolder = Workspace:FindFirstChild("Characters")
-    if charsFolder then
-        for _, desc in ipairs(charsFolder:GetDescendants()) do
-            if not desc:IsDescendantOf(LocalPlayer.Character or script) then
-                tryAdd(desc)
-            end
-        end
-    end
-
-    for _, desc in ipairs(Workspace:GetDescendants()) do
-        if desc:IsDescendantOf(LocalPlayer.Character or script) then
-            continue
-        end
-        if itemsFolder and desc:IsDescendantOf(itemsFolder) then
-            continue
-        end
-        if mapFolder and desc:IsDescendantOf(mapFolder) then
-            continue
-        end
-        if charsFolder and desc:IsDescendantOf(charsFolder) then
-            continue
-        end
-        tryAdd(desc)
-    end
-
-    table.sort(candidates, function(a, b)
-        if a.prio ~= b.prio then
-            return a.prio < b.prio
-        end
-        return tostring(a.obj.Name) < tostring(b.obj.Name)
-    end)
-
-    local ordered = {}
-    for _, entry in ipairs(candidates) do
-        table.insert(ordered, entry.obj)
-    end
-    return ordered
-end
-
-local function pullautoEquipItem_2ToBagOnce()
-    if autoEquipItem_2Busy then
-        return
-    end
-    autoEquipItem_2Busy = true
-    task.spawn(function()
-        pcall(function()
-            local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-            if not remoteEvents then
-                return
-            end
-            if hasautoEquipItem_2InBag() then
-                return
-            end
-
-            local candidates = collectFullMapautoEquipItem_2Candidates()
-            local maxTry = math.min(#candidates, 5)
-            for i = 1, maxTry do
-                local cand = candidates[i]
-                if cand and cand.Parent then
-                    fastPullReviveItem(remoteEvents, cand)
-                end
-            end
-
-            if maxTry > 0 then
-                local deadline = os.clock() + 0.35
-                while os.clock() < deadline do
-                    if hasautoEquipItem_2InBag() then
-                        break
-                    end
-                    task.wait(0.02)
-                end
-            end
-        end)
-        autoEquipItem_2Busy = false
-    end)
-end
-
-safeCall(Tabs.AutoEquip, "Button", {
-    Title = "Lấy Giáp Da Về Túi",
-    Callback = function()
-        pullautoEquipItem_2ToBagOnce()
-    end
-})
-local autoEquipItem_3Busy = false
-
-local function isautoEquipItem_3Name(name)
-    local lower = tostring(name or ""):lower()
-    return lower == "iron armor" or lower:find("iron armor", 1, true) ~= nil
-end
-
-local function isValidautoEquipItem_3Instance(obj)
-    if not obj or not obj.Parent then
-        return false
-    end
-    if not isautoEquipItem_3Name(obj.Name) then
-        return false
-    end
-    return obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Folder") or obj:IsA("Configuration") or obj:IsA("Accessory")
-end
-
-local function hasautoEquipItem_3InBag()
-    local containers = {
-        LocalPlayer:FindFirstChild("Inventory"),
-        LocalPlayer:FindFirstChild("Backpack"),
-        LocalPlayer.Character,
-    }
-    for _, container in ipairs(containers) do
-        if container then
-            for _, child in ipairs(container:GetChildren()) do
-                if isautoEquipItem_3Name(child.Name) then
-                    return true
-                end
-            end
-            for _, desc in ipairs(container:GetDescendants()) do
-                if isautoEquipItem_3Name(desc.Name) then
-                    return true
-                end
-            end
-        end
-    end
-    return false
-end
-
-local function scoreautoEquipItem_3Item(obj)
-    local name = tostring(obj and obj.Name or "")
-    local score = (name == "Iron Armor") and 1 or 5
-    if obj and obj.Parent == ReplicatedStorage:FindFirstChild("TempStorage") then
-        score -= 1
-    end
-    return score
-end
-
-local function collectFullMapautoEquipItem_3Candidates()
-    local candidates = {}
-    local seen = {}
-
-    local function tryAdd(obj)
-        if obj and obj.Parent and not seen[obj] and isValidautoEquipItem_3Instance(obj) then
-            seen[obj] = true
-            table.insert(candidates, {
-                obj = obj,
-                prio = scoreautoEquipItem_3Item(obj),
-            })
-        end
-    end
-
-    local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
-    if tempStorage then
-        tryAdd(tempStorage:FindFirstChild("Iron Armor"))
-        for _, desc in ipairs(tempStorage:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local itemsFolder = Workspace:FindFirstChild("Items")
-    if itemsFolder then
-        tryAdd(itemsFolder:FindFirstChild("Iron Armor"))
-        for _, desc in ipairs(itemsFolder:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local mapFolder = Workspace:FindFirstChild("Map")
-    if mapFolder then
-        for _, desc in ipairs(mapFolder:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local charsFolder = Workspace:FindFirstChild("Characters")
-    if charsFolder then
-        for _, desc in ipairs(charsFolder:GetDescendants()) do
-            if not desc:IsDescendantOf(LocalPlayer.Character or script) then
-                tryAdd(desc)
-            end
-        end
-    end
-
-    for _, desc in ipairs(Workspace:GetDescendants()) do
-        if desc:IsDescendantOf(LocalPlayer.Character or script) then
-            continue
-        end
-        if itemsFolder and desc:IsDescendantOf(itemsFolder) then
-            continue
-        end
-        if mapFolder and desc:IsDescendantOf(mapFolder) then
-            continue
-        end
-        if charsFolder and desc:IsDescendantOf(charsFolder) then
-            continue
-        end
-        tryAdd(desc)
-    end
-
-    table.sort(candidates, function(a, b)
-        if a.prio ~= b.prio then
-            return a.prio < b.prio
-        end
-        return tostring(a.obj.Name) < tostring(b.obj.Name)
-    end)
-
-    local ordered = {}
-    for _, entry in ipairs(candidates) do
-        table.insert(ordered, entry.obj)
-    end
-    return ordered
-end
-
-local function pullautoEquipItem_3ToBagOnce()
-    if autoEquipItem_3Busy then
-        return
-    end
-    autoEquipItem_3Busy = true
-    task.spawn(function()
-        pcall(function()
-            local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-            if not remoteEvents then
-                return
-            end
-            if hasautoEquipItem_3InBag() then
-                return
-            end
-
-            local candidates = collectFullMapautoEquipItem_3Candidates()
-            local maxTry = math.min(#candidates, 5)
-            for i = 1, maxTry do
-                local cand = candidates[i]
-                if cand and cand.Parent then
-                    fastPullReviveItem(remoteEvents, cand)
-                end
-            end
-
-            if maxTry > 0 then
-                local deadline = os.clock() + 0.35
-                while os.clock() < deadline do
-                    if hasautoEquipItem_3InBag() then
-                        break
-                    end
-                    task.wait(0.02)
-                end
-            end
-        end)
-        autoEquipItem_3Busy = false
-    end)
-end
-
-safeCall(Tabs.AutoEquip, "Button", {
-    Title = "Lấy Giáp Sắt Về Túi",
-    Callback = function()
-        pullautoEquipItem_3ToBagOnce()
-    end
-})
-local autoEquipItem_4Busy = false
-
-local function isautoEquipItem_4Name(name)
-    local lower = tostring(name or ""):lower()
-    return lower == "thorn armor" or lower:find("thorn armor", 1, true) ~= nil
-end
-
-local function isValidautoEquipItem_4Instance(obj)
-    if not obj or not obj.Parent then
-        return false
-    end
-    if not isautoEquipItem_4Name(obj.Name) then
-        return false
-    end
-    return obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Folder") or obj:IsA("Configuration") or obj:IsA("Accessory")
-end
-
-local function hasautoEquipItem_4InBag()
-    local containers = {
-        LocalPlayer:FindFirstChild("Inventory"),
-        LocalPlayer:FindFirstChild("Backpack"),
-        LocalPlayer.Character,
-    }
-    for _, container in ipairs(containers) do
-        if container then
-            for _, child in ipairs(container:GetChildren()) do
-                if isautoEquipItem_4Name(child.Name) then
-                    return true
-                end
-            end
-            for _, desc in ipairs(container:GetDescendants()) do
-                if isautoEquipItem_4Name(desc.Name) then
-                    return true
-                end
-            end
-        end
-    end
-    return false
-end
-
-local function scoreautoEquipItem_4Item(obj)
-    local name = tostring(obj and obj.Name or "")
-    local score = (name == "Thorn Armor") and 1 or 5
-    if obj and obj.Parent == ReplicatedStorage:FindFirstChild("TempStorage") then
-        score -= 1
-    end
-    return score
-end
-
-local function collectFullMapautoEquipItem_4Candidates()
-    local candidates = {}
-    local seen = {}
-
-    local function tryAdd(obj)
-        if obj and obj.Parent and not seen[obj] and isValidautoEquipItem_4Instance(obj) then
-            seen[obj] = true
-            table.insert(candidates, {
-                obj = obj,
-                prio = scoreautoEquipItem_4Item(obj),
-            })
-        end
-    end
-
-    local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
-    if tempStorage then
-        tryAdd(tempStorage:FindFirstChild("Thorn Armor"))
-        for _, desc in ipairs(tempStorage:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local itemsFolder = Workspace:FindFirstChild("Items")
-    if itemsFolder then
-        tryAdd(itemsFolder:FindFirstChild("Thorn Armor"))
-        for _, desc in ipairs(itemsFolder:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local mapFolder = Workspace:FindFirstChild("Map")
-    if mapFolder then
-        for _, desc in ipairs(mapFolder:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local charsFolder = Workspace:FindFirstChild("Characters")
-    if charsFolder then
-        for _, desc in ipairs(charsFolder:GetDescendants()) do
-            if not desc:IsDescendantOf(LocalPlayer.Character or script) then
-                tryAdd(desc)
-            end
-        end
-    end
-
-    for _, desc in ipairs(Workspace:GetDescendants()) do
-        if desc:IsDescendantOf(LocalPlayer.Character or script) then
-            continue
-        end
-        if itemsFolder and desc:IsDescendantOf(itemsFolder) then
-            continue
-        end
-        if mapFolder and desc:IsDescendantOf(mapFolder) then
-            continue
-        end
-        if charsFolder and desc:IsDescendantOf(charsFolder) then
-            continue
-        end
-        tryAdd(desc)
-    end
-
-    table.sort(candidates, function(a, b)
-        if a.prio ~= b.prio then
-            return a.prio < b.prio
-        end
-        return tostring(a.obj.Name) < tostring(b.obj.Name)
-    end)
-
-    local ordered = {}
-    for _, entry in ipairs(candidates) do
-        table.insert(ordered, entry.obj)
-    end
-    return ordered
-end
-
-local function pullautoEquipItem_4ToBagOnce()
-    if autoEquipItem_4Busy then
-        return
-    end
-    autoEquipItem_4Busy = true
-    task.spawn(function()
-        pcall(function()
-            local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-            if not remoteEvents then
-                return
-            end
-            if hasautoEquipItem_4InBag() then
-                return
-            end
-
-            local candidates = collectFullMapautoEquipItem_4Candidates()
-            local maxTry = math.min(#candidates, 5)
-            for i = 1, maxTry do
-                local cand = candidates[i]
-                if cand and cand.Parent then
-                    fastPullReviveItem(remoteEvents, cand)
-                end
-            end
-
-            if maxTry > 0 then
-                local deadline = os.clock() + 0.35
-                while os.clock() < deadline do
-                    if hasautoEquipItem_4InBag() then
-                        break
-                    end
-                    task.wait(0.02)
-                end
-            end
-        end)
-        autoEquipItem_4Busy = false
-    end)
-end
-
-safeCall(Tabs.AutoEquip, "Button", {
-    Title = "Lấy Giáp Gai Về Túi",
-    Callback = function()
-        pullautoEquipItem_4ToBagOnce()
-    end
-})
-local autoEquipItem_5Busy = false
-
-local function isautoEquipItem_5Name(name)
-    local lower = tostring(name or ""):lower()
-    return lower == "good sack" or lower:find("good sack", 1, true) ~= nil
-end
-
-local function isValidautoEquipItem_5Instance(obj)
-    if not obj or not obj.Parent then
-        return false
-    end
-    if not isautoEquipItem_5Name(obj.Name) then
-        return false
-    end
-    return obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Folder") or obj:IsA("Configuration") or obj:IsA("Accessory")
-end
-
-local function hasautoEquipItem_5InBag()
-    local containers = {
-        LocalPlayer:FindFirstChild("Inventory"),
-        LocalPlayer:FindFirstChild("Backpack"),
-        LocalPlayer.Character,
-    }
-    for _, container in ipairs(containers) do
-        if container then
-            for _, child in ipairs(container:GetChildren()) do
-                if isautoEquipItem_5Name(child.Name) then
-                    return true
-                end
-            end
-            for _, desc in ipairs(container:GetDescendants()) do
-                if isautoEquipItem_5Name(desc.Name) then
-                    return true
-                end
-            end
-        end
-    end
-    return false
-end
-
-local function scoreautoEquipItem_5Item(obj)
-    local name = tostring(obj and obj.Name or "")
-    local score = (name == "Good Sack") and 1 or 5
-    if obj and obj.Parent == ReplicatedStorage:FindFirstChild("TempStorage") then
-        score -= 1
-    end
-    return score
-end
-
-local function collectFullMapautoEquipItem_5Candidates()
-    local candidates = {}
-    local seen = {}
-
-    local function tryAdd(obj)
-        if obj and obj.Parent and not seen[obj] and isValidautoEquipItem_5Instance(obj) then
-            seen[obj] = true
-            table.insert(candidates, {
-                obj = obj,
-                prio = scoreautoEquipItem_5Item(obj),
-            })
-        end
-    end
-
-    local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
-    if tempStorage then
-        tryAdd(tempStorage:FindFirstChild("Good Sack"))
-        for _, desc in ipairs(tempStorage:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local itemsFolder = Workspace:FindFirstChild("Items")
-    if itemsFolder then
-        tryAdd(itemsFolder:FindFirstChild("Good Sack"))
-        for _, desc in ipairs(itemsFolder:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local mapFolder = Workspace:FindFirstChild("Map")
-    if mapFolder then
-        for _, desc in ipairs(mapFolder:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local charsFolder = Workspace:FindFirstChild("Characters")
-    if charsFolder then
-        for _, desc in ipairs(charsFolder:GetDescendants()) do
-            if not desc:IsDescendantOf(LocalPlayer.Character or script) then
-                tryAdd(desc)
-            end
-        end
-    end
-
-    for _, desc in ipairs(Workspace:GetDescendants()) do
-        if desc:IsDescendantOf(LocalPlayer.Character or script) then
-            continue
-        end
-        if itemsFolder and desc:IsDescendantOf(itemsFolder) then
-            continue
-        end
-        if mapFolder and desc:IsDescendantOf(mapFolder) then
-            continue
-        end
-        if charsFolder and desc:IsDescendantOf(charsFolder) then
-            continue
-        end
-        tryAdd(desc)
-    end
-
-    table.sort(candidates, function(a, b)
-        if a.prio ~= b.prio then
-            return a.prio < b.prio
-        end
-        return tostring(a.obj.Name) < tostring(b.obj.Name)
-    end)
-
-    local ordered = {}
-    for _, entry in ipairs(candidates) do
-        table.insert(ordered, entry.obj)
-    end
-    return ordered
-end
-
-local function pullautoEquipItem_5ToBagOnce()
-    if autoEquipItem_5Busy then
-        return
-    end
-    autoEquipItem_5Busy = true
-    task.spawn(function()
-        pcall(function()
-            local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-            if not remoteEvents then
-                return
-            end
-            if hasautoEquipItem_5InBag() then
-                return
-            end
-
-            local candidates = collectFullMapautoEquipItem_5Candidates()
-            local maxTry = math.min(#candidates, 5)
-            for i = 1, maxTry do
-                local cand = candidates[i]
-                if cand and cand.Parent then
-                    fastPullReviveItem(remoteEvents, cand)
-                end
-            end
-
-            if maxTry > 0 then
-                local deadline = os.clock() + 0.35
-                while os.clock() < deadline do
-                    if hasautoEquipItem_5InBag() then
-                        break
-                    end
-                    task.wait(0.02)
-                end
-            end
-        end)
-        autoEquipItem_5Busy = false
-    end)
-end
-
-safeCall(Tabs.AutoEquip, "Button", {
-    Title = "Lấy Túi Tốt Về Túi",
-    Callback = function()
-        pullautoEquipItem_5ToBagOnce()
-    end
-})
-local autoEquipItem_6Busy = false
-
-local function isautoEquipItem_6Name(name)
-    local lower = tostring(name or ""):lower()
-    return lower == "ice axe" or lower:find("ice axe", 1, true) ~= nil
-end
-
-local function isValidautoEquipItem_6Instance(obj)
-    if not obj or not obj.Parent then
-        return false
-    end
-    if not isautoEquipItem_6Name(obj.Name) then
-        return false
-    end
-    return obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Folder") or obj:IsA("Configuration") or obj:IsA("Accessory")
-end
-
-local function hasautoEquipItem_6InBag()
-    local containers = {
-        LocalPlayer:FindFirstChild("Inventory"),
-        LocalPlayer:FindFirstChild("Backpack"),
-        LocalPlayer.Character,
-    }
-    for _, container in ipairs(containers) do
-        if container then
-            for _, child in ipairs(container:GetChildren()) do
-                if isautoEquipItem_6Name(child.Name) then
-                    return true
-                end
-            end
-            for _, desc in ipairs(container:GetDescendants()) do
-                if isautoEquipItem_6Name(desc.Name) then
-                    return true
-                end
-            end
-        end
-    end
-    return false
-end
-
-local function scoreautoEquipItem_6Item(obj)
-    local name = tostring(obj and obj.Name or "")
-    local score = (name == "Ice Axe") and 1 or 5
-    if obj and obj.Parent == ReplicatedStorage:FindFirstChild("TempStorage") then
-        score -= 1
-    end
-    return score
-end
-
-local function collectFullMapautoEquipItem_6Candidates()
-    local candidates = {}
-    local seen = {}
-
-    local function tryAdd(obj)
-        if obj and obj.Parent and not seen[obj] and isValidautoEquipItem_6Instance(obj) then
-            seen[obj] = true
-            table.insert(candidates, {
-                obj = obj,
-                prio = scoreautoEquipItem_6Item(obj),
-            })
-        end
-    end
-
-    local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
-    if tempStorage then
-        tryAdd(tempStorage:FindFirstChild("Ice Axe"))
-        for _, desc in ipairs(tempStorage:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local itemsFolder = Workspace:FindFirstChild("Items")
-    if itemsFolder then
-        tryAdd(itemsFolder:FindFirstChild("Ice Axe"))
-        for _, desc in ipairs(itemsFolder:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local mapFolder = Workspace:FindFirstChild("Map")
-    if mapFolder then
-        for _, desc in ipairs(mapFolder:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local charsFolder = Workspace:FindFirstChild("Characters")
-    if charsFolder then
-        for _, desc in ipairs(charsFolder:GetDescendants()) do
-            if not desc:IsDescendantOf(LocalPlayer.Character or script) then
-                tryAdd(desc)
-            end
-        end
-    end
-
-    for _, desc in ipairs(Workspace:GetDescendants()) do
-        if desc:IsDescendantOf(LocalPlayer.Character or script) then
-            continue
-        end
-        if itemsFolder and desc:IsDescendantOf(itemsFolder) then
-            continue
-        end
-        if mapFolder and desc:IsDescendantOf(mapFolder) then
-            continue
-        end
-        if charsFolder and desc:IsDescendantOf(charsFolder) then
-            continue
-        end
-        tryAdd(desc)
-    end
-
-    table.sort(candidates, function(a, b)
-        if a.prio ~= b.prio then
-            return a.prio < b.prio
-        end
-        return tostring(a.obj.Name) < tostring(b.obj.Name)
-    end)
-
-    local ordered = {}
-    for _, entry in ipairs(candidates) do
-        table.insert(ordered, entry.obj)
-    end
-    return ordered
-end
-
-local function pullautoEquipItem_6ToBagOnce()
-    if autoEquipItem_6Busy then
-        return
-    end
-    autoEquipItem_6Busy = true
-    task.spawn(function()
-        pcall(function()
-            local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-            if not remoteEvents then
-                return
-            end
-            if hasautoEquipItem_6InBag() then
-                return
-            end
-
-            local candidates = collectFullMapautoEquipItem_6Candidates()
-            local maxTry = math.min(#candidates, 5)
-            for i = 1, maxTry do
-                local cand = candidates[i]
-                if cand and cand.Parent then
-                    fastPullReviveItem(remoteEvents, cand)
-                end
-            end
-
-            if maxTry > 0 then
-                local deadline = os.clock() + 0.35
-                while os.clock() < deadline do
-                    if hasautoEquipItem_6InBag() then
-                        break
-                    end
-                    task.wait(0.02)
-                end
-            end
-        end)
-        autoEquipItem_6Busy = false
-    end)
-end
-
-safeCall(Tabs.AutoEquip, "Button", {
-    Title = "Lấy Rìu Băng Về Túi",
-    Callback = function()
-        pullautoEquipItem_6ToBagOnce()
-    end
-})
-local autoEquipItem_7Busy = false
-
-local function isautoEquipItem_7Name(name)
-    local lower = tostring(name or ""):lower()
-    return lower == "laser sword" or lower:find("laser sword", 1, true) ~= nil
-end
-
-local function isValidautoEquipItem_7Instance(obj)
-    if not obj or not obj.Parent then
-        return false
-    end
-    if not isautoEquipItem_7Name(obj.Name) then
-        return false
-    end
-    return obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Folder") or obj:IsA("Configuration") or obj:IsA("Accessory")
-end
-
-local function hasautoEquipItem_7InBag()
-    local containers = {
-        LocalPlayer:FindFirstChild("Inventory"),
-        LocalPlayer:FindFirstChild("Backpack"),
-        LocalPlayer.Character,
-    }
-    for _, container in ipairs(containers) do
-        if container then
-            for _, child in ipairs(container:GetChildren()) do
-                if isautoEquipItem_7Name(child.Name) then
-                    return true
-                end
-            end
-            for _, desc in ipairs(container:GetDescendants()) do
-                if isautoEquipItem_7Name(desc.Name) then
-                    return true
-                end
-            end
-        end
-    end
-    return false
-end
-
-local function scoreautoEquipItem_7Item(obj)
-    local name = tostring(obj and obj.Name or "")
-    local score = (name == "Laser Sword") and 1 or 5
-    if obj and obj.Parent == ReplicatedStorage:FindFirstChild("TempStorage") then
-        score -= 1
-    end
-    return score
-end
-
-local function collectFullMapautoEquipItem_7Candidates()
-    local candidates = {}
-    local seen = {}
-
-    local function tryAdd(obj)
-        if obj and obj.Parent and not seen[obj] and isValidautoEquipItem_7Instance(obj) then
-            seen[obj] = true
-            table.insert(candidates, {
-                obj = obj,
-                prio = scoreautoEquipItem_7Item(obj),
-            })
-        end
-    end
-
-    local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
-    if tempStorage then
-        tryAdd(tempStorage:FindFirstChild("Laser Sword"))
-        for _, desc in ipairs(tempStorage:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local itemsFolder = Workspace:FindFirstChild("Items")
-    if itemsFolder then
-        tryAdd(itemsFolder:FindFirstChild("Laser Sword"))
-        for _, desc in ipairs(itemsFolder:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local mapFolder = Workspace:FindFirstChild("Map")
-    if mapFolder then
-        for _, desc in ipairs(mapFolder:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local charsFolder = Workspace:FindFirstChild("Characters")
-    if charsFolder then
-        for _, desc in ipairs(charsFolder:GetDescendants()) do
-            if not desc:IsDescendantOf(LocalPlayer.Character or script) then
-                tryAdd(desc)
-            end
-        end
-    end
-
-    for _, desc in ipairs(Workspace:GetDescendants()) do
-        if desc:IsDescendantOf(LocalPlayer.Character or script) then
-            continue
-        end
-        if itemsFolder and desc:IsDescendantOf(itemsFolder) then
-            continue
-        end
-        if mapFolder and desc:IsDescendantOf(mapFolder) then
-            continue
-        end
-        if charsFolder and desc:IsDescendantOf(charsFolder) then
-            continue
-        end
-        tryAdd(desc)
-    end
-
-    table.sort(candidates, function(a, b)
-        if a.prio ~= b.prio then
-            return a.prio < b.prio
-        end
-        return tostring(a.obj.Name) < tostring(b.obj.Name)
-    end)
-
-    local ordered = {}
-    for _, entry in ipairs(candidates) do
-        table.insert(ordered, entry.obj)
-    end
-    return ordered
-end
-
-local function pullautoEquipItem_7ToBagOnce()
-    if autoEquipItem_7Busy then
-        return
-    end
-    autoEquipItem_7Busy = true
-    task.spawn(function()
-        pcall(function()
-            local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-            if not remoteEvents then
-                return
-            end
-            if hasautoEquipItem_7InBag() then
-                return
-            end
-
-            local candidates = collectFullMapautoEquipItem_7Candidates()
-            local maxTry = math.min(#candidates, 5)
-            for i = 1, maxTry do
-                local cand = candidates[i]
-                if cand and cand.Parent then
-                    fastPullReviveItem(remoteEvents, cand)
-                end
-            end
-
-            if maxTry > 0 then
-                local deadline = os.clock() + 0.35
-                while os.clock() < deadline do
-                    if hasautoEquipItem_7InBag() then
-                        break
-                    end
-                    task.wait(0.02)
-                end
-            end
-        end)
-        autoEquipItem_7Busy = false
-    end)
-end
-
-safeCall(Tabs.AutoEquip, "Button", {
-    Title = "Lấy Kiếm Laser Về Túi",
-    Callback = function()
-        pullautoEquipItem_7ToBagOnce()
-    end
-})
-local autoEquipItem_8Busy = false
-
-local function isautoEquipItem_8Name(name)
-    local lower = tostring(name or ""):lower()
-    return lower == "ice sword" or lower:find("ice sword", 1, true) ~= nil
-end
-
-local function isValidautoEquipItem_8Instance(obj)
-    if not obj or not obj.Parent then
-        return false
-    end
-    if not isautoEquipItem_8Name(obj.Name) then
-        return false
-    end
-    return obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Folder") or obj:IsA("Configuration") or obj:IsA("Accessory")
-end
-
-local function hasautoEquipItem_8InBag()
-    local containers = {
-        LocalPlayer:FindFirstChild("Inventory"),
-        LocalPlayer:FindFirstChild("Backpack"),
-        LocalPlayer.Character,
-    }
-    for _, container in ipairs(containers) do
-        if container then
-            for _, child in ipairs(container:GetChildren()) do
-                if isautoEquipItem_8Name(child.Name) then
-                    return true
-                end
-            end
-            for _, desc in ipairs(container:GetDescendants()) do
-                if isautoEquipItem_8Name(desc.Name) then
-                    return true
-                end
-            end
-        end
-    end
-    return false
-end
-
-local function scoreautoEquipItem_8Item(obj)
-    local name = tostring(obj and obj.Name or "")
-    local score = (name == "Ice Sword") and 1 or 5
-    if obj and obj.Parent == ReplicatedStorage:FindFirstChild("TempStorage") then
-        score -= 1
-    end
-    return score
-end
-
-local function collectFullMapautoEquipItem_8Candidates()
-    local candidates = {}
-    local seen = {}
-
-    local function tryAdd(obj)
-        if obj and obj.Parent and not seen[obj] and isValidautoEquipItem_8Instance(obj) then
-            seen[obj] = true
-            table.insert(candidates, {
-                obj = obj,
-                prio = scoreautoEquipItem_8Item(obj),
-            })
-        end
-    end
-
-    local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
-    if tempStorage then
-        tryAdd(tempStorage:FindFirstChild("Ice Sword"))
-        for _, desc in ipairs(tempStorage:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local itemsFolder = Workspace:FindFirstChild("Items")
-    if itemsFolder then
-        tryAdd(itemsFolder:FindFirstChild("Ice Sword"))
-        for _, desc in ipairs(itemsFolder:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local mapFolder = Workspace:FindFirstChild("Map")
-    if mapFolder then
-        for _, desc in ipairs(mapFolder:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local charsFolder = Workspace:FindFirstChild("Characters")
-    if charsFolder then
-        for _, desc in ipairs(charsFolder:GetDescendants()) do
-            if not desc:IsDescendantOf(LocalPlayer.Character or script) then
-                tryAdd(desc)
-            end
-        end
-    end
-
-    for _, desc in ipairs(Workspace:GetDescendants()) do
-        if desc:IsDescendantOf(LocalPlayer.Character or script) then
-            continue
-        end
-        if itemsFolder and desc:IsDescendantOf(itemsFolder) then
-            continue
-        end
-        if mapFolder and desc:IsDescendantOf(mapFolder) then
-            continue
-        end
-        if charsFolder and desc:IsDescendantOf(charsFolder) then
-            continue
-        end
-        tryAdd(desc)
-    end
-
-    table.sort(candidates, function(a, b)
-        if a.prio ~= b.prio then
-            return a.prio < b.prio
-        end
-        return tostring(a.obj.Name) < tostring(b.obj.Name)
-    end)
-
-    local ordered = {}
-    for _, entry in ipairs(candidates) do
-        table.insert(ordered, entry.obj)
-    end
-    return ordered
-end
-
-local function pullautoEquipItem_8ToBagOnce()
-    if autoEquipItem_8Busy then
-        return
-    end
-    autoEquipItem_8Busy = true
-    task.spawn(function()
-        pcall(function()
-            local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-            if not remoteEvents then
-                return
-            end
-            if hasautoEquipItem_8InBag() then
-                return
-            end
-
-            local candidates = collectFullMapautoEquipItem_8Candidates()
-            local maxTry = math.min(#candidates, 5)
-            for i = 1, maxTry do
-                local cand = candidates[i]
-                if cand and cand.Parent then
-                    fastPullReviveItem(remoteEvents, cand)
-                end
-            end
-
-            if maxTry > 0 then
-                local deadline = os.clock() + 0.35
-                while os.clock() < deadline do
-                    if hasautoEquipItem_8InBag() then
-                        break
-                    end
-                    task.wait(0.02)
-                end
-            end
-        end)
-        autoEquipItem_8Busy = false
-    end)
-end
-
-safeCall(Tabs.AutoEquip, "Button", {
-    Title = "Lấy Kiếm Băng Về Túi",
-    Callback = function()
-        pullautoEquipItem_8ToBagOnce()
-    end
-})
-local autoEquipItem_9Busy = false
-
-local function isautoEquipItem_9Name(name)
-    local lower = tostring(name or ""):lower()
-    return lower == "good axe" or lower:find("good axe", 1, true) ~= nil
-end
-
-local function isValidautoEquipItem_9Instance(obj)
-    if not obj or not obj.Parent then
-        return false
-    end
-    if not isautoEquipItem_9Name(obj.Name) then
-        return false
-    end
-    return obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Folder") or obj:IsA("Configuration") or obj:IsA("Accessory")
-end
-
-local function hasautoEquipItem_9InBag()
-    local containers = {
-        LocalPlayer:FindFirstChild("Inventory"),
-        LocalPlayer:FindFirstChild("Backpack"),
-        LocalPlayer.Character,
-    }
-    for _, container in ipairs(containers) do
-        if container then
-            for _, child in ipairs(container:GetChildren()) do
-                if isautoEquipItem_9Name(child.Name) then
-                    return true
-                end
-            end
-            for _, desc in ipairs(container:GetDescendants()) do
-                if isautoEquipItem_9Name(desc.Name) then
-                    return true
-                end
-            end
-        end
-    end
-    return false
-end
-
-local function scoreautoEquipItem_9Item(obj)
-    local name = tostring(obj and obj.Name or "")
-    local score = (name == "Good Axe") and 1 or 5
-    if obj and obj.Parent == ReplicatedStorage:FindFirstChild("TempStorage") then
-        score -= 1
-    end
-    return score
-end
-
-local function collectFullMapautoEquipItem_9Candidates()
-    local candidates = {}
-    local seen = {}
-
-    local function tryAdd(obj)
-        if obj and obj.Parent and not seen[obj] and isValidautoEquipItem_9Instance(obj) then
-            seen[obj] = true
-            table.insert(candidates, {
-                obj = obj,
-                prio = scoreautoEquipItem_9Item(obj),
-            })
-        end
-    end
-
-    local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
-    if tempStorage then
-        tryAdd(tempStorage:FindFirstChild("Good Axe"))
-        for _, desc in ipairs(tempStorage:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local itemsFolder = Workspace:FindFirstChild("Items")
-    if itemsFolder then
-        tryAdd(itemsFolder:FindFirstChild("Good Axe"))
-        for _, desc in ipairs(itemsFolder:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local mapFolder = Workspace:FindFirstChild("Map")
-    if mapFolder then
-        for _, desc in ipairs(mapFolder:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local charsFolder = Workspace:FindFirstChild("Characters")
-    if charsFolder then
-        for _, desc in ipairs(charsFolder:GetDescendants()) do
-            if not desc:IsDescendantOf(LocalPlayer.Character or script) then
-                tryAdd(desc)
-            end
-        end
-    end
-
-    for _, desc in ipairs(Workspace:GetDescendants()) do
-        if desc:IsDescendantOf(LocalPlayer.Character or script) then
-            continue
-        end
-        if itemsFolder and desc:IsDescendantOf(itemsFolder) then
-            continue
-        end
-        if mapFolder and desc:IsDescendantOf(mapFolder) then
-            continue
-        end
-        if charsFolder and desc:IsDescendantOf(charsFolder) then
-            continue
-        end
-        tryAdd(desc)
-    end
-
-    table.sort(candidates, function(a, b)
-        if a.prio ~= b.prio then
-            return a.prio < b.prio
-        end
-        return tostring(a.obj.Name) < tostring(b.obj.Name)
-    end)
-
-    local ordered = {}
-    for _, entry in ipairs(candidates) do
-        table.insert(ordered, entry.obj)
-    end
-    return ordered
-end
-
-local function pullautoEquipItem_9ToBagOnce()
-    if autoEquipItem_9Busy then
-        return
-    end
-    autoEquipItem_9Busy = true
-    task.spawn(function()
-        pcall(function()
-            local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-            if not remoteEvents then
-                return
-            end
-            if hasautoEquipItem_9InBag() then
-                return
-            end
-
-            local candidates = collectFullMapautoEquipItem_9Candidates()
-            local maxTry = math.min(#candidates, 5)
-            for i = 1, maxTry do
-                local cand = candidates[i]
-                if cand and cand.Parent then
-                    fastPullReviveItem(remoteEvents, cand)
-                end
-            end
-
-            if maxTry > 0 then
-                local deadline = os.clock() + 0.35
-                while os.clock() < deadline do
-                    if hasautoEquipItem_9InBag() then
-                        break
-                    end
-                    task.wait(0.02)
-                end
-            end
-        end)
-        autoEquipItem_9Busy = false
-    end)
-end
-
-safeCall(Tabs.AutoEquip, "Button", {
-    Title = "Lấy Rìu Tốt Về Túi",
-    Callback = function()
-        pullautoEquipItem_9ToBagOnce()
-    end
-})
-local autoEquipItem_10Busy = false
-
-local function isautoEquipItem_10Name(name)
-    local lower = tostring(name or ""):lower()
-    return lower == "giant sack" or lower:find("giant sack", 1, true) ~= nil
-end
-
-local function isValidautoEquipItem_10Instance(obj)
-    if not obj or not obj.Parent then
-        return false
-    end
-    if not isautoEquipItem_10Name(obj.Name) then
-        return false
-    end
-    return obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Folder") or obj:IsA("Configuration") or obj:IsA("Accessory")
-end
-
-local function hasautoEquipItem_10InBag()
-    local containers = {
-        LocalPlayer:FindFirstChild("Inventory"),
-        LocalPlayer:FindFirstChild("Backpack"),
-        LocalPlayer.Character,
-    }
-    for _, container in ipairs(containers) do
-        if container then
-            for _, child in ipairs(container:GetChildren()) do
-                if isautoEquipItem_10Name(child.Name) then
-                    return true
-                end
-            end
-            for _, desc in ipairs(container:GetDescendants()) do
-                if isautoEquipItem_10Name(desc.Name) then
-                    return true
-                end
-            end
-        end
-    end
-    return false
-end
-
-local function scoreautoEquipItem_10Item(obj)
-    local name = tostring(obj and obj.Name or "")
-    local score = (name == "Giant Sack") and 1 or 5
-    if obj and obj.Parent == ReplicatedStorage:FindFirstChild("TempStorage") then
-        score -= 1
-    end
-    return score
-end
-
-local function collectFullMapautoEquipItem_10Candidates()
-    local candidates = {}
-    local seen = {}
-
-    local function tryAdd(obj)
-        if obj and obj.Parent and not seen[obj] and isValidautoEquipItem_10Instance(obj) then
-            seen[obj] = true
-            table.insert(candidates, {
-                obj = obj,
-                prio = scoreautoEquipItem_10Item(obj),
-            })
-        end
-    end
-
-    local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
-    if tempStorage then
-        tryAdd(tempStorage:FindFirstChild("Giant Sack"))
-        for _, desc in ipairs(tempStorage:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local itemsFolder = Workspace:FindFirstChild("Items")
-    if itemsFolder then
-        tryAdd(itemsFolder:FindFirstChild("Giant Sack"))
-        for _, desc in ipairs(itemsFolder:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local mapFolder = Workspace:FindFirstChild("Map")
-    if mapFolder then
-        for _, desc in ipairs(mapFolder:GetDescendants()) do
-            tryAdd(desc)
-        end
-    end
-
-    local charsFolder = Workspace:FindFirstChild("Characters")
-    if charsFolder then
-        for _, desc in ipairs(charsFolder:GetDescendants()) do
-            if not desc:IsDescendantOf(LocalPlayer.Character or script) then
-                tryAdd(desc)
-            end
-        end
-    end
-
-    for _, desc in ipairs(Workspace:GetDescendants()) do
-        if desc:IsDescendantOf(LocalPlayer.Character or script) then
-            continue
-        end
-        if itemsFolder and desc:IsDescendantOf(itemsFolder) then
-            continue
-        end
-        if mapFolder and desc:IsDescendantOf(mapFolder) then
-            continue
-        end
-        if charsFolder and desc:IsDescendantOf(charsFolder) then
-            continue
-        end
-        tryAdd(desc)
-    end
-
-    table.sort(candidates, function(a, b)
-        if a.prio ~= b.prio then
-            return a.prio < b.prio
-        end
-        return tostring(a.obj.Name) < tostring(b.obj.Name)
-    end)
-
-    local ordered = {}
-    for _, entry in ipairs(candidates) do
-        table.insert(ordered, entry.obj)
-    end
-    return ordered
-end
-
-local function pullautoEquipItem_10ToBagOnce()
-    if autoEquipItem_10Busy then
-        return
-    end
-    autoEquipItem_10Busy = true
-    task.spawn(function()
-        pcall(function()
-            local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-            if not remoteEvents then
-                return
-            end
-            if hasautoEquipItem_10InBag() then
-                return
-            end
-
-            local candidates = collectFullMapautoEquipItem_10Candidates()
-            local maxTry = math.min(#candidates, 5)
-            for i = 1, maxTry do
-                local cand = candidates[i]
-                if cand and cand.Parent then
-                    fastPullReviveItem(remoteEvents, cand)
-                end
-            end
-
-            if maxTry > 0 then
-                local deadline = os.clock() + 0.35
-                while os.clock() < deadline do
-                    if hasautoEquipItem_10InBag() then
-                        break
-                    end
-                    task.wait(0.02)
-                end
-            end
-        end)
-        autoEquipItem_10Busy = false
-    end)
+local AUTO_EQUIP_BUTTONS = {
+    { Title = "Lấy Strong Axe Về Túi", Item = "Strong Axe" },
+    { Title = "Lấy Túi Khổng Lồ Về Túi", Item = "Giant Sack" },
+    { Title = "Lấy Giáo Về Túi", Item = "Spear" },
+    { Title = "Lấy Giáp Da Về Túi", Item = "Leather Armor" },
+    { Title = "Lấy Giáp Sắt Về Túi", Item = "Iron Armor" },
+    { Title = "Lấy Giáp Gai Về Túi", Item = "Thorn Armor" },
+    { Title = "Lấy Túi Tốt Về Túi", Item = "Good Sack" },
+    { Title = "Lấy Rìu Băng Về Túi", Item = "Ice Axe" },
+    { Title = "Lấy Kiếm Laser Về Túi", Item = "Laser Sword" },
+    { Title = "Lấy Kiếm Băng Về Túi", Item = "Ice Sword" },
+    { Title = "Lấy Rìu Tốt Về Túi", Item = "Good Axe" },
+}
+
+for _, entry in ipairs(AUTO_EQUIP_BUTTONS) do
+    safeCall(Tabs.AutoEquip, "Button", {
+        Title = entry.Title,
+        Callback = function()
+            pullEquipItemToBagOnce(entry.Item)
+        end
+    })
 end
-
-safeCall(Tabs.AutoEquip, "Button", {
-    Title = "Lấy Túi Lớn Về Túi",
-    Callback = function()
-        pullautoEquipItem_10ToBagOnce()
-    end
-})
 
 -- =========================================================
 -- TAB DỊCH CHUYỂN
@@ -4352,6 +2545,13 @@ safeCall(Tabs.AutoDays, "Section", { Title = "Tự Động Cày Ngày" })
 local autoDaysActive = false
 local autoDaysRunning = false
 
+local function interruptibleWait(seconds)
+    local deadline = os.clock() + seconds
+    while autoDaysActive and os.clock() < deadline do
+        task.wait(0.1)
+    end
+end
+
 local function runAutoDaysLoop()
     if autoDaysRunning then return end
     autoDaysRunning = true
@@ -4422,7 +2622,8 @@ local function runAutoDaysLoop()
                     if not autoDaysActive then return end
                     local part = target:IsA("Model") and target.PrimaryPart or target
                     if part then
-                        local direction = (part.Position - root.Position).Unit
+                        local deltaPos = part.Position - root.Position
+                        local direction = deltaPos.Magnitude > 0.01 and deltaPos.Unit or Vector3.zAxis
                         local offsetPos = part.Position - direction * 2
                         pcall(function() root.CFrame = CFrame.new(offsetPos + Vector3.new(0, 2, 0)) end)
                         lookAt(part)
@@ -4445,13 +2646,13 @@ local function runAutoDaysLoop()
         if autoDaysActive then
             local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
             if root then pcall(function() root.CFrame = CFrame.new(platformPosition) end) end
-            task.wait(60)
+            interruptibleWait(60)
             while autoDaysActive do
                 collectCarrots(carrotIterations)
                 if not autoDaysActive then break end
                 root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
                 if root then pcall(function() root.CFrame = CFrame.new(platformPosition) end) end
-                task.wait(60)
+                interruptibleWait(60)
             end
         end
 
@@ -4863,7 +3064,6 @@ function KhacTab:Init(root)
 			brightness = nil,
 			globalShadows = nil,
 			technology = nil,
-			streamingEnabled = nil,
 			physicsSteppingMethod = nil,
 			maxParticles = nil,
 		}
@@ -5241,20 +3441,30 @@ function KhacTab:Init(root)
 			if acc < 0.3 then return end
 			acc = 0
 			local near, mobs = {}, {}
-			local scanList = {}
-			for _, e in ipairs(scanList) do
-				if e.dist <= KhacState.Cfg.BarrierSize + 15 then
-					near[e.model] = true
-					mobs[#mobs + 1] = e
-					if not touchSnap[e.model] then
-						local sn = {}
-						for _, part in ipairs(e.model:GetDescendants()) do
-							if part:IsA("BasePart") then
-								sn[part] = part.CanTouch
-								part.CanTouch = false
+			local _, hrp = khacMe()
+			local charsFolder = Workspace:FindFirstChild("Characters")
+			if hrp and charsFolder then
+				for _, model in ipairs(charsFolder:GetChildren()) do
+					if model:IsA("Model") and model ~= LocalPlayer.Character then
+						local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+						if root and root:IsA("BasePart") then
+							local dist = (root.Position - hrp.Position).Magnitude
+							if dist <= KhacState.Cfg.BarrierSize + 15 then
+								local entry = { model = model, dist = dist }
+								near[model] = true
+								mobs[#mobs + 1] = entry
+								if not touchSnap[model] then
+									local sn = {}
+									for _, part in ipairs(model:GetDescendants()) do
+										if part:IsA("BasePart") then
+											sn[part] = part.CanTouch
+											part.CanTouch = false
+										end
+									end
+									touchSnap[model] = sn
+								end
 							end
 						end
-						touchSnap[e.model] = sn
 					end
 				end
 			end
@@ -5370,7 +3580,7 @@ local floatDefinitions = {
     {
         id = "AllModIm",
         label = "All Mod Im",
-        defaultPos = UDim2.fromOffset(485, 320),
+        defaultPos = UDim2.fromOffset(485, 420),
         getState = function() return getgenv().AllModImActive == true end,
         setState = function(state) setAllModImState(state == true) end
     },
@@ -5636,7 +3846,6 @@ for _, def in ipairs(floatDefinitions) do
     })
 end
 
--- Đồng bộ giao diện nút nổi theo trạng thái mặc định ban đầu của các chức năng
 refreshAllFloatingButtons()
 
 -- =========================================================
@@ -5737,11 +3946,11 @@ BtnUpAlt.Name = "HKM_FlyAir_Up"
 BtnUpAlt.Size = UDim2.fromOffset(46, 46)
 BtnUpAlt.AnchorPoint = Vector2.new(1, 0.5)
 BtnUpAlt.Position = UDim2.new(1, -18, 0.5, -26)
-BtnUpAlt.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+BtnUpAlt.BackgroundColor3 = Color3.fromRGB(24, 27, 38)
 BtnUpAlt.BackgroundTransparency = 0.05
 BtnUpAlt.Font = Enum.Font.GothamBold
 BtnUpAlt.TextSize = 16
-BtnUpAlt.TextColor3 = Color3.fromRGB(0, 0, 0)
+BtnUpAlt.TextColor3 = Color3.fromRGB(245, 247, 255)
 BtnUpAlt.Text = "▲"
 BtnUpAlt.Visible = false
 BtnUpAlt.Active = true
@@ -5761,11 +3970,11 @@ BtnDownAlt.Name = "HKM_FlyAir_Down"
 BtnDownAlt.Size = UDim2.fromOffset(46, 46)
 BtnDownAlt.AnchorPoint = Vector2.new(1, 0.5)
 BtnDownAlt.Position = UDim2.new(1, -18, 0.5, 26)
-BtnDownAlt.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+BtnDownAlt.BackgroundColor3 = Color3.fromRGB(24, 27, 38)
 BtnDownAlt.BackgroundTransparency = 0.05
 BtnDownAlt.Font = Enum.Font.GothamBold
 BtnDownAlt.TextSize = 16
-BtnDownAlt.TextColor3 = Color3.fromRGB(0, 0, 0)
+BtnDownAlt.TextColor3 = Color3.fromRGB(245, 247, 255)
 BtnDownAlt.Text = "▼"
 BtnDownAlt.Visible = false
 BtnDownAlt.Active = true
