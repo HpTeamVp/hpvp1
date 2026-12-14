@@ -1,7 +1,10 @@
 -- Script Việt Hoá bởi Hoàng Kim Moder (Đã sửa lỗi cú pháp, khoảng trắng và định dạng)
 
-local function fetchRawUrl(url)
-	if type(game.HttpGet) == "function" then
+local function safeHttpGet(url)
+	local okGet, httpGetFn = pcall(function()
+		return game.HttpGet
+	end)
+	if okGet and type(httpGetFn) == "function" then
 		local ok, res = pcall(function()
 			return game:HttpGet(url)
 		end)
@@ -17,7 +20,32 @@ local function fetchRawUrl(url)
 			return res
 		end
 	end
+	if type(request) == "function" then
+		local ok, res = pcall(function()
+			return request({ Url = url, Method = "GET" })
+		end)
+		if ok and type(res) == "table" and type(res.Body) == "string" and #res.Body > 500 then
+			return res.Body
+		end
+	end
 	return nil
+end
+
+local function safeCompileLua(sourceCode)
+	if type(sourceCode) ~= "string" or #sourceCode == 0 then
+		return nil, "Empty source"
+	end
+	if type(loadstring) == "function" then
+		return loadstring(sourceCode)
+	end
+	if type(load) == "function" then
+		return load(sourceCode)
+	end
+	return nil, "No compiler available"
+end
+
+local function fetchRawUrl(url)
+	return safeHttpGet(url)
 end
 
 local function loadWindUI()
@@ -29,7 +57,7 @@ local function loadWindUI()
 	for _, url in ipairs(urls) do
 		local raw = fetchRawUrl(url)
 		if raw then
-			local fn, loadErr = loadstring(raw)
+			local fn, loadErr = safeCompileLua(raw)
 			if type(fn) == "function" then
 				local runOk, lib = pcall(fn)
 				if runOk and type(lib) == "table" and type(lib.CreateWindow) == "function" then
@@ -49,15 +77,19 @@ end
 
 local WindUI = loadWindUI()
 local Players = game:GetService("Players")
-local LocalPlayer = Players.LocalPlayer
-local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui", 15)
 local StarterGui = game:GetService("StarterGui")
 local CoreGui = game:GetService("CoreGui")
-local Camera = workspace.CurrentCamera
-local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
+local Camera = Workspace.CurrentCamera
+local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UIS = game:GetService("UserInputService")
+
+if not PlayerGui then
+	PlayerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+end
 
 local function notifyMenuStatus(title, text)
 	pcall(function()
@@ -70,11 +102,14 @@ local function notifyMenuStatus(title, text)
 end
 
 local function getSafeGuiParents()
-	local parents = { PlayerGui }
+	local parents = {}
+	if PlayerGui then
+		table.insert(parents, PlayerGui)
+	end
 	pcall(function()
 		if type(gethui) == "function" then
 			local hui = gethui()
-			if hui and hui ~= PlayerGui then
+			if typeof(hui) == "Instance" and hui ~= PlayerGui then
 				table.insert(parents, hui)
 			end
 		end
@@ -189,7 +224,11 @@ local function safeCall(obj, method, opts)
 		return nil
 	end
 	local ok, res = pcall(function()
-		return obj[method](obj, opts)
+		local fn = obj[method]
+		if type(fn) == "function" then
+			return fn(obj, opts)
+		end
+		return nil
 	end)
 	if ok then
 		return res
@@ -205,7 +244,7 @@ local traderPos = Vector3.new(-37.08, 6.98, -16.33)
 local FeatureControllers = {}
 local FloatingRegistry = {}
 
-local existingFloatGui = PlayerGui:FindFirstChild("HoangKimFloatingButtonsGui")
+local existingFloatGui = PlayerGui and PlayerGui:FindFirstChild("HoangKimFloatingButtonsGui")
 if existingFloatGui then
 	existingFloatGui:Destroy()
 end
@@ -216,7 +255,9 @@ FloatingGui.ResetOnSpawn = false
 FloatingGui.IgnoreGuiInset = true
 FloatingGui.DisplayOrder = 9999
 FloatingGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-FloatingGui.Parent = PlayerGui
+if PlayerGui then
+	FloatingGui.Parent = PlayerGui
+end
 
 local function makeFreeDraggable(guiObject, onFinishDrag)
 	local dragging = false
@@ -240,7 +281,7 @@ local function makeFreeDraggable(guiObject, onFinishDrag)
 					if activeInput == input then
 						activeInput = nil
 					end
-					if onFinishDrag then
+					if type(onFinishDrag) == "function" then
 						onFinishDrag(wasMoved)
 					end
 				end
@@ -304,7 +345,7 @@ local function registerFloatingFeature(opts)
 
 	local function refreshBtn()
 		local active = false
-		if getState then
+		if type(getState) == "function" then
 			local ok, res = pcall(getState)
 			if ok then
 				active = (res == true)
@@ -330,20 +371,21 @@ local function registerFloatingFeature(opts)
 			return
 		end
 		local current = false
-		if getState then
+		if type(getState) == "function" then
 			local ok, res = pcall(getState)
 			if ok then
 				current = (res == true)
 			end
 		end
-		if setState then
+		if type(setState) == "function" then
 			pcall(setState, not current)
 		end
 		refreshBtn()
 	end)
 
 	local function clampBtnInsideViewport()
-		local vp = Camera and Camera.ViewportSize
+		local activeCam = Workspace.CurrentCamera or Camera
+		local vp = activeCam and activeCam.ViewportSize
 		if vp and vp.X > 0 and vp.Y > 0 then
 			local maxX = math.max(8, vp.X - btn.Size.X.Offset - 8)
 			local maxY = math.max(8, vp.Y - btn.Size.Y.Offset - 8)
@@ -392,7 +434,9 @@ end
 
 local function refreshAllFloatingButtons()
 	for _, entry in pairs(FloatingRegistry) do
-		entry.refreshBtn()
+		if entry and type(entry.refreshBtn) == "function" then
+			pcall(entry.refreshBtn)
+		end
 	end
 end
 
@@ -421,10 +465,15 @@ local function godNotify(title, text)
 end
 
 local function hookHum(char)
+	if not char then
+		return
+	end
 	local hum = char:FindFirstChildOfClass("Humanoid")
-	if hum and hookfunction then
+	if hum and type(hookfunction) == "function" then
 		pcall(function()
-			hookfunction(hum.TakeDamage, function() end)
+			if type(hum.TakeDamage) == "function" then
+				hookfunction(hum.TakeDamage, function() end)
+			end
 		end)
 	end
 end
@@ -439,10 +488,10 @@ local function ensureHooks()
 	end
 	local ok = pcall(function()
 		godNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-			if godActive and getnamecallmethod() == "FireServer" and typeof(self) == "Instance" and BLOCKED_NPC_REMOTES[self.Name] then
+			if godActive and type(getnamecallmethod) == "function" and getnamecallmethod() == "FireServer" and typeof(self) == "Instance" and BLOCKED_NPC_REMOTES[self.Name] then
 				return nil
 			end
-			if godNamecall then
+			if type(godNamecall) == "function" then
 				return godNamecall(self, ...)
 			end
 			return nil
@@ -899,7 +948,11 @@ local function setKillAura(state)
 										local dmgId = nextKillAuraDamageId()
 										task.spawn(function()
 											pcall(function()
-												KillAuraToolDamageObject:InvokeServer(mob, tool, dmgId, CFrame.new(part.Position))
+												if KillAuraToolDamageObject:IsA("RemoteFunction") then
+													KillAuraToolDamageObject:InvokeServer(mob, tool, dmgId, CFrame.new(part.Position))
+												elseif KillAuraToolDamageObject:IsA("RemoteEvent") then
+													KillAuraToolDamageObject:FireServer(mob, tool, dmgId, CFrame.new(part.Position))
+												end
 											end)
 										end)
 									end
@@ -956,7 +1009,7 @@ local function getTreeKillAuraRemotes()
 	end
 	local dmgObj = remotes:FindFirstChild("ToolDamageObject")
 	local equipObj = remotes:FindFirstChild("EquipItemHandle")
-	if dmgObj and dmgObj:IsA("RemoteFunction") then
+	if dmgObj and (dmgObj:IsA("RemoteFunction") or dmgObj:IsA("RemoteEvent")) then
 		return dmgObj, equipObj
 	end
 	return nil, equipObj
@@ -1193,7 +1246,11 @@ local function setTreeKillAura(state)
 										treeInFlightCalls += 1
 										task.spawn(function()
 											pcall(function()
-												dmgRemote:InvokeServer(entry.model, axeObj, dmgId, hitCf, false)
+												if dmgRemote:IsA("RemoteFunction") then
+													dmgRemote:InvokeServer(entry.model, axeObj, dmgId, hitCf, false)
+												elseif dmgRemote:IsA("RemoteEvent") then
+													dmgRemote:FireServer(entry.model, axeObj, dmgId, hitCf, false)
+												end
 											end)
 											treeInFlightCalls = math.max(0, treeInFlightCalls - 1)
 										end)
@@ -1281,7 +1338,13 @@ safeCall(Tabs.Main, "Button", {
 	Title = "Tự Động Chặt Cây / GỖ",
 	Callback = function()
 		pcall(function()
-			loadstring(game:HttpGet("https://raw.githubusercontent.com/ewiuy438/treefarm.github.io/refs/heads/main/ere.lua"))()
+			local src = safeHttpGet("https://raw.githubusercontent.com/ewiuy438/treefarm.github.io/refs/heads/main/ere.lua")
+			if src then
+				local fn = safeCompileLua(src)
+				if type(fn) == "function" then
+					fn()
+				end
+			end
 		end)
 	end,
 })
@@ -1303,11 +1366,16 @@ task.spawn(function()
 										item.PrimaryPart = part
 									end)
 								end
-								if remoteEvents:FindFirstChild("RequestStartDraggingItem") then
-									remoteEvents.RequestStartDraggingItem:FireServer(item)
+								local dragRem = remoteEvents:FindFirstChild("RequestStartDraggingItem")
+								if dragRem and dragRem:IsA("RemoteEvent") then
+									dragRem:FireServer(item)
 								end
 								task.wait(0.1)
-								requestPlant:InvokeServer(item, part.Position)
+								if requestPlant:IsA("RemoteFunction") then
+									requestPlant:InvokeServer(item, part.Position)
+								elseif requestPlant:IsA("RemoteEvent") then
+									requestPlant:FireServer(item, part.Position)
+								end
 							end
 						end
 					end
@@ -1327,25 +1395,36 @@ getgenv().AutoFuelCampfireOn = false
 local campfireDropPos = Vector3.new(0, 19, 0)
 
 local function moveItemToPos(item, position)
+	if not item then
+		return
+	end
 	local part = item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart") or item:FindFirstChild("Handle")
 	if not part then
 		return
 	end
-	if not item.PrimaryPart then
+	if not item.PrimaryPart and item:IsA("Model") then
 		pcall(function()
 			item.PrimaryPart = part
 		end)
 	end
 	pcall(function()
 		local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-		if remoteEvents and remoteEvents:FindFirstChild("RequestStartDraggingItem") then
-			remoteEvents.RequestStartDraggingItem:FireServer(item)
+		local startDrag = remoteEvents and remoteEvents:FindFirstChild("RequestStartDraggingItem")
+		local stopDrag = remoteEvents and remoteEvents:FindFirstChild("StopDraggingItem")
+		if startDrag and startDrag:IsA("RemoteEvent") then
+			startDrag:FireServer(item)
 		end
 		task.wait(0.05)
-		item:SetPrimaryPartCFrame(CFrame.new(position))
+		if item:IsA("Model") and item.PrimaryPart then
+			item:SetPrimaryPartCFrame(CFrame.new(position))
+		elseif item:IsA("Model") and type(item.PivotTo) == "function" then
+			item:PivotTo(CFrame.new(position))
+		elseif part:IsA("BasePart") then
+			part.CFrame = CFrame.new(position)
+		end
 		task.wait(0.05)
-		if remoteEvents and remoteEvents:FindFirstChild("StopDraggingItem") then
-			remoteEvents.StopDraggingItem:FireServer(item)
+		if stopDrag and stopDrag:IsA("RemoteEvent") then
+			stopDrag:FireServer(item)
 		end
 	end)
 end
@@ -1416,11 +1495,18 @@ local AUTO_CONSUME_ENABLED = false
 local MAX_ITEM_DISTANCE = 200
 
 local function consume(item)
+	if not item then
+		return
+	end
 	pcall(function()
 		local rem = ReplicatedStorage:FindFirstChild("RemoteEvents")
 		local req = rem and rem:FindFirstChild("RequestConsumeItem")
 		if req then
-			req:InvokeServer(item)
+			if req:IsA("RemoteFunction") then
+				req:InvokeServer(item)
+			elseif req:IsA("RemoteEvent") then
+				req:FireServer(item)
+			end
 		end
 	end)
 end
@@ -1533,14 +1619,18 @@ end
 
 local function storeItem(item)
 	local sack = getSack()
-	if not sack then
+	if not sack or not item then
 		return
 	end
 	pcall(function()
 		local rem = ReplicatedStorage:FindFirstChild("RemoteEvents")
 		local req = rem and rem:FindFirstChild("RequestBagStoreItem")
 		if req then
-			req:InvokeServer(sack, item)
+			if req:IsA("RemoteFunction") then
+				req:InvokeServer(sack, item)
+			elseif req:IsA("RemoteEvent") then
+				req:FireServer(sack, item)
+			end
 		end
 	end)
 end
@@ -1872,7 +1962,7 @@ end
 local function findAllDownedBodies()
 	local found = {}
 	local seen = {}
-	local selfBodyName = LocalPlayer.Name .. " Body"
+	local selfBodyName = tostring(LocalPlayer.Name) .. " Body"
 
 	local function tryBody(obj)
 		if obj and obj.Parent and not seen[obj] and obj.Name ~= selfBodyName and obj.Name:sub(-5) == " Body" then
@@ -1990,7 +2080,7 @@ end
 
 local function bindDownedBodyFastWatcher()
 	disconnectAutoReviveWatchers()
-	local selfBodyName = LocalPlayer.Name .. " Body"
+	local selfBodyName = tostring(LocalPlayer.Name) .. " Body"
 	local charsFolder = Workspace:FindFirstChild("Characters")
 	local watchTarget = charsFolder or Workspace
 
@@ -2093,7 +2183,6 @@ local function buildFullMapCellBatches(batchSize)
 		end
 	end
 
-	-- Quét các thuộc tính Row/Col có sẵn trên Map nếu có
 	pcall(function()
 		local mapFolder = Workspace:FindFirstChild("Map")
 		if mapFolder then
@@ -2107,7 +2196,6 @@ local function buildFullMapCellBatches(batchSize)
 		end
 	end)
 
-	-- Phủ lưới toàn map cả vùng âm và dương để đảm bảo không sót ô sương mù
 	for r = -65, 65 do
 		for c = -65, 65 do
 			pushCell(r, c)
@@ -2225,7 +2313,7 @@ local function collectFullMapDiamondCandidates()
 
 	local function tryAdd(obj)
 		if typeof(obj) == "Instance" and not seen[obj] and tostring(obj.Name) == "Diamond" then
-			if obj:IsDescendantOf(LocalPlayer.Character or script) then
+			if LocalPlayer.Character and obj:IsDescendantOf(LocalPlayer.Character) then
 				return
 			end
 			seen[obj] = true
@@ -2389,6 +2477,7 @@ local function collectFullMapEquipCandidates(exactTarget, requiredClass)
 		end
 	end
 
+	local charRef = LocalPlayer.Character
 	local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
 	if tempStorage then
 		tryAdd(tempStorage:FindFirstChild(exactTarget))
@@ -2412,13 +2501,13 @@ local function collectFullMapEquipCandidates(exactTarget, requiredClass)
 	local charsFolder = Workspace:FindFirstChild("Characters")
 	if charsFolder then
 		for _, desc in ipairs(charsFolder:GetDescendants()) do
-			if not desc:IsDescendantOf(LocalPlayer.Character or script) then
+			if not charRef or not desc:IsDescendantOf(charRef) then
 				tryAdd(desc)
 			end
 		end
 	end
 	for _, desc in ipairs(Workspace:GetDescendants()) do
-		if desc:IsDescendantOf(LocalPlayer.Character or script) then
+		if charRef and desc:IsDescendantOf(charRef) then
 			continue
 		end
 		if itemsFolder and desc:IsDescendantOf(itemsFolder) then
@@ -2469,10 +2558,11 @@ end
 local function collectCoinStackCandidates()
 	local candidates = {}
 	local seen = {}
+	local charRef = LocalPlayer.Character
 
 	local function tryAdd(obj)
 		if typeof(obj) == "Instance" and not seen[obj] and obj.ClassName == "Model" and tostring(obj.Name) == "Coin Stack" then
-			if obj:IsDescendantOf(LocalPlayer.Character or script) then
+			if charRef and obj:IsDescendantOf(charRef) then
 				return
 			end
 			seen[obj] = true
@@ -2690,7 +2780,7 @@ safeCall(Tabs.Teleport, "Button", {
 		for _, obj in ipairs(foliage:GetChildren()) do
 			if obj.Name == "Small Tree" and obj:IsA("Model") then
 				local trunk = obj:FindFirstChild("Trunk") or obj.PrimaryPart
-				if trunk then
+				if trunk and trunk:IsA("BasePart") then
 					table.insert(trees, trunk)
 				end
 			end
@@ -2988,7 +3078,7 @@ safeCall(Tabs.Bring, "Button", {
 	Title = "Kéo Vật Phẩm Đã Chọn",
 	Callback = function()
 		local cb = BRING_CALLBACKS[selectedBring]
-		if cb then
+		if type(cb) == "function" then
 			cb()
 		end
 	end,
@@ -3087,7 +3177,12 @@ local function runAutoDaysLoop()
 	end
 	autoDaysRunning = true
 	task.spawn(function()
-		local VirtualInputManager = game:GetService("VirtualInputManager")
+		local okVim, VirtualInputManager = pcall(function()
+			return game:GetService("VirtualInputManager")
+		end)
+		if not okVim then
+			VirtualInputManager = nil
+		end
 		local center = Vector3.new(0.25, 7.82, -0.65)
 		local platformPosition = Vector3.new(-1.88, -40.59, 3.62)
 		local maxRadius = 1500
@@ -3109,8 +3204,9 @@ local function runAutoDaysLoop()
 
 		local function lookAt(target)
 			pcall(function()
-				if Camera and target then
-					Camera.CFrame = CFrame.new(Camera.CFrame.Position, target.Position)
+				local activeCam = Workspace.CurrentCamera or Camera
+				if activeCam and target then
+					activeCam.CFrame = CFrame.new(activeCam.CFrame.Position, target.Position)
 				end
 			end)
 		end
@@ -3171,8 +3267,8 @@ local function runAutoDaysLoop()
 					if not autoDaysActive then
 						return
 					end
-					local part = target:IsA("Model") and target.PrimaryPart or target
-					if part then
+					local part = target:IsA("Model") and (target.PrimaryPart or target:FindFirstChildWhichIsA("BasePart")) or target
+					if part and part:IsA("BasePart") then
 						local deltaPos = part.Position - root.Position
 						local direction = deltaPos.Magnitude > 0.01 and deltaPos.Unit or Vector3.zAxis
 						local offsetPos = part.Position - direction * 2
@@ -3181,7 +3277,7 @@ local function runAutoDaysLoop()
 						end)
 						lookAt(part)
 						pcall(function()
-							if VirtualInputManager then
+							if VirtualInputManager and type(VirtualInputManager.SendKeyEvent) == "function" then
 								VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
 								task.wait(0.05)
 								VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
@@ -3319,19 +3415,27 @@ task.spawn(function()
 							if item.Name == itemName then
 								local part = item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart") or item:FindFirstChild("Handle")
 								if part then
-									if not item.PrimaryPart then
+									if not item.PrimaryPart and item:IsA("Model") then
 										pcall(function()
 											item.PrimaryPart = part
 										end)
 									end
-									if remotes and remotes:FindFirstChild("RequestStartDraggingItem") then
-										remotes.RequestStartDraggingItem:FireServer(item)
+									local startDrag = remotes and remotes:FindFirstChild("RequestStartDraggingItem")
+									local stopDrag = remotes and remotes:FindFirstChild("StopDraggingItem")
+									if startDrag and startDrag:IsA("RemoteEvent") then
+										startDrag:FireServer(item)
 									end
 									task.wait(0.05)
-									item:SetPrimaryPartCFrame(CFrame.new(campfireDropPos))
+									if item:IsA("Model") and item.PrimaryPart then
+										item:SetPrimaryPartCFrame(CFrame.new(campfireDropPos))
+									elseif item:IsA("Model") and type(item.PivotTo) == "function" then
+										item:PivotTo(CFrame.new(campfireDropPos))
+									elseif part:IsA("BasePart") then
+										part.CFrame = CFrame.new(campfireDropPos)
+									end
 									task.wait(0.05)
-									if remotes and remotes:FindFirstChild("StopDraggingItem") then
-										remotes.StopDraggingItem:FireServer(item)
+									if stopDrag and stopDrag:IsA("RemoteEvent") then
+										stopDrag:FireServer(item)
 									end
 								end
 							end
@@ -3382,9 +3486,13 @@ function KhacMaid:Clean()
 	for _, x in ipairs(self._t) do
 		local ty = typeof(x)
 		if ty == "RBXScriptConnection" then
-			x:Disconnect()
+			pcall(function()
+				x:Disconnect()
+			end)
 		elseif ty == "Instance" then
-			x:Destroy()
+			pcall(function()
+				x:Destroy()
+			end)
 		elseif ty == "function" then
 			pcall(x)
 		end
@@ -3418,14 +3526,19 @@ end
 
 function KhacState:_fire(key, ...)
 	for _, fn in ipairs(self._I[key] or {}) do
-		local ok, err = pcall(fn, ...)
-		if not ok then
-			warn("[Khac Tab]", key, err)
+		if type(fn) == "function" then
+			local ok, err = pcall(fn, ...)
+			if not ok then
+				warn("[Khac Tab]", key, err)
+			end
 		end
 	end
 end
 
 function KhacState:Bind(key, fn)
+	if type(fn) ~= "function" then
+		return
+	end
 	self._I[key] = self._I[key] or {}
 	table.insert(self._I[key], fn)
 end
@@ -3536,11 +3649,19 @@ function KhacNoClip:Set(reason, on)
 end
 
 local function khacGroundY(hrp)
+	if not hrp then
+		return nil
+	end
 	local rp = RaycastParams.new()
 	rp.FilterType = Enum.RaycastFilterType.Exclude
-	local fl = { LocalPlayer.Character }
+	local fl = {}
+	if LocalPlayer.Character then
+		table.insert(fl, LocalPlayer.Character)
+	end
 	for _, x in ipairs(KhacRayIgnore) do
-		fl[#fl + 1] = x
+		if x then
+			fl[#fl + 1] = x
+		end
 	end
 	rp.FilterDescendantsInstances = fl
 	local r = Workspace:Raycast(hrp.Position, Vector3.new(0, -1000, 0), rp)
@@ -3768,23 +3889,28 @@ function KhacTab:Init(root)
 
 		local function applyGraphicsReductionConfig()
 			pcall(function()
-				local r = settings().Rendering
-				if snap.meshPartDetailLevel == nil and Enum.MeshPartDetailLevel then
-					snap.meshPartDetailLevel = r.MeshPartDetailLevel
-				end
-				if Enum.MeshPartDetailLevel then
-					if Enum.MeshPartDetailLevel.Disabled then
-						r.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Disabled
-					elseif Enum.MeshPartDetailLevel.Level01 then
-						r.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
+				if type(settings) == "function" then
+					local s = settings()
+					local r = s and s.Rendering
+					if r then
+						if snap.meshPartDetailLevel == nil and Enum.MeshPartDetailLevel then
+							snap.meshPartDetailLevel = r.MeshPartDetailLevel
+						end
+						if Enum.MeshPartDetailLevel then
+							if Enum.MeshPartDetailLevel.Disabled then
+								r.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Disabled
+							elseif Enum.MeshPartDetailLevel.Level01 then
+								r.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
+							end
+						end
+						pcall(function()
+							if snap.maxParticles == nil and r.MaxParticles ~= nil then
+								snap.maxParticles = r.MaxParticles
+								r.MaxParticles = 0
+							end
+						end)
 					end
 				end
-				pcall(function()
-					if snap.maxParticles == nil and r.MaxParticles ~= nil then
-						snap.maxParticles = r.MaxParticles
-						r.MaxParticles = 0
-					end
-				end)
 			end)
 			pcall(function()
 				if snap.physicsSteppingMethod == nil and Enum.PhysicsSteppingMethod then
@@ -3979,8 +4105,13 @@ function KhacTab:Init(root)
 
 		local q
 		pcall(function()
-			q = settings().Rendering.QualityLevel
-			settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+			if type(settings) == "function" then
+				local s = settings()
+				if s and s.Rendering then
+					q = s.Rendering.QualityLevel
+					s.Rendering.QualityLevel = Enum.QualityLevel.Level01
+				end
+			end
 		end)
 		applyGraphicsReductionConfig()
 
@@ -4063,7 +4194,12 @@ function KhacTab:Init(root)
 			if recheckAcc >= 4 then
 				recheckAcc = 0
 				pcall(function()
-					settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+					if type(settings) == "function" then
+						local s = settings()
+						if s and s.Rendering then
+							s.Rendering.QualityLevel = Enum.QualityLevel.Level01
+						end
+					end
 					if Lighting.GlobalShadows then
 						Lighting.GlobalShadows = false
 					end
@@ -4086,16 +4222,26 @@ function KhacTab:Init(root)
 			table.clear(log)
 			if q then
 				pcall(function()
-					settings().Rendering.QualityLevel = q
+					if type(settings) == "function" then
+						local s = settings()
+						if s and s.Rendering then
+							s.Rendering.QualityLevel = q
+						end
+					end
 				end)
 			end
 			pcall(function()
-				local r = settings().Rendering
-				if snap.meshPartDetailLevel ~= nil then
-					r.MeshPartDetailLevel = snap.meshPartDetailLevel
-				end
-				if snap.maxParticles ~= nil then
-					r.MaxParticles = snap.maxParticles
+				if type(settings) == "function" then
+					local s = settings()
+					local r = s and s.Rendering
+					if r then
+						if snap.meshPartDetailLevel ~= nil then
+							r.MeshPartDetailLevel = snap.meshPartDetailLevel
+						end
+						if snap.maxParticles ~= nil then
+							r.MaxParticles = snap.maxParticles
+						end
+					end
 				end
 			end)
 			pcall(function()
@@ -4378,7 +4524,9 @@ safeCall(Tabs.OnOff, "Button", {
 	Title = "Hiện Tất Cả Nút Nổi",
 	Callback = function()
 		for _, item in pairs(FloatingRegistry) do
-			item.setFloatingVisible(true)
+			if item and type(item.setFloatingVisible) == "function" then
+				item.setFloatingVisible(true)
+			end
 		end
 	end,
 })
@@ -4386,7 +4534,9 @@ safeCall(Tabs.OnOff, "Button", {
 	Title = "Ẩn Tất Cả Nút Nổi",
 	Callback = function()
 		for _, item in pairs(FloatingRegistry) do
-			item.setFloatingVisible(false)
+			if item and type(item.setFloatingVisible) == "function" then
+				item.setFloatingVisible(false)
+			end
 		end
 	end,
 })
@@ -4394,7 +4544,9 @@ safeCall(Tabs.OnOff, "Button", {
 	Title = "Đặt Lại Vị Trí Mặc Định Tất Cả Nút Nổi",
 	Callback = function()
 		for _, item in pairs(FloatingRegistry) do
-			item.resetPos()
+			if item and type(item.resetPos) == "function" then
+				item.resetPos()
+			end
 		end
 	end,
 })
@@ -4407,7 +4559,7 @@ for _, def in ipairs(floatDefinitions) do
 		Default = false,
 		Callback = function(vis)
 			local entry = FloatingRegistry[def.id]
-			if entry then
+			if entry and type(entry.setFloatingVisible) == "function" then
 				entry.setFloatingVisible(vis == true)
 			end
 		end,
@@ -4495,7 +4647,7 @@ hookMenuExitSignal()
 -- =========================================================
 -- 2 NÚT MŨI TÊN LÊN XUỐNG ĐỘC LẬP BÊN PHẢI (CHỈ HIỆN KHI FLY AIR ON)
 -- =========================================================
-local existingAltGui = PlayerGui:FindFirstChild("HoangKimFlyAirButtonsGui")
+local existingAltGui = PlayerGui and PlayerGui:FindFirstChild("HoangKimFlyAirButtonsGui")
 if existingAltGui then
 	existingAltGui:Destroy()
 end
@@ -4506,7 +4658,9 @@ FlyAirButtonsGui.ResetOnSpawn = false
 FlyAirButtonsGui.IgnoreGuiInset = true
 FlyAirButtonsGui.DisplayOrder = 300
 FlyAirButtonsGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-FlyAirButtonsGui.Parent = PlayerGui
+if PlayerGui then
+	FlyAirButtonsGui.Parent = PlayerGui
+end
 
 local BtnUpAlt = Instance.new("TextButton")
 BtnUpAlt.Name = "HKM_FlyAir_Up"
@@ -4676,5 +4830,7 @@ turnOffAllFeaturesOnExit = function()
 			FlyAirButtonsGui:Destroy()
 		end)
 	end
-	oldTurnOff()
+	if type(oldTurnOff) == "function" then
+		oldTurnOff()
+	end
 end
