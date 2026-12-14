@@ -1696,14 +1696,22 @@ safeCall(Tabs.Main, "Toggle", {
 })
 
 -- =========================================================
--- AUTO CỨU NGƯỜI KHÁC (QUÉT & LẤY BĂNG GẠT TOÀN MAP KHÔNG GIỚI HẠN)
+-- AUTO CỨU NGƯỜI KHÁC (QUÉT & LẤY BĂNG GẠT TOÀN MAP - TỐI ƯU GIẢM LAG)
 -- =========================================================
 getgenv().AutoRevivePlayersActive = false
 local autoReviveRunning = false
 local autoReviveSignalConn = nil
 local autoReviveItemConn = nil
 local autoReviveBurstToken = 0
+local autoReviveCachedCandidates = {}
+local autoReviveLastCacheTime = 0
+local autoReviveLastBurstTime = 0
+local autoReviveBurstScheduled = false
+local autoReviveItemCooldowns = setmetatable({}, { __mode = "k" })
 
+local AUTO_REVIVE_CACHE_TTL = 2.5
+local AUTO_REVIVE_BURST_COOLDOWN = 0.25
+local AUTO_REVIVE_ITEM_COOLDOWN = 0.45
 local REVIVE_PRIORITY_NAMES = { "Bandage", "MedKit" }
 
 local function isReviveItemName(name)
@@ -1763,9 +1771,23 @@ local function scoreReviveItem(obj)
     return score
 end
 
-local function collectFullMapReviveCandidates()
+local function collectFullMapReviveCandidates(forceRefresh)
+    local now = os.clock()
+    if not forceRefresh and #autoReviveCachedCandidates > 0 and (now - autoReviveLastCacheTime) < AUTO_REVIVE_CACHE_TTL then
+        local validCached = {}
+        for _, inst in ipairs(autoReviveCachedCandidates) do
+            if inst and inst.Parent then
+                table.insert(validCached, inst)
+            end
+        end
+        if #validCached > 0 then
+            return validCached
+        end
+    end
+
     local candidates = {}
     local seen = {}
+    local charModel = LocalPlayer.Character
 
     local function tryAdd(obj)
         if obj and obj.Parent and not seen[obj] and isValidReviveItemInstance(obj) then
@@ -1807,26 +1829,37 @@ local function collectFullMapReviveCandidates()
     local charsFolder = Workspace:FindFirstChild("Characters")
     if charsFolder then
         for _, desc in ipairs(charsFolder:GetDescendants()) do
-            if not desc:IsDescendantOf(LocalPlayer.Character or script) then
+            if not charModel or not desc:IsDescendantOf(charModel) then
                 tryAdd(desc)
             end
         end
     end
 
-    for _, desc in ipairs(Workspace:GetDescendants()) do
-        if desc:IsDescendantOf(LocalPlayer.Character or script) then
-            continue
+    if #candidates < 5 then
+        local step = 0
+        for _, desc in ipairs(Workspace:GetDescendants()) do
+            if charModel and desc:IsDescendantOf(charModel) then
+                continue
+            end
+            if itemsFolder and desc:IsDescendantOf(itemsFolder) then
+                continue
+            end
+            if mapFolder and desc:IsDescendantOf(mapFolder) then
+                continue
+            end
+            if charsFolder and desc:IsDescendantOf(charsFolder) then
+                continue
+            end
+            tryAdd(desc)
+            if #candidates >= 16 then
+                break
+            end
+            step += 1
+            if step >= 350 then
+                step = 0
+                task.wait()
+            end
         end
-        if itemsFolder and desc:IsDescendantOf(itemsFolder) then
-            continue
-        end
-        if mapFolder and desc:IsDescendantOf(mapFolder) then
-            continue
-        end
-        if charsFolder and desc:IsDescendantOf(charsFolder) then
-            continue
-        end
-        tryAdd(desc)
     end
 
     table.sort(candidates, function(a, b)
@@ -1840,6 +1873,9 @@ local function collectFullMapReviveCandidates()
     for _, entry in ipairs(candidates) do
         table.insert(ordered, entry.obj)
     end
+
+    autoReviveCachedCandidates = ordered
+    autoReviveLastCacheTime = os.clock()
     return ordered
 end
 
@@ -1847,6 +1883,13 @@ local function fastPullItem(remoteEvents, candidate)
     if not candidate or not candidate.Parent then
         return
     end
+    local now = os.clock()
+    local lastPull = autoReviveItemCooldowns[candidate]
+    if lastPull and (now - lastPull) < AUTO_REVIVE_ITEM_COOLDOWN then
+        return
+    end
+    autoReviveItemCooldowns[candidate] = now
+
     local requestHotbar = remoteEvents and remoteEvents:FindFirstChild("RequestHotbarItem")
     local startDrag = remoteEvents and remoteEvents:FindFirstChild("RequestStartDraggingItem")
     local stopDrag = remoteEvents and remoteEvents:FindFirstChild("StopDraggingItem")
@@ -1899,8 +1942,10 @@ local function findAllDownedBodies()
         end
     end
 
-    for _, desc in ipairs(Workspace:GetDescendants()) do
-        tryBody(desc)
+    if #found == 0 then
+        for _, desc in ipairs(Workspace:GetDescendants()) do
+            tryBody(desc)
+        end
     end
 
     return found
@@ -1916,8 +1961,8 @@ local function reviveSingleBodyFast(body, remoteEvents)
     end
 
     if not hasReviveItemInBag() then
-        local candidates = collectFullMapReviveCandidates()
-        local maxTry = math.min(#candidates, 5)
+        local candidates = collectFullMapReviveCandidates(false)
+        local maxTry = math.min(#candidates, 3)
         for i = 1, maxTry do
             local cand = candidates[i]
             if cand and cand.Parent then
@@ -1926,12 +1971,12 @@ local function reviveSingleBodyFast(body, remoteEvents)
         end
 
         if maxTry > 0 then
-            local deadline = os.clock() + 0.25
+            local deadline = os.clock() + 0.16
             while getgenv().AutoRevivePlayersActive and body.Parent and os.clock() < deadline do
                 if hasReviveItemInBag() then
                     break
                 end
-                task.wait(0.02)
+                task.wait(0.03)
             end
         end
     end
@@ -1947,6 +1992,12 @@ local function runAutoReviveBurst(token)
     if not getgenv().AutoRevivePlayersActive then
         return
     end
+    local now = os.clock()
+    if (now - autoReviveLastBurstTime) < AUTO_REVIVE_BURST_COOLDOWN then
+        return
+    end
+    autoReviveLastBurstTime = now
+
     local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
     if not remoteEvents then
         return
@@ -1962,7 +2013,23 @@ local function runAutoReviveBurst(token)
     end
 end
 
+local function scheduleThrottledReviveBurst()
+    if not getgenv().AutoRevivePlayersActive or autoReviveBurstScheduled then
+        return
+    end
+    autoReviveBurstScheduled = true
+    autoReviveBurstToken += 1
+    local tok = autoReviveBurstToken
+    task.delay(0.06, function()
+        autoReviveBurstScheduled = false
+        if getgenv().AutoRevivePlayersActive and tok == autoReviveBurstToken then
+            runAutoReviveBurst(tok)
+        end
+    end)
+end
+
 local function disconnectAutoReviveWatchers()
+    autoReviveBurstScheduled = false
     if autoReviveSignalConn then
         pcall(function() autoReviveSignalConn:Disconnect() end)
         autoReviveSignalConn = nil
@@ -1982,25 +2049,16 @@ local function bindDownedBodyFastWatcher()
 
     autoReviveSignalConn = watchTarget.DescendantAdded:Connect(function(desc)
         if getgenv().AutoRevivePlayersActive and desc and desc.Name ~= selfBodyName and desc.Name:sub(-5) == " Body" then
-            autoReviveBurstToken += 1
-            local tok = autoReviveBurstToken
-            task.spawn(function()
-                task.wait(0.02)
-                runAutoReviveBurst(tok)
-            end)
+            scheduleThrottledReviveBurst()
         end
     end)
 
-    autoReviveItemConn = Workspace.DescendantAdded:Connect(function(desc)
+    local itemsFolder = Workspace:FindFirstChild("Items") or Workspace
+    autoReviveItemConn = itemsFolder.DescendantAdded:Connect(function(desc)
         if getgenv().AutoRevivePlayersActive and desc and isReviveItemName(desc.Name) then
-            local bodies = findAllDownedBodies()
-            if #bodies > 0 then
-                autoReviveBurstToken += 1
-                local tok = autoReviveBurstToken
-                task.spawn(function()
-                    task.wait(0.02)
-                    runAutoReviveBurst(tok)
-                end)
+            autoReviveLastCacheTime = 0
+            if #findAllDownedBodies() > 0 then
+                scheduleThrottledReviveBurst()
             end
         end
     end)
@@ -2016,6 +2074,8 @@ local function setAutoRevivePlayers(state)
 
     if not nextState then
         disconnectAutoReviveWatchers()
+        table.clear(autoReviveCachedCandidates)
+        autoReviveLastCacheTime = 0
         return
     end
 
@@ -2037,12 +2097,14 @@ local function setAutoRevivePlayers(state)
                             reviveSingleBodyFast(body, remoteEvents)
                         end
                     end
-                    task.wait(0.08)
+                    task.wait(0.22)
                 else
-                    task.wait(0.18)
+                    task.wait(0.45)
                 end
             end
             disconnectAutoReviveWatchers()
+            table.clear(autoReviveCachedCandidates)
+            autoReviveLastCacheTime = 0
             autoReviveRunning = false
         end)
     end
