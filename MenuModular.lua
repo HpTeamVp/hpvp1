@@ -1411,7 +1411,7 @@ task.spawn(function()
     end
 end)
 
-local CAMPFIRE_FUEL_ITEMS = {"Log", "Coal", "Fuel Canister", "Oil Barrel", "Biofuel", "Crossbow Cultist", "Cultist"}
+local CAMPFIRE_FUEL_ITEMS = {"Log", "Coal", "Fuel Canister", "Oil Barrel", "Biofuel", "Crossbow Cultist", "Cultist", "Reindeer Poop"}
 getgenv().AutoFuelCampfireList = {}
 getgenv().AutoFuelCampfireOn = false
 
