@@ -19,470 +19,31 @@ local function fetchRawUrl(url)
     return nil
 end
 
--- Đã loại bỏ hoàn toàn lời gọi biên dịch chuỗi động (không biên dịch/thực thi code động)
-local function createNativeFallbackWindUI()
-    local FallbackUI = {}
-
-    function FallbackUI:CreateWindow(winOpts)
-        local parentGui = PlayerGui
-        pcall(function()
-            if type(gethui) == "function" then
-                local h = gethui()
-                if typeof(h) == "Instance" then
-                    parentGui = h
-                end
-            end
-        end)
-
-        local oldGui = parentGui:FindFirstChild("HoangKimNativeMenuGui")
-        if oldGui then
-            pcall(function() oldGui:Destroy() end)
-        end
-
-        local sg = Instance.new("ScreenGui")
-        sg.Name = "HoangKimNativeMenuGui"
-        sg.ResetOnSpawn = false
-        sg.IgnoreGuiInset = true
-        sg.DisplayOrder = 500
-        sg.Parent = parentGui
-
-        local mainFrame = Instance.new("Frame")
-        mainFrame.Name = "Window"
-        mainFrame.Size = UDim2.fromOffset(520, 340)
-        mainFrame.Position = UDim2.fromOffset(110, 60)
-        mainFrame.BackgroundColor3 = Color3.fromRGB(22, 24, 34)
-        mainFrame.BorderSizePixel = 0
-        mainFrame.Active = true
-        mainFrame.Parent = sg
-
-        local mainCorner = Instance.new("UICorner")
-        mainCorner.CornerRadius = UDim.new(0, 10)
-        mainCorner.Parent = mainFrame
-
-        local mainStroke = Instance.new("UIStroke")
-        mainStroke.Thickness = 1.6
-        mainStroke.Color = Color3.fromRGB(0, 0, 0)
-        mainStroke.Parent = mainFrame
-
-        local topBar = Instance.new("Frame")
-        topBar.Size = UDim2.new(1, 0, 0, 36)
-        topBar.BackgroundColor3 = Color3.fromRGB(16, 18, 26)
-        topBar.BorderSizePixel = 0
-        topBar.Parent = mainFrame
-
-        local topCorner = Instance.new("UICorner")
-        topCorner.CornerRadius = UDim.new(0, 10)
-        topCorner.Parent = topBar
-
-        local titleLbl = Instance.new("TextLabel")
-        titleLbl.Size = UDim2.new(1, -110, 1, 0)
-        titleLbl.Position = UDim2.fromOffset(12, 0)
-        titleLbl.BackgroundTransparency = 1
-        titleLbl.Font = Enum.Font.GothamBold
-        titleLbl.TextSize = 13
-        titleLbl.TextXAlignment = Enum.TextXAlignment.Left
-        titleLbl.TextColor3 = Color3.fromRGB(245, 247, 255)
-        titleLbl.Text = tostring((winOpts and winOpts.Title) or "HOÀNG KIM MODER")
-        titleLbl.Parent = topBar
-
-        local minBtn = Instance.new("TextButton")
-        minBtn.Size = UDim2.fromOffset(32, 24)
-        minBtn.Position = UDim2.new(1, -74, 0, 6)
-        minBtn.BackgroundColor3 = Color3.fromRGB(45, 50, 68)
-        minBtn.Font = Enum.Font.GothamBold
-        minBtn.TextSize = 14
-        minBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-        minBtn.Text = "-"
-        minBtn.Parent = topBar
-
-        local closeBtn = Instance.new("TextButton")
-        closeBtn.Size = UDim2.fromOffset(32, 24)
-        closeBtn.Position = UDim2.new(1, -38, 0, 6)
-        closeBtn.BackgroundColor3 = Color3.fromRGB(150, 42, 42)
-        closeBtn.Font = Enum.Font.GothamBold
-        closeBtn.TextSize = 13
-        closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-        closeBtn.Text = "X"
-        closeBtn.Parent = topBar
-
-        -- Kéo thả cửa sổ menu trên điện thoại / chuột
-        do
-            local dragging = false
-            local dragInput = nil
-            local dragStart = Vector2.zero
-            local startPos = mainFrame.Position
-
-            topBar.InputBegan:Connect(function(input)
-                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                    dragging = true
-                    dragInput = input
-                    dragStart = input.Position
-                    startPos = mainFrame.Position
-                end
-            end)
-
-            topBar.InputChanged:Connect(function(input)
-                if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-                    if dragging and dragInput == nil then
-                        dragInput = input
-                    end
-                end
-            end)
-
-            UIS.InputChanged:Connect(function(input)
-                if dragging and input == dragInput then
-                    local delta = input.Position - dragStart
-                    mainFrame.Position = UDim2.new(
-                        startPos.X.Scale,
-                        startPos.X.Offset + delta.X,
-                        startPos.Y.Scale,
-                        startPos.Y.Offset + delta.Y
-                    )
-                end
-            end)
-
-            UIS.InputEnded:Connect(function(input)
-                if input == dragInput then
-                    dragging = false
-                    dragInput = nil
-                end
-            end)
-        end
-
-        local reopenBtn = Instance.new("TextButton")
-        reopenBtn.Name = "ReopenMenuBtn"
-        reopenBtn.Size = UDim2.fromOffset(120, 34)
-        reopenBtn.Position = UDim2.fromOffset(16, 120)
-        reopenBtn.BackgroundColor3 = Color3.fromRGB(28, 32, 46)
-        reopenBtn.Font = Enum.Font.GothamBold
-        reopenBtn.TextSize = 11
-        reopenBtn.TextColor3 = Color3.fromRGB(245, 247, 255)
-        reopenBtn.Text = "Mở Menu HKM"
-        reopenBtn.Visible = false
-        reopenBtn.Active = true
-        reopenBtn.Parent = sg
-
-        local reopenCorner = Instance.new("UICorner")
-        reopenCorner.CornerRadius = UDim.new(0, 8)
-        reopenCorner.Parent = reopenBtn
-
-        local reopenStroke = Instance.new("UIStroke")
-        reopenStroke.Thickness = 1.5
-        reopenStroke.Color = Color3.fromRGB(0, 0, 0)
-        reopenStroke.Parent = reopenBtn
-
-        minBtn.MouseButton1Click:Connect(function()
-            mainFrame.Visible = false
-            reopenBtn.Visible = true
-        end)
-
-        reopenBtn.MouseButton1Click:Connect(function()
-            mainFrame.Visible = true
-            reopenBtn.Visible = false
-        end)
-
-        local sidebar = Instance.new("ScrollingFrame")
-        sidebar.Size = UDim2.new(0, 128, 1, -44)
-        sidebar.Position = UDim2.fromOffset(8, 40)
-        sidebar.BackgroundColor3 = Color3.fromRGB(18, 20, 30)
-        sidebar.BorderSizePixel = 0
-        sidebar.ScrollBarThickness = 3
-        sidebar.CanvasSize = UDim2.new(0, 0, 0, 0)
-        sidebar.AutomaticCanvasSize = Enum.AutomaticSize.Y
-        sidebar.Parent = mainFrame
-
-        local sideList = Instance.new("UIListLayout")
-        sideList.Padding = UDim.new(0, 4)
-        sideList.Parent = sidebar
-
-        local contentArea = Instance.new("Frame")
-        contentArea.Size = UDim2.new(1, -148, 1, -44)
-        contentArea.Position = UDim2.fromOffset(142, 40)
-        contentArea.BackgroundTransparency = 1
-        contentArea.Parent = mainFrame
-
-        local winObj = {
-            _tabs = {},
-            _activePage = nil,
-            _activeTabBtn = nil,
-        }
-
-        local destroyCallbacks = {}
-        function winObj:Destroy()
-            for _, cb in ipairs(destroyCallbacks) do
-                pcall(cb)
-            end
-            pcall(function() sg:Destroy() end)
-        end
-
-        closeBtn.MouseButton1Click:Connect(function()
-            winObj:Destroy()
-        end)
-
-        function winObj:Tab(tabOpts)
-            local tabTitle = tostring((tabOpts and tabOpts.Title) or "Tab")
-
-            local tabBtn = Instance.new("TextButton")
-            tabBtn.Size = UDim2.new(1, -6, 0, 30)
-            tabBtn.BackgroundColor3 = Color3.fromRGB(30, 34, 48)
-            tabBtn.Font = Enum.Font.GothamBold
-            tabBtn.TextSize = 11
-            tabBtn.TextColor3 = Color3.fromRGB(220, 226, 242)
-            tabBtn.Text = tabTitle
-            tabBtn.Parent = sidebar
-
-            local tabCorner = Instance.new("UICorner")
-            tabCorner.CornerRadius = UDim.new(0, 6)
-            tabCorner.Parent = tabBtn
-
-            local page = Instance.new("ScrollingFrame")
-            page.Size = UDim2.new(1, 0, 1, 0)
-            page.BackgroundColor3 = Color3.fromRGB(26, 29, 41)
-            page.BorderSizePixel = 0
-            page.ScrollBarThickness = 4
-            page.CanvasSize = UDim2.new(0, 0, 0, 0)
-            page.AutomaticCanvasSize = Enum.AutomaticSize.Y
-            page.Visible = false
-            page.Parent = contentArea
-
-            local pageList = Instance.new("UIListLayout")
-            pageList.Padding = UDim.new(0, 6)
-            pageList.Parent = page
-
-            local pagePad = Instance.new("UIPadding")
-            pagePad.PaddingTop = UDim.new(0, 6)
-            pagePad.PaddingBottom = UDim.new(0, 8)
-            pagePad.PaddingLeft = UDim.new(0, 6)
-            pagePad.PaddingRight = UDim.new(0, 8)
-            pagePad.Parent = page
-
-            local function selectTab()
-                if winObj._activePage then
-                    winObj._activePage.Visible = false
-                end
-                if winObj._activeTabBtn then
-                    winObj._activeTabBtn.BackgroundColor3 = Color3.fromRGB(30, 34, 48)
-                end
-                page.Visible = true
-                tabBtn.BackgroundColor3 = Color3.fromRGB(48, 92, 168)
-                winObj._activePage = page
-                winObj._activeTabBtn = tabBtn
-            end
-
-            tabBtn.MouseButton1Click:Connect(selectTab)
-            if not winObj._activePage then
-                selectTab()
-            end
-
-            local tabApi = {}
-
-            function tabApi:Section(secOpts)
-                local lbl = Instance.new("TextLabel")
-                lbl.Size = UDim2.new(1, -6, 0, 22)
-                lbl.BackgroundColor3 = Color3.fromRGB(34, 38, 54)
-                lbl.Font = Enum.Font.GothamBold
-                lbl.TextSize = 11
-                lbl.TextColor3 = Color3.fromRGB(160, 200, 255)
-                lbl.Text = "  " .. tostring((secOpts and secOpts.Title) or "Section")
-                lbl.TextXAlignment = Enum.TextXAlignment.Left
-                lbl.Parent = page
-                local c = Instance.new("UICorner")
-                c.CornerRadius = UDim.new(0, 5)
-                c.Parent = lbl
-                return lbl
-            end
-
-            function tabApi:Button(btnOpts)
-                local b = Instance.new("TextButton")
-                b.Size = UDim2.new(1, -6, 0, 30)
-                b.BackgroundColor3 = Color3.fromRGB(42, 48, 68)
-                b.Font = Enum.Font.GothamBold
-                b.TextSize = 11
-                b.TextColor3 = Color3.fromRGB(245, 247, 255)
-                b.Text = tostring((btnOpts and btnOpts.Title) or "Button")
-                b.Parent = page
-                local c = Instance.new("UICorner")
-                c.CornerRadius = UDim.new(0, 6)
-                c.Parent = b
-                b.MouseButton1Click:Connect(function()
-                    if btnOpts and type(btnOpts.Callback) == "function" then
-                        pcall(btnOpts.Callback)
-                    end
-                end)
-                return b
-            end
-
-            function tabApi:Toggle(togOpts)
-                local state = (togOpts and togOpts.Default == true) or false
-                local titleText = tostring((togOpts and togOpts.Title) or "Toggle")
-
-                local b = Instance.new("TextButton")
-                b.Size = UDim2.new(1, -6, 0, 30)
-                b.Font = Enum.Font.GothamBold
-                b.TextSize = 11
-                b.TextColor3 = Color3.fromRGB(245, 247, 255)
-                b.Parent = page
-                local c = Instance.new("UICorner")
-                c.CornerRadius = UDim.new(0, 6)
-                c.Parent = b
-
-                local function paint()
-                    b.BackgroundColor3 = state and Color3.fromRGB(34, 132, 78) or Color3.fromRGB(40, 44, 60)
-                    b.Text = titleText .. " : " .. (state and "ON" or "OFF")
-                end
-                paint()
-
-                b.MouseButton1Click:Connect(function()
-                    state = not state
-                    paint()
-                    if togOpts and type(togOpts.Callback) == "function" then
-                        pcall(togOpts.Callback, state)
-                    end
-                end)
-                return b
-            end
-
-            function tabApi:Slider(slOpts)
-                local vCfg = (slOpts and slOpts.Value) or {}
-                local minV = tonumber(vCfg.Min) or 0
-                local maxV = tonumber(vCfg.Max) or 100
-                local curV = tonumber(vCfg.Default) or minV
-                local stepV = tonumber(slOpts and slOpts.Step) or 1
-                local titleText = tostring((slOpts and slOpts.Title) or "Slider")
-
-                local holder = Instance.new("Frame")
-                holder.Size = UDim2.new(1, -6, 0, 44)
-                holder.BackgroundColor3 = Color3.fromRGB(35, 39, 54)
-                holder.Parent = page
-                local c = Instance.new("UICorner")
-                c.CornerRadius = UDim.new(0, 6)
-                c.Parent = holder
-
-                local lbl = Instance.new("TextLabel")
-                lbl.Size = UDim2.new(1, -12, 0, 18)
-                lbl.Position = UDim2.fromOffset(6, 2)
-                lbl.BackgroundTransparency = 1
-                lbl.Font = Enum.Font.GothamBold
-                lbl.TextSize = 10
-                lbl.TextXAlignment = Enum.TextXAlignment.Left
-                lbl.TextColor3 = Color3.fromRGB(235, 240, 255)
-                holder.Parent = page
-                lbl.Parent = holder
-
-                local bar = Instance.new("TextButton")
-                bar.Size = UDim2.new(1, -12, 0, 16)
-                bar.Position = UDim2.fromOffset(6, 22)
-                bar.BackgroundColor3 = Color3.fromRGB(20, 22, 32)
-                bar.Text = ""
-                bar.Parent = holder
-
-                local fill = Instance.new("Frame")
-                fill.Size = UDim2.new(0, 0, 1, 0)
-                fill.BackgroundColor3 = Color3.fromRGB(66, 135, 245)
-                fill.BorderSizePixel = 0
-                fill.Parent = bar
-
-                local function setVal(rawVal)
-                    local snapped = math.clamp(rawVal, minV, maxV)
-                    if stepV > 0 then
-                        snapped = math.floor((snapped - minV) / stepV + 0.5) * stepV + minV
-                        snapped = math.clamp(snapped, minV, maxV)
-                    end
-                    curV = snapped
-                    local ratio = (maxV > minV) and ((curV - minV) / (maxV - minV)) or 0
-                    fill.Size = UDim2.new(math.clamp(ratio, 0, 1), 0, 1, 0)
-                    lbl.Text = titleText .. ": " .. tostring(curV)
-                    if slOpts and type(slOpts.Callback) == "function" then
-                        pcall(slOpts.Callback, curV)
-                    end
-                end
-                setVal(curV)
-
-                bar.MouseButton1Click:Connect(function()
-                    local nextVal = curV + stepV
-                    if nextVal > maxV then
-                        nextVal = minV
-                    end
-                    setVal(nextVal)
-                end)
-
-                return holder
-            end
-
-            function tabApi:Dropdown(ddOpts)
-                local values = (ddOpts and ddOpts.Values) or {}
-                local isMulti = (ddOpts and ddOpts.Multi == true) or false
-                local titleText = tostring((ddOpts and ddOpts.Title) or "Dropdown")
-                local selectedList = {}
-                local selectedSingle = (ddOpts and ddOpts.Value) or values[1]
-
-                if type(ddOpts and ddOpts.Value) == "table" then
-                    for _, v in ipairs(ddOpts.Value) do
-                        table.insert(selectedList, v)
-                    end
-                end
-
-                local b = Instance.new("TextButton")
-                b.Size = UDim2.new(1, -6, 0, 30)
-                b.BackgroundColor3 = Color3.fromRGB(40, 44, 62)
-                b.Font = Enum.Font.GothamBold
-                b.TextSize = 10
-                b.TextColor3 = Color3.fromRGB(235, 240, 255)
-                b.TextTruncate = Enum.TextTruncate.AtEnd
-                b.Parent = page
-                local c = Instance.new("UICorner")
-                c.CornerRadius = UDim.new(0, 6)
-                c.Parent = b
-
-                local function syncText()
-                    if isMulti then
-                        b.Text = titleText .. " (" .. tostring(#selectedList) .. " đã chọn)"
-                    else
-                        b.Text = titleText .. ": " .. tostring(selectedSingle or "None")
-                    end
-                end
-                syncText()
-
-                local idx = 0
-                b.MouseButton1Click:Connect(function()
-                    if #values == 0 then return end
-                    if isMulti then
-                        idx = (idx % #values) + 1
-                        local item = values[idx]
-                        local pos = table.find(selectedList, item)
-                        if pos then
-                            table.remove(selectedList, pos)
-                        else
-                            table.insert(selectedList, item)
-                        end
-                        syncText()
-                        if ddOpts and type(ddOpts.Callback) == "function" then
-                            pcall(ddOpts.Callback, selectedList)
-                        end
-                    else
-                        idx = (idx % #values) + 1
-                        selectedSingle = values[idx]
-                        syncText()
-                        if ddOpts and type(ddOpts.Callback) == "function" then
-                            pcall(ddOpts.Callback, selectedSingle)
-                        end
-                    end
-                end)
-
-                return b
-            end
-
-            return tabApi
-        end
-
-        return winObj
-    end
-
-    return FallbackUI
-end
-
 local function loadWindUI()
-    return createNativeFallbackWindUI()
+    local urls = {
+        "https://github.com/Footagesus/WindUI/releases/latest/download/main.lua",
+        "https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua",
+        "https://raw.githubusercontent.com/Footagesus/WindUI/main/main.lua",
+    }
+    for _, url in ipairs(urls) do
+        local raw = fetchRawUrl(url)
+        if raw then
+            local fn, loadErr = loadstring(raw)
+            if type(fn) == "function" then
+                local runOk, lib = pcall(fn)
+                if runOk and type(lib) == "table" and type(lib.CreateWindow) == "function" then
+                    return lib
+                else
+                    warn("[WindUI] runtime err:", tostring(lib))
+                end
+            else
+                warn("[WindUI] loadstring err:", tostring(loadErr))
+            end
+        else
+            warn("[WindUI] fetch failed:", url)
+        end
+    end
+    return nil
 end
 
 local WindUI = loadWindUI()
@@ -1814,8 +1375,9 @@ safeCall(Tabs.Main, "Section", { Title = "Farm Cây (Cầm Rìu Trên Tay)" })
 safeCall(Tabs.Main, "Button", {
     Title = "Tự Động Chặt Cây / Gỗ",
     Callback = function()
-        setTreeKillAura(not getgenv().TreeKillAuraActive)
-        notifyMenuStatus("HOÀNG KIM MODER", "Kill Aura Cây: " .. (getgenv().TreeKillAuraActive and "ĐANG BẬT" or "ĐÃ TẮT"))
+        pcall(function()
+            loadstring(game:HttpGet("https://raw.githubusercontent.com/ewiuy438/treefarm.github.io/refs/heads/main/ere.lua"))()
+        end)
     end,
 })
 
@@ -2134,7 +1696,7 @@ safeCall(Tabs.Main, "Toggle", {
 })
 
 -- =========================================================
--- AUTO CỨU NGƯỜI KHÁC (QUÉT & LẤY BĂNG GẠT TOÀN MAP KHÔNG GIỚI HẠN - TỐI ƯU CHỐNG LAG & GIẢM DELAY KÍCH HOẠT)
+-- AUTO CỨU NGƯỜI KHÁC (QUÉT & LẤY BĂNG GẠT TOÀN MAP KHÔNG GIỚI HẠN)
 -- =========================================================
 getgenv().AutoRevivePlayersActive = false
 local autoReviveRunning = false
@@ -2143,16 +1705,6 @@ local autoReviveItemConn = nil
 local autoReviveBurstToken = 0
 
 local REVIVE_PRIORITY_NAMES = { "Bandage", "MedKit" }
-local REVIVE_CACHE_TTL = 1.65
-local cachedReviveCandidates = {}
-local lastReviveCacheTime = 0
-local reviveCacheDirty = true
-local reviveBurstScheduled = false
-
-local function invalidateReviveCache()
-    reviveCacheDirty = true
-    lastReviveCacheTime = 0
-end
 
 local function isReviveItemName(name)
     local lower = tostring(name or ""):lower()
@@ -2211,47 +1763,12 @@ local function scoreReviveItem(obj)
     return score
 end
 
-local function scanRootForReviveCandidates(root, candidates, seen, charInst)
-    if not root then return end
-    for _, desc in ipairs(root:GetDescendants()) do
-        if charInst and desc:IsDescendantOf(charInst) then
-            continue
-        end
-        if desc and desc.Parent and not seen[desc] and isValidReviveItemInstance(desc) then
-            seen[desc] = true
-            table.insert(candidates, {
-                obj = desc,
-                prio = scoreReviveItem(desc),
-            })
-        end
-    end
-end
-
-local function collectFullMapReviveCandidates(forceRefresh)
-    local now = os.clock()
-    if not forceRefresh and not reviveCacheDirty and #cachedReviveCandidates > 0 and (now - lastReviveCacheTime) < REVIVE_CACHE_TTL then
-        local liveCached = {}
-        for _, obj in ipairs(cachedReviveCandidates) do
-            if obj and obj.Parent then
-                table.insert(liveCached, obj)
-            else
-                reviveCacheDirty = true
-            end
-        end
-        if not reviveCacheDirty and #liveCached > 0 then
-            return liveCached
-        end
-    end
-
+local function collectFullMapReviveCandidates()
     local candidates = {}
     local seen = {}
-    local charInst = LocalPlayer.Character
 
     local function tryAdd(obj)
         if obj and obj.Parent and not seen[obj] and isValidReviveItemInstance(obj) then
-            if charInst and obj:IsDescendantOf(charInst) then
-                return
-            end
             seen[obj] = true
             table.insert(candidates, {
                 obj = obj,
@@ -2265,7 +1782,9 @@ local function collectFullMapReviveCandidates(forceRefresh)
         for _, exactName in ipairs(REVIVE_PRIORITY_NAMES) do
             tryAdd(tempStorage:FindFirstChild(exactName))
         end
-        scanRootForReviveCandidates(tempStorage, candidates, seen, charInst)
+        for _, desc in ipairs(tempStorage:GetDescendants()) do
+            tryAdd(desc)
+        end
     end
 
     local itemsFolder = Workspace:FindFirstChild("Items")
@@ -2273,25 +1792,41 @@ local function collectFullMapReviveCandidates(forceRefresh)
         for _, exactName in ipairs(REVIVE_PRIORITY_NAMES) do
             tryAdd(itemsFolder:FindFirstChild(exactName))
         end
-        scanRootForReviveCandidates(itemsFolder, candidates, seen, charInst)
+        for _, desc in ipairs(itemsFolder:GetDescendants()) do
+            tryAdd(desc)
+        end
     end
 
     local mapFolder = Workspace:FindFirstChild("Map")
     if mapFolder then
-        scanRootForReviveCandidates(mapFolder, candidates, seen, charInst)
+        for _, desc in ipairs(mapFolder:GetDescendants()) do
+            tryAdd(desc)
+        end
     end
 
     local charsFolder = Workspace:FindFirstChild("Characters")
     if charsFolder then
-        scanRootForReviveCandidates(charsFolder, candidates, seen, charInst)
+        for _, desc in ipairs(charsFolder:GetDescendants()) do
+            if not desc:IsDescendantOf(LocalPlayer.Character or script) then
+                tryAdd(desc)
+            end
+        end
     end
 
-    -- Quét nốt các nhánh còn lại trong Workspace (ngoài Items, Map, Characters) mà không quét lặp lại các nhánh đã quét
-    for _, child in ipairs(Workspace:GetChildren()) do
-        if child ~= itemsFolder and child ~= mapFolder and child ~= charsFolder and child ~= charInst then
-            tryAdd(child)
-            scanRootForReviveCandidates(child, candidates, seen, charInst)
+    for _, desc in ipairs(Workspace:GetDescendants()) do
+        if desc:IsDescendantOf(LocalPlayer.Character or script) then
+            continue
         end
+        if itemsFolder and desc:IsDescendantOf(itemsFolder) then
+            continue
+        end
+        if mapFolder and desc:IsDescendantOf(mapFolder) then
+            continue
+        end
+        if charsFolder and desc:IsDescendantOf(charsFolder) then
+            continue
+        end
+        tryAdd(desc)
     end
 
     table.sort(candidates, function(a, b)
@@ -2305,10 +1840,6 @@ local function collectFullMapReviveCandidates(forceRefresh)
     for _, entry in ipairs(candidates) do
         table.insert(ordered, entry.obj)
     end
-
-    cachedReviveCandidates = ordered
-    lastReviveCacheTime = os.clock()
-    reviveCacheDirty = false
     return ordered
 end
 
@@ -2346,18 +1877,13 @@ local function fastPullItem(remoteEvents, candidate)
     end
 end
 
-local function isDownedBodyName(name, selfBodyName)
-    local s = tostring(name or "")
-    return s ~= selfBodyName and s:sub(-5) == " Body"
-end
-
 local function findAllDownedBodies()
     local found = {}
     local seen = {}
     local selfBodyName = LocalPlayer.Name .. " Body"
 
     local function tryBody(obj)
-        if obj and obj.Parent and not seen[obj] and isDownedBodyName(obj.Name, selfBodyName) then
+        if obj and obj.Parent and not seen[obj] and obj.Name ~= selfBodyName and obj.Name:sub(-5) == " Body" then
             seen[obj] = true
             table.insert(found, obj)
         end
@@ -2373,37 +1899,24 @@ local function findAllDownedBodies()
         end
     end
 
-    local itemsFolder = Workspace:FindFirstChild("Items")
-    local mapFolder = Workspace:FindFirstChild("Map")
-    for _, child in ipairs(Workspace:GetChildren()) do
-        if child ~= charsFolder and child ~= itemsFolder and child ~= mapFolder then
-            tryBody(child)
-            for _, desc in ipairs(child:GetDescendants()) do
-                tryBody(desc)
-            end
-        end
-    end
-    if itemsFolder then
-        for _, child in ipairs(itemsFolder:GetChildren()) do
-            tryBody(child)
-        end
-    end
-    if mapFolder then
-        for _, desc in ipairs(mapFolder:GetDescendants()) do
-            tryBody(desc)
-        end
+    for _, desc in ipairs(Workspace:GetDescendants()) do
+        tryBody(desc)
     end
 
     return found
 end
 
-local function reviveSingleBodyFast(body, remoteEvents, requestRevive)
-    if not body or not body.Parent or not remoteEvents or not requestRevive then
+local function reviveSingleBodyFast(body, remoteEvents)
+    if not body or not body.Parent or not remoteEvents then
+        return
+    end
+    local requestRevive = remoteEvents:FindFirstChild("RequestRevivePlayer")
+    if not requestRevive or not requestRevive:IsA("RemoteEvent") then
         return
     end
 
     if not hasReviveItemInBag() then
-        local candidates = collectFullMapReviveCandidates(false)
+        local candidates = collectFullMapReviveCandidates()
         local maxTry = math.min(#candidates, 5)
         for i = 1, maxTry do
             local cand = candidates[i]
@@ -2413,12 +1926,12 @@ local function reviveSingleBodyFast(body, remoteEvents, requestRevive)
         end
 
         if maxTry > 0 then
-            local deadline = os.clock() + 0.14
+            local deadline = os.clock() + 0.25
             while getgenv().AutoRevivePlayersActive and body.Parent and os.clock() < deadline do
                 if hasReviveItemInBag() then
                     break
                 end
-                task.wait(0.015)
+                task.wait(0.02)
             end
         end
     end
@@ -2435,8 +1948,7 @@ local function runAutoReviveBurst(token)
         return
     end
     local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-    local requestRevive = remoteEvents and remoteEvents:FindFirstChild("RequestRevivePlayer")
-    if not remoteEvents or not requestRevive or not requestRevive:IsA("RemoteEvent") then
+    if not remoteEvents then
         return
     end
     local bodies = findAllDownedBodies()
@@ -2445,24 +1957,9 @@ local function runAutoReviveBurst(token)
             break
         end
         if body and body.Parent then
-            reviveSingleBodyFast(body, remoteEvents, requestRevive)
+            reviveSingleBodyFast(body, remoteEvents)
         end
     end
-end
-
-local function scheduleReviveBurstImmediate()
-    if not getgenv().AutoRevivePlayersActive or reviveBurstScheduled then
-        return
-    end
-    reviveBurstScheduled = true
-    autoReviveBurstToken += 1
-    local tok = autoReviveBurstToken
-    task.defer(function()
-        reviveBurstScheduled = false
-        if getgenv().AutoRevivePlayersActive and tok == autoReviveBurstToken then
-            runAutoReviveBurst(tok)
-        end
-    end)
 end
 
 local function disconnectAutoReviveWatchers()
@@ -2484,20 +1981,27 @@ local function bindDownedBodyFastWatcher()
     local watchTarget = charsFolder or Workspace
 
     autoReviveSignalConn = watchTarget.DescendantAdded:Connect(function(desc)
-        if getgenv().AutoRevivePlayersActive and desc and isDownedBodyName(desc.Name, selfBodyName) then
-            scheduleReviveBurstImmediate()
+        if getgenv().AutoRevivePlayersActive and desc and desc.Name ~= selfBodyName and desc.Name:sub(-5) == " Body" then
+            autoReviveBurstToken += 1
+            local tok = autoReviveBurstToken
+            task.spawn(function()
+                task.wait(0.02)
+                runAutoReviveBurst(tok)
+            end)
         end
     end)
 
     autoReviveItemConn = Workspace.DescendantAdded:Connect(function(desc)
-        if not desc then return end
-        if isReviveItemName(desc.Name) then
-            invalidateReviveCache()
-            if getgenv().AutoRevivePlayersActive and #findAllDownedBodies() > 0 then
-                scheduleReviveBurstImmediate()
+        if getgenv().AutoRevivePlayersActive and desc and isReviveItemName(desc.Name) then
+            local bodies = findAllDownedBodies()
+            if #bodies > 0 then
+                autoReviveBurstToken += 1
+                local tok = autoReviveBurstToken
+                task.spawn(function()
+                    task.wait(0.02)
+                    runAutoReviveBurst(tok)
+                end)
             end
-        elseif getgenv().AutoRevivePlayersActive and isDownedBodyName(desc.Name, selfBodyName) then
-            scheduleReviveBurstImmediate()
         end
     end)
 end
@@ -2506,7 +2010,6 @@ local function setAutoRevivePlayers(state)
     local nextState = (state == true)
     getgenv().AutoRevivePlayersActive = nextState
     autoReviveBurstToken += 1
-    reviveBurstScheduled = false
     if type(refreshAllFloatingButtons) == "function" then
         refreshAllFloatingButtons()
     end
@@ -2516,38 +2019,27 @@ local function setAutoRevivePlayers(state)
         return
     end
 
-    invalidateReviveCache()
     bindDownedBodyFastWatcher()
 
     if not autoReviveRunning then
         autoReviveRunning = true
         task.spawn(function()
-            -- Chạy nhả khung 1 nhịp ngắn để UI/Menu kịp cập nhật trạng thái ngay lập tức, sau đó quét cứu ngay
-            task.wait()
-            if getgenv().AutoRevivePlayersActive then
-                pcall(function()
-                    collectFullMapReviveCandidates(true)
-                    runAutoReviveBurst(autoReviveBurstToken)
-                end)
-            end
-
             while getgenv().AutoRevivePlayersActive do
                 local tok = autoReviveBurstToken
                 local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-                local requestRevive = remoteEvents and remoteEvents:FindFirstChild("RequestRevivePlayer")
-                local bodies = (remoteEvents and requestRevive and requestRevive:IsA("RemoteEvent")) and findAllDownedBodies() or {}
+                local bodies = remoteEvents and findAllDownedBodies() or {}
                 if #bodies > 0 then
                     for _, body in ipairs(bodies) do
                         if not getgenv().AutoRevivePlayersActive or tok ~= autoReviveBurstToken then
                             break
                         end
                         if body and body.Parent then
-                            reviveSingleBodyFast(body, remoteEvents, requestRevive)
+                            reviveSingleBodyFast(body, remoteEvents)
                         end
                     end
                     task.wait(0.08)
                 else
-                    task.wait(0.22)
+                    task.wait(0.18)
                 end
             end
             disconnectAutoReviveWatchers()
@@ -2555,6 +2047,7 @@ local function setAutoRevivePlayers(state)
         end)
     end
 end
+
 
 -- =========================================================
 -- AUTO XOÁ SƯƠNG MÙ TOÀN MAP (MapCellsDiscovered)
@@ -2597,6 +2090,7 @@ local function buildFullMapCellBatches(batchSize)
 		end
 	end
 
+	-- Quét các thuộc tính Row/Col có sẵn trên Map nếu có
 	pcall(function()
 		local mapFolder = Workspace:FindFirstChild("Map")
 		if mapFolder then
@@ -2610,6 +2104,7 @@ local function buildFullMapCellBatches(batchSize)
 		end
 	end)
 
+	-- Phủ lưới toàn map cả vùng âm và dương để đảm bảo không sót ô sương mù
 	for r = -65, 65 do
 		for c = -65, 65 do
 			pushCell(r, c)
@@ -3299,9 +2794,10 @@ safeCall(Tabs.Teleport, "Button", {
 -- =========================================================
 safeCall(Tabs.Bring, "Section", { Title = "Mở Rương & Kéo Đồ" })
 
-getgenv().AutoOpenChests = false
-local OPEN_DELAY = 2
-local TRIGGER_HOLD = 3
+-- Auto Mở Rương (Độc lập - Dán vào Delta là chạy)
+getgenv().AutoOpenChests = false -- Đổi thành false nếu muốn tắt (Mặc định tắt trên menu cho đến khi bật)
+local OPEN_DELAY = 2 -- Thời gian nghỉ giữa mỗi lần quét rương (giây)
+local TRIGGER_HOLD = 3 -- Thời gian kích hoạt ProximityPrompt
 
 safeCall(Tabs.Bring, "Toggle", {
 	Title = "Tự Động Mở Rương",
@@ -3954,39 +3450,13 @@ function KhacNoClip:Set(reason, on)
 end
 
 local function khacGroundY(hrp)
-	if not hrp then return nil end
 	local rp = RaycastParams.new()
 	rp.FilterType = Enum.RaycastFilterType.Exclude
 	local fl = { LocalPlayer.Character }
 	for _, x in ipairs(KhacRayIgnore) do fl[#fl + 1] = x end
 	rp.FilterDescendantsInstances = fl
-
-	local topOrigin = Vector3.new(hrp.Position.X, math.max(hrp.Position.Y + 120, 120), hrp.Position.Z)
-	local rDown = Workspace:Raycast(topOrigin, Vector3.new(0, -1500, 0), rp)
-	if rDown then
-		return rDown.Position.Y
-	end
-
-	local rBelow = Workspace:Raycast(hrp.Position, Vector3.new(0, -1000, 0), rp)
-	return rBelow and rBelow.Position.Y
-end
-
-local function khacLiftPlayerAboveGround(hrp, hum)
-	if not hrp then return end
-	local groundY = khacGroundY(hrp)
-	local targetY = groundY and (groundY + 3.5) or (hrp.Position.Y + 6)
-	if targetY < hrp.Position.Y then
-		targetY = hrp.Position.Y + 3.5
-	end
-	pcall(function()
-		hrp.AssemblyLinearVelocity = Vector3.zero
-		hrp.AssemblyAngularVelocity = Vector3.zero
-		hrp.CFrame = CFrame.new(hrp.Position.X, targetY, hrp.Position.Z) * CFrame.Angles(0, hrp.CFrame:ToEulerAnglesYXZ())
-		if hum then
-			hum.PlatformStand = false
-			hum:ChangeState(Enum.HumanoidStateType.GettingUp)
-		end
-	end)
+	local r = Workspace:Raycast(hrp.Position, Vector3.new(0, -1000, 0), rp)
+	return r and r.Position.Y
 end
 
 local function khacFlight(flag, mode)
@@ -4002,24 +3472,16 @@ local function khacFlight(flag, mode)
 		KhacState:Save("fly_ps_" .. flag, hum.PlatformStand)
 		hum.PlatformStand = true
 		m:Add(function()
-			local _, r, h = khacMe()
-			bv:Destroy()
-			bg:Destroy()
-			if mode == "down" then
-				khacLiftPlayerAboveGround(r, h)
-				KhacNoClip:Set("FlyDown", false)
-			else
-				local v = KhacState:Take("fly_ps_" .. flag)
-				if h and v ~= nil then h.PlatformStand = v end
-			end
+			local _, _, h = khacMe()
+			local v = KhacState:Take("fly_ps_" .. flag)
+			if h and v ~= nil then h.PlatformStand = v end
 		end)
 
 		local holdY = hrp.Position.Y
-		local lastDepth = KhacState.Cfg.DownDepth
 		if mode == "down" then
 			KhacNoClip:Set("FlyDown", true)
-			local g = khacGroundY(hrp)
-			holdY = (g or (hrp.Position.Y + KhacState.Cfg.DownDepth)) - KhacState.Cfg.DownDepth
+			m:Add(function() KhacNoClip:Set("FlyDown", false) end)
+			holdY = (khacGroundY(hrp) or holdY) - KhacState.Cfg.DownDepth
 		end
 		local tilt = (mode == "dron" and -math.pi / 2) or (mode == "down" and math.pi / 2) or 0
 
@@ -4048,16 +3510,6 @@ local function khacFlight(flag, mode)
 					ty = holdY
 				end
 				vy = khacClamp((ty - r.Position.Y) * 5, -sp, sp)
-			elseif mode == "down" then
-				if KhacState.Cfg.DownDepth ~= lastDepth then
-					local diff = KhacState.Cfg.DownDepth - lastDepth
-					holdY -= diff
-					lastDepth = KhacState.Cfg.DownDepth
-				end
-				if inp ~= 0 then
-					holdY += inp * math.min(sp, 30) * dt
-				end
-				vy = khacClamp((holdY - r.Position.Y) * 7, -sp, sp)
 			else
 				holdY += inp * math.min(sp, 40) * dt
 				vy = khacClamp((holdY - r.Position.Y) * 5, -sp, sp)
@@ -4668,6 +4120,7 @@ end
 -- ĐĂNG KÝ NÚT NỔI & TAB ON/OFF CHO CÁC CHỨC NĂNG CÒN LẠI
 -- =========================================================
 local floatDefinitions = {
+    -- Main
     {
         id = "KillAura",
         label = "Kill Aura",
@@ -4762,6 +4215,8 @@ local floatDefinitions = {
         getState = function() return getgenv().AutoTakeDiamondsActive == true end,
         setState = function(state) setAutoTakeDiamonds(state == true) end
     },
+
+    -- Auto Farm
     {
         id = "AutoDays",
         label = "Cày Ngày",
@@ -4778,6 +4233,8 @@ local floatDefinitions = {
         getState = function() return getgenv().AutoDaysAutoCookEnabled == true end,
         setState = function(state) getgenv().AutoDaysAutoCookEnabled = (state == true); refreshAllFloatingButtons() end
     },
+
+    -- Hitbox Model
     {
         id = "HitboxWolf",
         label = "Hitbox Sói",
@@ -4855,6 +4312,8 @@ local floatDefinitions = {
         getState = function() return hitboxSettings.Show == true end,
         setState = function(state) hitboxSettings.Show = (state == true); refreshAllFloatingButtons() end
     },
+
+    -- Tab Khác
     {
         id = "PlayerBarrier",
         label = "Player Barrier",
