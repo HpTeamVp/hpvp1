@@ -287,7 +287,7 @@ local function registerFloatingFeature(opts)
     btn.Active = true
     btn.Parent = FloatingGui
 
-    local corner = Instance.new("UICner")
+    local corner = Instance.new("UICorner")
     corner.CornerRadius = UDim.new(0, 10)
     corner.Parent = btn
 
@@ -431,8 +431,9 @@ local function ensureHooks()
         return false
     end
 
+    local origNamecall = nil
     local ok = pcall(function()
-        godNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+        origNamecall = hookmetamethod(game, "__namecall", function(self, ...)
             if
                 godActive
                 and getnamecallmethod() == "FireServer"
@@ -441,11 +442,14 @@ local function ensureHooks()
             then
                 return nil
             end
-            if type(godNamecall) == "function" then
-                return godNamecall(self, ...)
+            if type(origNamecall) == "function" then
+                return origNamecall(self, ...)
             end
             return nil
         end)
+        if type(origNamecall) == "function" then
+            godNamecall = origNamecall
+        end
     end)
 
     if not ok or type(godNamecall) ~= "function" then
