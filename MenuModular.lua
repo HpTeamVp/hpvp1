@@ -47,6 +47,70 @@ if not env.__HKM_CuuRawLoaded then
     end)
 end
 
+if env.KillAuraActive == nil then
+    env.KillAuraActive = false
+end
+if env.KillAuraRadius == nil then
+    env.KillAuraRadius = 100
+end
+
+local function ensureKillAuraRawLoaded()
+    if type(env.HKM_ApplyKillAuraRawState) == "function" then
+        return true
+    end
+    if env.__HKM_KillAuraRawLoaded then
+        return type(env.HKM_ApplyKillAuraRawState) == "function"
+    end
+    env.__HKM_KillAuraRawLoaded = true
+    pcall(function()
+        local url = "https://raw.githubusercontent.com/HpTeamVp/hpvp1/refs/heads/main/KillAura.lua"
+        local src = fetchRawUrl(url)
+        if not src and type(game.HttpGet) == "function" then
+            src = game:HttpGet(url)
+        end
+        if type(src) == "string" and #src > 0 then
+            local fn = loadstring(src)
+            if type(fn) == "function" then
+                fn()
+            end
+        end
+    end)
+    return type(env.HKM_ApplyKillAuraRawState) == "function"
+end
+
+ensureKillAuraRawLoaded()
+
+local TREE_KILL_AURA_URL = "https://raw.githubusercontent.com/HpTeamVp/hpvp1/refs/heads/main/Kill%20Aura%20C%C3%A2y.lua"
+
+if env.TreeKillAuraActive == nil then
+    env.TreeKillAuraActive = false
+end
+if env.__HKM_TreeKillAuraSession == nil then
+    env.__HKM_TreeKillAuraSession = 0
+end
+
+local function ensureTreeKillAuraRawLoaded()
+    if type(env.HKM_ApplyTreeKillAuraRawState) == "function" then
+        return true
+    end
+    if not env.__HKM_TreeKillAuraRawLoaded then
+        env.__HKM_TreeKillAuraRawLoaded = true
+        pcall(function()
+            local src = fetchRawUrl(TREE_KILL_AURA_URL)
+            if not src and type(game.HttpGet) == "function" then
+                src = game:HttpGet(TREE_KILL_AURA_URL)
+            end
+            if type(src) == "string" and #src > 0 then
+                local fn = loadstring(src)
+                if type(fn) == "function" then
+                    fn()
+                end
+            end
+        end)
+    end
+    return type(env.HKM_ApplyTreeKillAuraRawState) == "function"
+end
+
 -- Script Việt Hoá bởi Hoàng Kim Moder
 local function loadWindUI()
     local urls = {
@@ -226,6 +290,8 @@ local traderPos = Vector3.new(-37.08, 6.98, -16.33)
 -- =========================================================
 local FeatureControllers = {}
 local FloatingRegistry = {}
+local syncingControls = false
+local treeKillAuraToggle = nil
 
 local existingFloatGui = PlayerGui:FindFirstChild("HoangKimFloatingButtonsGui")
 if existingFloatGui then
@@ -414,6 +480,23 @@ end
 local function refreshAllFloatingButtons()
     for _, entry in pairs(FloatingRegistry) do
         entry.refreshBtn()
+    end
+end
+
+local function syncTreeKillAuraUi(state)
+    local nextState = (state == true)
+    if syncingControls then return end
+    syncingControls = true
+    pcall(function()
+        if treeKillAuraToggle and type(treeKillAuraToggle.Set) == "function" then
+            treeKillAuraToggle:Set(nextState)
+        elseif treeKillAuraToggle and type(treeKillAuraToggle.SetValue) == "function" then
+            treeKillAuraToggle:SetValue(nextState)
+        end
+    end)
+    syncingControls = false
+    if type(refreshAllFloatingButtons) == "function" then
+        refreshAllFloatingButtons()
     end
 end
 
@@ -810,69 +893,16 @@ local function setAllModImState(state)
 end
 
 -- =========================================================
--- TAB CHÍNH (GODMODE NPC TRÊN FARM CÂY)
+-- KILL AURA (ĐỒNG BỘ VỚI RAW MODULE KillAura.lua QUA LOADSTRING)
 -- =========================================================
-local killAuraRemoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents") or ReplicatedStorage:WaitForChild("RemoteEvents", 10)
-local KillAuraToolDamageObject = killAuraRemoteEvents and (killAuraRemoteEvents:FindFirstChild("ToolDamageObject") or killAuraRemoteEvents:WaitForChild("ToolDamageObject", 10))
-local KillAuraEquipItemHandle = killAuraRemoteEvents and (killAuraRemoteEvents:FindFirstChild("EquipItemHandle") or killAuraRemoteEvents:WaitForChild("EquipItemHandle", 10))
-
 local KILL_AURA_MIN_RADIUS = 0
 local KILL_AURA_MAX_RADIUS = 150
 local KILL_AURA_DEFAULT_RADIUS = 100
-local KILL_AURA_LOOP_DELAY = 0.1
-local KILL_AURA_EQUIP_COOLDOWN = 1.5
-local KILL_AURA_NO_ID_SUFFIX = "_8982038982"
 
 getgenv().KillAuraActive = false
 getgenv().KillAuraRadius = KILL_AURA_DEFAULT_RADIUS
 
-local killAuraRunning = false
-local killAuraHitCounter = 1
-local lastKillAuraEquippedTool = nil
-local lastKillAuraEquipTime = 0
-
-local KILL_AURA_WEAPON_KEYWORDS = {
-	"axe",
-	"chainsaw",
-	"spear",
-	"poison spear",
-	"sword",
-	"katana",
-	"morningstar",
-	"kunai",
-	"club",
-	"machete",
-	"knife",
-	"hammer",
-	"scythe",
-	"cultist king mace",
-	"infernal sword",
-	"ice sword",
-	"obsidiron hammer",
-	"laser sword",
-	"strong axe",
-}
-
-local KILL_AURA_PRIORITY_KEYWORDS = {
-	"admin axe",
-	"cultist king mace",
-	"infernal sword",
-	"ice sword",
-	"poison spear",
-	"vampire scythe",
-	"scythe",
-	"morningstar",
-	"obsidiron hammer",
-	"laser sword",
-	"strong axe",
-	"chainsaw",
-	"ice axe",
-	"katana",
-	"trident",
-	"spear",
-	"good axe",
-	"old axe",
-}
+local killAuraSession = tonumber(env.__HKM_KillAuraSession) or 0
 
 local function normalizeKillAuraRadius(val)
 	local num = tonumber(val)
@@ -882,451 +912,72 @@ local function normalizeKillAuraRadius(val)
 	return math.clamp(num, KILL_AURA_MIN_RADIUS, KILL_AURA_MAX_RADIUS)
 end
 
-local function nextKillAuraDamageId()
-	local currentId = tostring(killAuraHitCounter) .. KILL_AURA_NO_ID_SUFFIX
-	killAuraHitCounter += 1
-	return currentId
-end
-
-local function isKillAuraCandidateTool(inst)
-	if not inst or not inst:IsA("Instance") then
-		return false
+local function setKillAuraRadius(val)
+	local radius = normalizeKillAuraRadius(val)
+	env.KillAuraRadius = radius
+	getgenv().KillAuraRadius = radius
+	if type(env.HKM_SetKillAuraRadius) == "function" then
+		pcall(function()
+			env.HKM_SetKillAuraRadius(radius)
+		end)
 	end
-	local lowerName = tostring(inst.Name or ""):lower()
-	for _, kw in ipairs(KILL_AURA_WEAPON_KEYWORDS) do
-		if lowerName:find(kw, 1, true) then
-			return true
-		end
-	end
-	if inst:IsA("Tool") then
-		return true
-	end
-	return false
-end
-
-local function getAnyKillAuraToolNoId()
-	local containers = {
-		LocalPlayer:FindFirstChild("Inventory"),
-		LocalPlayer:FindFirstChild("Backpack"),
-		LocalPlayer.Character,
-	}
-	local fallbackTool = nil
-
-	for _, priorityKw in ipairs(KILL_AURA_PRIORITY_KEYWORDS) do
-		for _, container in ipairs(containers) do
-			if container then
-				for _, item in ipairs(container:GetChildren()) do
-					if isKillAuraCandidateTool(item) then
-						local lowerName = tostring(item.Name or ""):lower()
-						if lowerName:find(priorityKw, 1, true) then
-							return item
-						end
-						if not fallbackTool then
-							fallbackTool = item
-						end
-					end
-				end
-			end
-		end
-	end
-
-	return fallbackTool
-end
-
-local function equipKillAuraTool(tool)
-	if not tool or not KillAuraEquipItemHandle then
-		return
-	end
-	local now = os.clock()
-	if tool == lastKillAuraEquippedTool and (now - lastKillAuraEquipTime) < KILL_AURA_EQUIP_COOLDOWN then
-		return
-	end
-	lastKillAuraEquippedTool = tool
-	lastKillAuraEquipTime = now
-	pcall(function()
-		if KillAuraEquipItemHandle:IsA("RemoteEvent") then
-			KillAuraEquipItemHandle:FireServer("FireAllClients", tool)
-		elseif KillAuraEquipItemHandle:IsA("RemoteFunction") then
-			KillAuraEquipItemHandle:InvokeServer("FireAllClients", tool)
-		end
-	end)
 end
 
 local function setKillAura(state)
 	local nextState = (state == true)
+	ensureKillAuraRawLoaded()
+
+	env.KillAuraActive = nextState
 	getgenv().KillAuraActive = nextState
+
+	killAuraSession = (tonumber(env.__HKM_KillAuraSession) or killAuraSession) + 1
+	env.__HKM_KillAuraSession = killAuraSession
+
+	if type(env.HKM_ApplyKillAuraRawState) == "function" then
+		pcall(function()
+			env.HKM_ApplyKillAuraRawState(nextState, killAuraSession)
+		end)
+	end
+
 	if type(refreshAllFloatingButtons) == "function" then
 		refreshAllFloatingButtons()
 	end
-
-	if nextState and not killAuraRunning then
-		killAuraRunning = true
-		task.spawn(function()
-			local charactersFolder = Workspace:FindFirstChild("Characters") or Workspace:WaitForChild("Characters", 10)
-			while getgenv().KillAuraActive do
-				pcall(function()
-					local folder = charactersFolder or Workspace:FindFirstChild("Characters")
-					local character = LocalPlayer.Character
-					local hrp = character and character:FindFirstChild("HumanoidRootPart")
-					if hrp and hrp:IsA("BasePart") and KillAuraToolDamageObject and folder then
-						local tool = getAnyKillAuraToolNoId()
-						if tool then
-							equipKillAuraTool(tool)
-							local radius = normalizeKillAuraRadius(getgenv().KillAuraRadius)
-							getgenv().KillAuraRadius = radius
-							for _, mob in ipairs(folder:GetChildren()) do
-								if not getgenv().KillAuraActive then
-									break
-								end
-								if mob:IsA("Model") and mob ~= character then
-									local part = mob:FindFirstChild("HumanoidRootPart") or mob:FindFirstChildWhichIsA("BasePart")
-									if part and (part.Position - hrp.Position).Magnitude <= radius then
-										local dmgId = nextKillAuraDamageId()
-										task.spawn(function()
-											pcall(function()
-												KillAuraToolDamageObject:InvokeServer(
-													mob,
-													tool,
-													dmgId,
-													CFrame.new(part.Position)
-												)
-											end)
-										end)
-									end
-								end
-							end
-						end
-					end
-				end)
-				task.wait(KILL_AURA_LOOP_DELAY)
-			end
-			killAuraRunning = false
-		end)
-	end
 end
 
-local function setKillAuraRadius(val)
-	getgenv().KillAuraRadius = normalizeKillAuraRadius(val)
-end
+setKillAuraRadius(getgenv().KillAuraRadius)
 
 -- =========================================================
--- KILL AURA CÂY (NO-HOLD, LỌC AXE, TỰ TĂNG ID, MƯỢT MÀN TỐI ĐA)
+-- KILL AURA CÂY (MENU CHÍNH CHỈ ĐIỀU KHIỂN MODULE NGOÀI, KHÔNG CHỨA LOGIC)
 -- =========================================================
-local TREE_MAX_RANGE = 115
-local TREE_MAX_TARGETS = 5
-local TREE_LOOP_DELAY = 0.04
-local TREE_CACHE_INTERVAL = 2.8
-local TREE_MIN_FORCE_RESCAN = 2.0
-local TREE_MAX_INFLIGHT = 10
-local TREE_ID_SUFFIX = "_8982038982"
-
 getgenv().TreeKillAuraActive = false
-local treeKillAuraRunning = false
-local treeScannerRunning = false
-local treeHitCounter = 1
-local cachedTreeTargets = {}
-local lastTreeCacheTime = 0
-local lastTreeEquippedAxe = nil
-local lastTreeEquipTime = 0
-local treeInFlightCalls = 0
+local treeKillAuraSession = tonumber(env.__HKM_TreeKillAuraSession) or 0
 
-local TREE_KILL_AURA_KEYWORDS = {
-	"tree",
-	"sapling",
-	"pine",
-	"oak",
-	"birch",
-	"spruce",
-	"palm",
-	"maple",
-	"willow",
-	"cedar",
-	"fir",
-	"bush",
-	"shrub",
-	"stump",
-}
-
-local function nextTreeDamageId()
-	local currentId = tostring(treeHitCounter) .. TREE_ID_SUFFIX
-	treeHitCounter += 1
-	return currentId
-end
-
-local function getTreeKillAuraRemotes()
-	local remotes = ReplicatedStorage:FindFirstChild("RemoteEvents")
-	if not remotes then
-		return nil, nil
-	end
-	local dmgObj = remotes:FindFirstChild("ToolDamageObject")
-	local equipObj = remotes:FindFirstChild("EquipItemHandle")
-	if dmgObj and dmgObj:IsA("RemoteFunction") then
-		return dmgObj, equipObj
-	end
-	return nil, equipObj
-end
-
-local function isTreeAxeName(name)
-	return tostring(name or ""):lower():find("axe", 1, true) ~= nil
-end
-
-local function findTreeAxeObj()
-	local containers = {
-		LocalPlayer:FindFirstChild("Inventory"),
-		LocalPlayer:FindFirstChild("Backpack"),
-		LocalPlayer.Character,
-	}
-	for _, container in ipairs(containers) do
-		if container then
-			for _, item in ipairs(container:GetChildren()) do
-				if isTreeAxeName(item.Name) then
-					return item
-				end
-			end
-		end
-	end
-	return nil
-end
-
-local function fakeEquipTreeAxe(equipRemote, axeObj)
-	if not equipRemote or not axeObj then
-		return
-	end
-	local now = os.clock()
-	if axeObj == lastTreeEquippedAxe and (now - lastTreeEquipTime) < 2.0 then
-		return
-	end
-	lastTreeEquippedAxe = axeObj
-	lastTreeEquipTime = now
-	pcall(function()
-		if equipRemote:IsA("RemoteEvent") then
-			equipRemote:FireServer("FireAllClients", axeObj)
-		elseif equipRemote:IsA("RemoteFunction") then
-			equipRemote:InvokeServer("FireAllClients", axeObj)
-		end
-	end)
-end
-
-local function isTreeKillAuraCandidate(obj)
-	if not obj or not obj:IsA("Model") then
-		return false
-	end
-	if Players:GetPlayerFromCharacter(obj) or obj:FindFirstChildOfClass("Humanoid") then
-		return false
-	end
-
-	local n = tostring(obj.Name):lower()
-	for _, kw in ipairs(TREE_KILL_AURA_KEYWORDS) do
-		if n:find(kw, 1, true) then
-			return true
-		end
-	end
-
-	for _, child in ipairs(obj:GetChildren()) do
-		if child:IsA("BasePart") then
-			local cn = tostring(child.Name):lower()
-			if cn == "trunk" or cn:find("trunk", 1, true) or cn:find("wood", 1, true) then
-				return true
-			end
-		end
-	end
-
-	return false
-end
-
-local function getTreeKillAuraPivotCFrame(treeModel)
-	if not treeModel or not treeModel.Parent then
-		return nil
-	end
-	if treeModel:IsA("Model") then
-		local trunk = treeModel:FindFirstChild("Trunk")
-		if trunk and trunk:IsA("BasePart") then
-			return trunk.CFrame
-		end
-		if treeModel.PrimaryPart and treeModel.PrimaryPart:IsA("BasePart") then
-			return treeModel.PrimaryPart.CFrame
-		end
-		local part = treeModel:FindFirstChildWhichIsA("BasePart", true)
-		if part then
-			return part.CFrame
-		end
-		local ok, cf = pcall(function()
-			return treeModel:GetPivot()
-		end)
-		if ok then
-			return cf
-		end
-	elseif treeModel:IsA("BasePart") then
-		return treeModel.CFrame
-	end
-	return nil
-end
-
-local function refreshTreeKillAuraCache(force)
-	local now = os.clock()
-	if force then
-		if (now - lastTreeCacheTime) < TREE_MIN_FORCE_RESCAN and #cachedTreeTargets > 0 then
-			return cachedTreeTargets
-		end
-	else
-		if (now - lastTreeCacheTime) < TREE_CACHE_INTERVAL and #cachedTreeTargets > 0 then
-			return cachedTreeTargets
-		end
-	end
-	lastTreeCacheTime = now
-
-	local list = {}
-	local seen = {}
-	local map = Workspace:FindFirstChild("Map")
-	local roots = {}
-
-	if map then
-		for _, fName in ipairs({ "Foliage", "Landmarks" }) do
-			local f = map:FindFirstChild(fName)
-			if f then
-				table.insert(roots, f)
-			end
-		end
-		if #roots == 0 then
-			table.insert(roots, map)
-		end
-	else
-		table.insert(roots, Workspace)
-	end
-
-	local step = 0
-	for _, root in ipairs(roots) do
-		for _, desc in ipairs(root:GetDescendants()) do
-			step += 1
-			if step >= 120 then
-				step = 0
-				task.wait()
-			end
-			if not seen[desc] and isTreeKillAuraCandidate(desc) then
-				seen[desc] = true
-				table.insert(list, desc)
-			end
-		end
-	end
-
-	cachedTreeTargets = list
-	return cachedTreeTargets
-end
-
-local function startTreeCacheWorker()
-	if treeScannerRunning then
-		return
-	end
-	treeScannerRunning = true
-	task.spawn(function()
-		while getgenv().TreeKillAuraActive do
-			pcall(function()
-				refreshTreeKillAuraCache(false)
-			end)
-			task.wait(TREE_CACHE_INTERVAL)
-		end
-		treeScannerRunning = false
-	end)
-end
-
-local function getNearestTreeKillAuraTargets(originPos, maxDist, maxCount)
-	local pool = cachedTreeTargets
-	if #pool == 0 then
-		return {}
-	end
-	local found = {}
-	local sqMaxDist = maxDist * maxDist
-
-	for _, model in ipairs(pool) do
-		if model and model.Parent then
-			local cf = getTreeKillAuraPivotCFrame(model)
-			if cf then
-				local delta = cf.Position - originPos
-				local sqDist = delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z
-				if sqDist <= sqMaxDist then
-					table.insert(found, { model = model, cf = cf, dist = math.sqrt(sqDist) })
-				end
-			end
-		end
-	end
-
-	table.sort(found, function(a, b)
-		return a.dist < b.dist
-	end)
-
-	local result = {}
-	for i = 1, math.min(#found, maxCount) do
-		table.insert(result, found[i])
-	end
-	return result
-end
-
-local function buildTreeNearHitCFrame(treeCf, hrp)
-	local dir = treeCf.Position - hrp.Position
-	local flatDir = Vector3.new(dir.X, 0, dir.Z)
-	if flatDir.Magnitude > 0.01 then
-		flatDir = flatDir.Unit
-	else
-		flatDir = hrp.CFrame.LookVector
-	end
-	local hitPos = hrp.Position + flatDir * math.min(dir.Magnitude, 6)
-	return CFrame.lookAt(hitPos, treeCf.Position)
+env.HKM_OnTreeKillAuraStateChanged = function(isOn)
+	local active = (isOn == true)
+	env.TreeKillAuraActive = active
+	getgenv().TreeKillAuraActive = active
+	syncTreeKillAuraUi(active)
 end
 
 local function setTreeKillAura(state)
-	getgenv().TreeKillAuraActive = (state == true)
-	if type(refreshAllFloatingButtons) == "function" then
-		refreshAllFloatingButtons()
+	local nextState = (state == true)
+	if nextState then
+		ensureTreeKillAuraRawLoaded()
 	end
-	if getgenv().TreeKillAuraActive and not treeKillAuraRunning then
-		treeKillAuraRunning = true
-		startTreeCacheWorker()
-		task.spawn(function()
-			while getgenv().TreeKillAuraActive do
-				pcall(function()
-					if treeInFlightCalls < TREE_MAX_INFLIGHT then
-						local char = LocalPlayer.Character
-						local hrp = char and char:FindFirstChild("HumanoidRootPart")
-						local dmgRemote, equipRemote = getTreeKillAuraRemotes()
-						if hrp and hrp:IsA("BasePart") and dmgRemote then
-							local axeObj = findTreeAxeObj()
-							if axeObj then
-								fakeEquipTreeAxe(equipRemote, axeObj)
-								local targets = getNearestTreeKillAuraTargets(hrp.Position, TREE_MAX_RANGE, TREE_MAX_TARGETS)
-								for _, entry in ipairs(targets) do
-									if not getgenv().TreeKillAuraActive then
-										break
-									end
-									if treeInFlightCalls >= TREE_MAX_INFLIGHT then
-										break
-									end
-									if entry.model and entry.model.Parent then
-										local dmgId = nextTreeDamageId()
-										local hitCf = buildTreeNearHitCFrame(entry.cf, hrp)
-										treeInFlightCalls += 1
-										task.spawn(function()
-											pcall(function()
-												dmgRemote:InvokeServer(
-													entry.model,
-													axeObj,
-													dmgId,
-													hitCf,
-													false
-												)
-											end)
-											treeInFlightCalls = math.max(0, treeInFlightCalls - 1)
-										end)
-									end
-								end
-							end
-						end
-					end
-				end)
-				task.wait(TREE_LOOP_DELAY)
-			end
-			treeKillAuraRunning = false
+
+	env.TreeKillAuraActive = nextState
+	getgenv().TreeKillAuraActive = nextState
+
+	treeKillAuraSession = (tonumber(env.__HKM_TreeKillAuraSession) or treeKillAuraSession) + 1
+	env.__HKM_TreeKillAuraSession = treeKillAuraSession
+
+	if type(env.HKM_ApplyTreeKillAuraRawState) == "function" then
+		pcall(function()
+			env.HKM_ApplyTreeKillAuraRawState(nextState, treeKillAuraSession)
 		end)
 	end
+
+	syncTreeKillAuraUi(nextState)
 end
 
 getgenv().AutoPlantSaplings = false
@@ -1369,10 +1020,11 @@ safeCall(Tabs.Main, "Slider", {
     end
 })
 
-safeCall(Tabs.Main, "Toggle", {
+treeKillAuraToggle = safeCall(Tabs.Main, "Toggle", {
     Title = "Bật Kill Aura Cây",
     Default = false,
     Callback = function(state)
+        if syncingControls then return end
         setTreeKillAura(state)
     end
 })
@@ -4182,8 +3834,8 @@ local function turnOffAllFeaturesOnExit()
     setAutoRevivePlayers(false)
     autoDaysActive = false
     getgenv().AutoDaysAutoCookEnabled = false
-    getgenv().KillAuraActive = false
-    getgenv().TreeKillAuraActive = false
+    setKillAura(false)
+    setTreeKillAura(false)
     hitboxSettings.Wolf = false
     hitboxSettings.Bunny = false
     hitboxSettings.Cultist = false
