@@ -2048,7 +2048,6 @@ local function setAutoRevivePlayers(state)
     end
 end
 
-
 -- =========================================================
 -- AUTO XOÁ SƯƠNG MÙ TOÀN MAP (MapCellsDiscovered)
 -- =========================================================
@@ -2090,7 +2089,6 @@ local function buildFullMapCellBatches(batchSize)
 		end
 	end
 
-	-- Quét các thuộc tính Row/Col có sẵn trên Map nếu có
 	pcall(function()
 		local mapFolder = Workspace:FindFirstChild("Map")
 		if mapFolder then
@@ -2104,7 +2102,6 @@ local function buildFullMapCellBatches(batchSize)
 		end
 	end)
 
-	-- Phủ lưới toàn map cả vùng âm và dương để đảm bảo không sót ô sương mù
 	for r = -65, 65 do
 		for c = -65, 65 do
 			pushCell(r, c)
@@ -2794,10 +2791,9 @@ safeCall(Tabs.Teleport, "Button", {
 -- =========================================================
 safeCall(Tabs.Bring, "Section", { Title = "Mở Rương & Kéo Đồ" })
 
--- Auto Mở Rương (Độc lập - Dán vào Delta là chạy)
-getgenv().AutoOpenChests = false -- Đổi thành false nếu muốn tắt (Mặc định tắt trên menu cho đến khi bật)
-local OPEN_DELAY = 2 -- Thời gian nghỉ giữa mỗi lần quét rương (giây)
-local TRIGGER_HOLD = 3 -- Thời gian kích hoạt ProximityPrompt
+getgenv().AutoOpenChests = false
+local OPEN_DELAY = 2
+local TRIGGER_HOLD = 3
 
 safeCall(Tabs.Bring, "Toggle", {
 	Title = "Tự Động Mở Rương",
@@ -3450,13 +3446,39 @@ function KhacNoClip:Set(reason, on)
 end
 
 local function khacGroundY(hrp)
+	if not hrp then return nil end
 	local rp = RaycastParams.new()
 	rp.FilterType = Enum.RaycastFilterType.Exclude
 	local fl = { LocalPlayer.Character }
 	for _, x in ipairs(KhacRayIgnore) do fl[#fl + 1] = x end
 	rp.FilterDescendantsInstances = fl
-	local r = Workspace:Raycast(hrp.Position, Vector3.new(0, -1000, 0), rp)
-	return r and r.Position.Y
+
+	local topOrigin = Vector3.new(hrp.Position.X, math.max(hrp.Position.Y + 120, 120), hrp.Position.Z)
+	local rDown = Workspace:Raycast(topOrigin, Vector3.new(0, -1500, 0), rp)
+	if rDown then
+		return rDown.Position.Y
+	end
+
+	local rBelow = Workspace:Raycast(hrp.Position, Vector3.new(0, -1000, 0), rp)
+	return rBelow and rBelow.Position.Y
+end
+
+local function khacLiftPlayerAboveGround(hrp, hum)
+	if not hrp then return end
+	local groundY = khacGroundY(hrp)
+	local targetY = groundY and (groundY + 3.5) or (hrp.Position.Y + 6)
+	if targetY < hrp.Position.Y then
+		targetY = hrp.Position.Y + 3.5
+	end
+	pcall(function()
+		hrp.AssemblyLinearVelocity = Vector3.zero
+		hrp.AssemblyAngularVelocity = Vector3.zero
+		hrp.CFrame = CFrame.new(hrp.Position.X, targetY, hrp.Position.Z) * CFrame.Angles(0, hrp.CFrame:ToEulerAnglesYXZ())
+		if hum then
+			hum.PlatformStand = false
+			hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+		end
+	end)
 end
 
 local function khacFlight(flag, mode)
@@ -3472,40 +3494,24 @@ local function khacFlight(flag, mode)
 		KhacState:Save("fly_ps_" .. flag, hum.PlatformStand)
 		hum.PlatformStand = true
 		m:Add(function()
-			local _, _, h = khacMe()
-			local v = KhacState:Take("fly_ps_" .. flag)
-			if h and v ~= nil then h.PlatformStand = v end
+			local _, r, h = khacMe()
+			bv:Destroy()
+			bg:Destroy()
+			if mode == "down" then
+				khacLiftPlayerAboveGround(r, h)
+				KhacNoClip:Set("FlyDown", false)
+			else
+				local v = KhacState:Take("fly_ps_" .. flag)
+				if h and v ~= nil then h.PlatformStand = v end
+			end
 		end)
 
 		local holdY = hrp.Position.Y
-		local surfaceY = khacGroundY(hrp) or holdY
+		local lastDepth = KhacState.Cfg.DownDepth
 		if mode == "down" then
 			KhacNoClip:Set("FlyDown", true)
-			holdY = surfaceY - KhacState.Cfg.DownDepth
-			pcall(function()
-				hrp.CFrame = CFrame.new(hrp.Position.X, holdY, hrp.Position.Z) * hrp.CFrame.Rotation
-			end)
-			m:Add(function()
-				local _, r, h = khacMe()
-				if r then
-					local hip = (h and h.HipHeight) or 2
-					local halfH = (r.Size and r.Size.Y * 0.5) or 1
-					local rp = RaycastParams.new()
-					rp.FilterType = Enum.RaycastFilterType.Exclude
-					local fl = { LocalPlayer.Character }
-					for _, x in ipairs(KhacRayIgnore) do fl[#fl + 1] = x end
-					rp.FilterDescendantsInstances = fl
-					local rayHit = Workspace:Raycast(Vector3.new(r.Position.X, math.max(r.Position.Y, surfaceY) + 500, r.Position.Z), Vector3.new(0, -1500, 0), rp)
-					local topGroundY = (rayHit and rayHit.Position.Y) or surfaceY
-					local safeSurfaceY = topGroundY + hip + halfH + 1.5
-					pcall(function()
-						r.AssemblyLinearVelocity = Vector3.zero
-						r.AssemblyAngularVelocity = Vector3.zero
-						r.CFrame = CFrame.new(r.Position.X, safeSurfaceY, r.Position.Z) * r.CFrame.Rotation
-					end)
-				end
-				KhacNoClip:Set("FlyDown", false)
-			end)
+			local g = khacGroundY(hrp)
+			holdY = (g or (hrp.Position.Y + KhacState.Cfg.DownDepth)) - KhacState.Cfg.DownDepth
 		end
 		local tilt = (mode == "dron" and -math.pi / 2) or (mode == "down" and math.pi / 2) or 0
 
@@ -3535,20 +3541,15 @@ local function khacFlight(flag, mode)
 				end
 				vy = khacClamp((ty - r.Position.Y) * 5, -sp, sp)
 			elseif mode == "down" then
+				if KhacState.Cfg.DownDepth ~= lastDepth then
+					local diff = KhacState.Cfg.DownDepth - lastDepth
+					holdY -= diff
+					lastDepth = KhacState.Cfg.DownDepth
+				end
 				if inp ~= 0 then
-					KhacState:SetCfg("DownDepth", KhacState.Cfg.DownDepth - inp * 10 * dt)
+					holdY += inp * math.min(sp, 30) * dt
 				end
-				local rayParams = RaycastParams.new()
-				rayParams.FilterType = Enum.RaycastFilterType.Exclude
-				local fl = { LocalPlayer.Character }
-				for _, x in ipairs(KhacRayIgnore) do fl[#fl + 1] = x end
-				rayParams.FilterDescendantsInstances = fl
-				local topRay = Workspace:Raycast(Vector3.new(r.Position.X, math.max(r.Position.Y, surfaceY) + 300, r.Position.Z), Vector3.new(0, -1000, 0), rayParams)
-				if topRay then
-					surfaceY = topRay.Position.Y
-				end
-				holdY = surfaceY - KhacState.Cfg.DownDepth
-				vy = khacClamp((holdY - r.Position.Y) * 8, -sp, sp)
+				vy = khacClamp((holdY - r.Position.Y) * 7, -sp, sp)
 			else
 				holdY += inp * math.min(sp, 40) * dt
 				vy = khacClamp((holdY - r.Position.Y) * 5, -sp, sp)
@@ -4159,7 +4160,6 @@ end
 -- ĐĂNG KÝ NÚT NỔI & TAB ON/OFF CHO CÁC CHỨC NĂNG CÒN LẠI
 -- =========================================================
 local floatDefinitions = {
-    -- Main
     {
         id = "KillAura",
         label = "Kill Aura",
@@ -4254,8 +4254,6 @@ local floatDefinitions = {
         getState = function() return getgenv().AutoTakeDiamondsActive == true end,
         setState = function(state) setAutoTakeDiamonds(state == true) end
     },
-
-    -- Auto Farm
     {
         id = "AutoDays",
         label = "Cày Ngày",
@@ -4272,8 +4270,6 @@ local floatDefinitions = {
         getState = function() return getgenv().AutoDaysAutoCookEnabled == true end,
         setState = function(state) getgenv().AutoDaysAutoCookEnabled = (state == true); refreshAllFloatingButtons() end
     },
-
-    -- Hitbox Model
     {
         id = "HitboxWolf",
         label = "Hitbox Sói",
@@ -4351,8 +4347,6 @@ local floatDefinitions = {
         getState = function() return hitboxSettings.Show == true end,
         setState = function(state) hitboxSettings.Show = (state == true); refreshAllFloatingButtons() end
     },
-
-    -- Tab Khác
     {
         id = "PlayerBarrier",
         label = "Player Barrier",
