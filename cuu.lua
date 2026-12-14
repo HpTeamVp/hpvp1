@@ -1,4 +1,4 @@
--- Standalone: Auto Cứu Người Khác (Tách từ MenuModular_Fixed.lua)
+-- Standalone / Raw Module: Auto Cứu Người Khác (Đồng bộ Menu chính + Nút nổi)
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
@@ -7,14 +7,21 @@ local UserInputService = game:GetService("UserInputService")
 local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
 local PlayerGui = LocalPlayer:FindFirstChild("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 15)
 
-getgenv().AutoRevivePlayersActive = false
+local env = (type(getgenv) == "function" and getgenv()) or _G
+if env.AutoRevivePlayersActive == nil then
+	env.AutoRevivePlayersActive = false
+end
+
 local autoReviveRunning = false
 local autoReviveSignalConn = nil
+local autoReviveInputChangedConn = nil
+local autoReviveInputEndedConn = nil
 local autoReviveBurstToken = 0
 local autoReviveCachedSingleItem = nil
 local autoReviveLastCacheTime = 0
 local autoReviveLastBurstTime = 0
 local autoReviveBurstScheduled = false
+local autoReviveSyncing = false
 local autoReviveItemCooldowns = setmetatable({}, { __mode = "k" })
 
 local AUTO_REVIVE_CACHE_TTL = 3.0
@@ -22,7 +29,8 @@ local AUTO_REVIVE_BURST_COOLDOWN = 0.25
 local AUTO_REVIVE_ITEM_COOLDOWN = 0.50
 local REVIVE_PRIORITY_NAMES = { "Bandage", "MedKit" }
 
-local refreshToggleButtonVisual -- khai báo trước để gọi an toàn
+local refreshToggleButtonVisual
+local applyAutoReviveState
 
 local function isReviveItemName(name)
 	local lower = tostring(name or ""):lower()
@@ -220,7 +228,7 @@ local function reviveSingleBodyFast(body, remoteEvents)
 		if singleItem and singleItem.Parent then
 			fastPullSingleItem(remoteEvents, singleItem)
 			local deadline = os.clock() + 0.12
-			while getgenv().AutoRevivePlayersActive and body.Parent and os.clock() < deadline do
+			while env.AutoRevivePlayersActive and body.Parent and os.clock() < deadline do
 				if hasReviveItemInBag() then
 					break
 				end
@@ -237,7 +245,7 @@ local function reviveSingleBodyFast(body, remoteEvents)
 end
 
 local function runAutoReviveBurst(token)
-	if not getgenv().AutoRevivePlayersActive then
+	if not env.AutoRevivePlayersActive then
 		return
 	end
 	local now = os.clock()
@@ -252,7 +260,7 @@ local function runAutoReviveBurst(token)
 	end
 	local bodies = findAllDownedBodies()
 	for _, body in ipairs(bodies) do
-		if not getgenv().AutoRevivePlayersActive or token ~= autoReviveBurstToken then
+		if not env.AutoRevivePlayersActive or token ~= autoReviveBurstToken then
 			break
 		end
 		if body and body.Parent then
@@ -262,7 +270,7 @@ local function runAutoReviveBurst(token)
 end
 
 local function scheduleThrottledReviveBurst()
-	if not getgenv().AutoRevivePlayersActive or autoReviveBurstScheduled then
+	if not env.AutoRevivePlayersActive or autoReviveBurstScheduled then
 		return
 	end
 	autoReviveBurstScheduled = true
@@ -270,7 +278,7 @@ local function scheduleThrottledReviveBurst()
 	local tok = autoReviveBurstToken
 	task.delay(0.06, function()
 		autoReviveBurstScheduled = false
-		if getgenv().AutoRevivePlayersActive and tok == autoReviveBurstToken then
+		if env.AutoRevivePlayersActive and tok == autoReviveBurstToken then
 			runAutoReviveBurst(tok)
 		end
 	end)
@@ -279,7 +287,9 @@ end
 local function disconnectAutoReviveWatchers()
 	autoReviveBurstScheduled = false
 	if autoReviveSignalConn then
-		pcall(function() autoReviveSignalConn:Disconnect() end)
+		pcall(function()
+			autoReviveSignalConn:Disconnect()
+		end)
 		autoReviveSignalConn = nil
 	end
 end
@@ -292,56 +302,82 @@ local function bindDownedBodyFastWatcher()
 	local watchTarget = charsFolder or Workspace
 
 	autoReviveSignalConn = watchTarget.DescendantAdded:Connect(function(desc)
-		if getgenv().AutoRevivePlayersActive and desc and desc.Name ~= selfBodyName and desc.Name:sub(-5) == " Body" then
+		if env.AutoRevivePlayersActive and desc and desc.Name ~= selfBodyName and desc.Name:sub(-5) == " Body" then
 			scheduleThrottledReviveBurst()
 		end
 	end)
 end
 
-local function setAutoRevivePlayers(state)
-	local nextState = (state == true)
-	getgenv().AutoRevivePlayersActive = nextState
-	autoReviveBurstToken += 1
-	if type(refreshToggleButtonVisual) == "function" then
-		refreshToggleButtonVisual()
+local function startReviveWorkerIfNeeded()
+	if autoReviveRunning then
+		return
 	end
+	autoReviveRunning = true
 
-	if not nextState then
+	task.spawn(function()
+		while env.AutoRevivePlayersActive do
+			local tok = autoReviveBurstToken
+			local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
+			local bodies = remoteEvents and findAllDownedBodies() or {}
+			if #bodies > 0 then
+				for _, body in ipairs(bodies) do
+					if not env.AutoRevivePlayersActive or tok ~= autoReviveBurstToken then
+						break
+					end
+					if body and body.Parent then
+						reviveSingleBodyFast(body, remoteEvents)
+					end
+				end
+				task.wait(0.28)
+			else
+				task.wait(0.9)
+			end
+		end
+
 		disconnectAutoReviveWatchers()
 		autoReviveCachedSingleItem = nil
 		autoReviveLastCacheTime = 0
+		autoReviveRunning = false
+	end)
+end
+
+applyAutoReviveState = function(state, notifyMenu)
+	if autoReviveSyncing then
 		return
 	end
+	autoReviveSyncing = true
 
-	bindDownedBodyFastWatcher()
+	local nextState = (state == true)
+	env.AutoRevivePlayersActive = nextState
+	autoReviveBurstToken += 1
 
-	if not autoReviveRunning then
-		autoReviveRunning = true
-		task.spawn(function()
-			while getgenv().AutoRevivePlayersActive do
-				local tok = autoReviveBurstToken
-				local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-				local bodies = remoteEvents and findAllDownedBodies() or {}
-				if #bodies > 0 then
-					for _, body in ipairs(bodies) do
-						if not getgenv().AutoRevivePlayersActive or tok ~= autoReviveBurstToken then
-							break
-						end
-						if body and body.Parent then
-							reviveSingleBodyFast(body, remoteEvents)
-						end
-					end
-					task.wait(0.28)
-				else
-					task.wait(0.9)
-				end
-			end
-			disconnectAutoReviveWatchers()
-			autoReviveCachedSingleItem = nil
-			autoReviveLastCacheTime = 0
-			autoReviveRunning = false
-		end)
+	if type(refreshToggleButtonVisual) == "function" then
+		pcall(refreshToggleButtonVisual)
 	end
+
+	if nextState then
+		bindDownedBodyFastWatcher()
+		startReviveWorkerIfNeeded()
+	else
+		disconnectAutoReviveWatchers()
+		autoReviveCachedSingleItem = nil
+		autoReviveLastCacheTime = 0
+	end
+
+	if notifyMenu and type(env.HKM_SetAutoReviveState) == "function" then
+		pcall(env.HKM_SetAutoReviveState, nextState)
+	end
+
+	autoReviveSyncing = false
+end
+
+local function setAutoRevivePlayers(state)
+	applyAutoReviveState(state, true)
+end
+
+-- Cho phép menu chính gọi trực tiếp khi bấm Toggle hoặc nút nổi của menu
+env.HKM_OnAutoReviveStateChanged = function(state)
+	applyAutoReviveState(state == true, false)
 end
 
 -- Nút nổi kéo thả gọn nhẹ để bật/tắt Auto Cứu
@@ -376,13 +412,12 @@ stroke.Thickness = 1.5
 stroke.Parent = btn
 
 refreshToggleButtonVisual = function()
-	local active = (getgenv().AutoRevivePlayersActive == true)
+	local active = (env.AutoRevivePlayersActive == true)
 	btn.Text = active and "Auto Cứu: BẬT" or "Auto Cứu: TẮT"
 	btn.BackgroundColor3 = active and Color3.fromRGB(24, 138, 78) or Color3.fromRGB(30, 34, 42)
 	stroke.Color = active and Color3.fromRGB(80, 220, 140) or Color3.fromRGB(90, 100, 120)
 end
 
--- Kéo thả mượt trên cảm ứng / chuột
 local dragging = false
 local moved = false
 local dragStart = nil
@@ -397,7 +432,7 @@ btn.InputBegan:Connect(function(input)
 	end
 end)
 
-UserInputService.InputChanged:Connect(function(input)
+autoReviveInputChangedConn = UserInputService.InputChanged:Connect(function(input)
 	if dragging and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
 		local delta = input.Position - dragStart
 		if delta.Magnitude > 6 then
@@ -414,14 +449,42 @@ UserInputService.InputChanged:Connect(function(input)
 	end
 end)
 
-UserInputService.InputEnded:Connect(function(input)
+autoReviveInputEndedConn = UserInputService.InputEnded:Connect(function(input)
 	if dragging and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1) then
 		dragging = false
 		if not moved then
-			setAutoRevivePlayers(not getgenv().AutoRevivePlayersActive)
+			setAutoRevivePlayers(not env.AutoRevivePlayersActive)
 		end
 	end
 end)
 
--- Nếu muốn bật sẵn ngay khi chạy raw thì mở comment dòng dưới:
--- setAutoRevivePlayers(true)
+screenGui.Destroying:Connect(function()
+	if autoReviveInputChangedConn then
+		pcall(function()
+			autoReviveInputChangedConn:Disconnect()
+		end)
+		autoReviveInputChangedConn = nil
+	end
+	if autoReviveInputEndedConn then
+		pcall(function()
+			autoReviveInputEndedConn:Disconnect()
+		end)
+		autoReviveInputEndedConn = nil
+	end
+	disconnectAutoReviveWatchers()
+end)
+
+-- Đồng bộ trạng thái ban đầu và theo dõi thay đổi từ bên ngoài
+task.spawn(function()
+	local lastState = (env.AutoRevivePlayersActive == true)
+	applyAutoReviveState(lastState, false)
+
+	while screenGui.Parent do
+		local currentState = (env.AutoRevivePlayersActive == true)
+		if currentState ~= lastState then
+			lastState = currentState
+			applyAutoReviveState(currentState, true)
+		end
+		task.wait(0.1)
+	end
+end)
