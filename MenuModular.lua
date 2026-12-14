@@ -433,6 +433,10 @@ local function ensureHooks()
 	if hookInstalled then
 		return true
 	end
+	if type(hookmetamethod) ~= "function" or type(getnamecallmethod) ~= "function" then
+		godNotify("God Mode", "hookmetamethod unavailable.")
+		return false
+	end
 	local ok = pcall(function()
 		godNamecall = hookmetamethod(game, "__namecall", function(self, ...)
 			if godActive and getnamecallmethod() == "FireServer" and typeof(self) == "Instance" and BLOCKED_NPC_REMOTES[self.Name] then
@@ -444,7 +448,7 @@ local function ensureHooks()
 			return nil
 		end)
 	end)
-	if not ok then
+	if not ok or type(godNamecall) ~= "function" then
 		godNotify("God Mode", "hookmetamethod unavailable.")
 		return false
 	end
@@ -2352,13 +2356,6 @@ local function isMatchingEquipName(name, exactTarget)
 	return lower == targetLower or lower:find(targetLower, 1, true) ~= nil
 end
 
-local function matchesRequiredEquipClass(obj, requiredClass)
-	if not requiredClass or requiredClass == "" then
-		return true
-	end
-	return typeof(obj) == "Instance" and obj:IsA(requiredClass)
-end
-
 local function isValidEquipInstance(obj, exactTarget, requiredClass)
 	if not obj or not obj.Parent then
 		return false
@@ -2710,9 +2707,15 @@ safeCall(Tabs.Teleport, "Button", {
 	Callback = function()
 		pcall(function()
 			local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-			local target = Workspace.Map.Landmarks.ToolWorkshop.Building:GetChildren()[13]
-			if target and target:FindFirstChild("Union") and hrp then
-				hrp.CFrame = target.Union.CFrame
+			local mapFolder = Workspace:FindFirstChild("Map")
+			local landmarksFolder = mapFolder and mapFolder:FindFirstChild("Landmarks")
+			local workshopFolder = landmarksFolder and landmarksFolder:FindFirstChild("ToolWorkshop")
+			local buildingFolder = workshopFolder and workshopFolder:FindFirstChild("Building")
+			local children = buildingFolder and buildingFolder:GetChildren()
+			local target = children and children[13]
+			local unionPart = target and target:FindFirstChild("Union")
+			if unionPart and unionPart:IsA("BasePart") and hrp then
+				hrp.CFrame = unionPart.CFrame
 			end
 		end)
 	end,
@@ -2722,8 +2725,13 @@ safeCall(Tabs.Teleport, "Button", {
 	Callback = function()
 		pcall(function()
 			local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-			local target = Workspace.Map.Landmarks.Stronghold.Building.Sign.ScaledModel
-			if hrp and target then
+			local mapFolder = Workspace:FindFirstChild("Map")
+			local landmarksFolder = mapFolder and mapFolder:FindFirstChild("Landmarks")
+			local strongholdFolder = landmarksFolder and landmarksFolder:FindFirstChild("Stronghold")
+			local buildingFolder = strongholdFolder and strongholdFolder:FindFirstChild("Building")
+			local signObj = buildingFolder and buildingFolder:FindFirstChild("Sign")
+			local target = signObj and signObj:FindFirstChild("ScaledModel")
+			if hrp and target and typeof(target.GetPivot) == "function" then
 				hrp.CFrame = target:GetPivot()
 			end
 		end)
@@ -2766,7 +2774,7 @@ task.spawn(function()
 							or chest.Name:match("^Volcanic Chest%d*$")
 						) then
 							local prompt = chest:FindFirstChildWhichIsA("ProximityPrompt", true)
-							if prompt and fireproximityprompt then
+							if prompt and type(fireproximityprompt) == "function" then
 								fireproximityprompt(prompt, TRIGGER_HOLD)
 							end
 						end
@@ -4240,7 +4248,9 @@ function KhacTab:Init(root)
 				end
 			end
 			local _, _, h = khacMe()
-			pcall(KhacCombat.BlockDamageHook, h, mobs)
+			if type(KhacCombat.BlockDamageHook) == "function" then
+				pcall(KhacCombat.BlockDamageHook, h, mobs)
+			end
 		end))
 
 		m:Add(function()
