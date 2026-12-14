@@ -1,4 +1,24 @@
 -- Script Việt Hoá bởi Hoàng Kim Moder
+local function fetchRawUrl(url)
+    if type(game.HttpGet) == "function" then
+        local ok, res = pcall(function()
+            return game:HttpGet(url)
+        end)
+        if ok and type(res) == "string" and #res > 500 then
+            return res
+        end
+    end
+    if type(httpget) == "function" then
+        local ok, res = pcall(function()
+            return httpget(url)
+        end)
+        if ok and type(res) == "string" and #res > 500 then
+            return res
+        end
+    end
+    return nil
+end
+
 local Players = game:GetService("Players")
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
@@ -18,71 +38,6 @@ local function notifyMenuStatus(title, text)
             Duration = 4,
         })
     end)
-end
-
-local function safeGetHookMetamethod()
-    if type(hookmetamethod) == "function" then
-        return hookmetamethod
-    end
-    local g = (type(getgenv) == "function" and getgenv()) or nil
-    if type(g) == "table" and type(g.hookmetamethod) == "function" then
-        return g.hookmetamethod
-    end
-    return nil
-end
-
-local function safeGetHookFunction()
-    if type(hookfunction) == "function" then
-        return hookfunction
-    end
-    local g = (type(getgenv) == "function" and getgenv()) or nil
-    if type(g) == "table" and type(g.hookfunction) == "function" then
-        return g.hookfunction
-    end
-    return nil
-end
-
-local function safeGetNamecallMethod()
-    if type(getnamecallmethod) == "function" then
-        return getnamecallmethod
-    end
-    local g = (type(getgenv) == "function" and getgenv()) or nil
-    if type(g) == "table" and type(g.getnamecallmethod) == "function" then
-        return g.getnamecallmethod
-    end
-    return nil
-end
-
-local function safeFireProximityPrompt(prompt, holdTime)
-    if not prompt or not prompt.Parent then
-        return false
-    end
-    local fn = (type(fireproximityprompt) == "function" and fireproximityprompt)
-        or (type(getgenv) == "function" and type(getgenv().fireproximityprompt) == "function" and getgenv().fireproximityprompt)
-    if type(fn) == "function" then
-        local ok = pcall(function()
-            if holdTime ~= nil then
-                fn(prompt, holdTime)
-            else
-                fn(prompt)
-            end
-        end)
-        if ok then
-            return true
-        end
-    end
-    local triggered = false
-    pcall(function()
-        if type(prompt.InputHoldBegin) == "function" then
-            prompt:InputHoldBegin()
-            task.wait(0.05)
-            if type(prompt.InputHoldEnd) == "function" then
-                prompt:InputHoldEnd()
-            end
-            triggered = true
-        end
-    end)
-    return triggered
 end
 
 local function getSafeGuiParents()
@@ -848,11 +803,10 @@ local function godNotify(title, text)
 end
 
 local function hookHum(char)
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    local hf = safeGetHookFunction()
-    if hum and type(hf) == "function" then
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum and hookfunction then
         pcall(function()
-            hf(hum.TakeDamage, function() end)
+            hookfunction(hum.TakeDamage, function() end)
         end)
     end
 end
@@ -862,33 +816,24 @@ local function ensureHooks()
         return true
     end
 
-    local hmm = safeGetHookMetamethod()
-    local gnm = safeGetNamecallMethod()
-    if type(hmm) ~= "function" or type(gnm) ~= "function" then
-        godNotify("God Mode", "hookmetamethod unavailable.")
-        return false
-    end
-
     local ok = pcall(function()
-        godNamecall = hmm(game, "__namecall", function(self, ...)
-            local okMethod, method = pcall(gnm)
+        godNamecall = hookmetamethod(game, "__namecall", function(self, ...)
             if
                 godActive
-                and okMethod
-                and method == "FireServer"
+                and getnamecallmethod() == "FireServer"
                 and typeof(self) == "Instance"
                 and BLOCKED_NPC_REMOTES[self.Name]
             then
                 return nil
             end
-            if type(godNamecall) == "function" then
+            if godNamecall then
                 return godNamecall(self, ...)
             end
             return nil
         end)
     end)
 
-    if not ok or type(godNamecall) ~= "function" then
+    if not ok then
         godNotify("God Mode", "hookmetamethod unavailable.")
         return false
     end
@@ -2705,12 +2650,10 @@ local autoTakeDiamondsRunning = false
 
 local function getNilDiamondInstances()
     local results = {}
-    local gni = (type(getnilinstances) == "function" and getnilinstances)
-        or (type(getgenv) == "function" and type(getgenv().getnilinstances) == "function" and getgenv().getnilinstances)
-    if type(gni) ~= "function" then
+    if type(getnilinstances) ~= "function" then
         return results
     end
-    local ok, nilList = pcall(gni)
+    local ok, nilList = pcall(getnilinstances)
     if not ok or type(nilList) ~= "table" then
         return results
     end
@@ -3000,12 +2943,10 @@ end
 local function getNilCoinStackModels()
     local results = {}
     local seen = {}
-    local gni = (type(getnilinstances) == "function" and getnilinstances)
-        or (type(getgenv) == "function" and type(getgenv().getnilinstances) == "function" and getgenv().getnilinstances)
-    if type(gni) ~= "function" then
+    if type(getnilinstances) ~= "function" then
         return results
     end
-    local ok, nilList = pcall(gni)
+    local ok, nilList = pcall(getnilinstances)
     if not ok or type(nilList) ~= "table" then
         return results
     end
@@ -3327,8 +3268,8 @@ task.spawn(function()
 						end
 						if chest:IsA("Model") and (chest.Name:match("^Item Chest%d*$") or chest.Name:match("^Jungle Chest%d*$") or chest.Name:match("^Volcanic Chest%d*$")) then
 							local prompt = chest:FindFirstChildWhichIsA("ProximityPrompt", true)
-							if prompt then
-								safeFireProximityPrompt(prompt, TRIGGER_HOLD)
+							if prompt and fireproximityprompt then
+								fireproximityprompt(prompt, TRIGGER_HOLD)
 							end
 						end
 					end
