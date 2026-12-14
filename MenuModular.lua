@@ -207,7 +207,7 @@ local FloatingGui = Instance.new("ScreenGui")
 FloatingGui.Name = "HoangKimFloatingButtonsGui"
 FloatingGui.ResetOnSpawn = false
 FloatingGui.IgnoreGuiInset = true
-FloatingGui.DisplayOrder = 250
+FloatingGui.DisplayOrder = 9999
 FloatingGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 FloatingGui.Parent = PlayerGui
 
@@ -330,6 +330,22 @@ local function registerFloatingFeature(opts)
         refreshBtn()
     end)
 
+    local function clampBtnInsideViewport()
+        local vp = Camera and Camera.ViewportSize
+        if vp and vp.X > 0 and vp.Y > 0 then
+            local maxX = math.max(8, vp.X - btn.Size.X.Offset - 8)
+            local maxY = math.max(8, vp.Y - btn.Size.Y.Offset - 8)
+            local curX = btn.Position.X.Offset
+            local curY = btn.Position.Y.Offset
+            if curX < 8 or curX > maxX or curY < 8 or curY > maxY then
+                btn.Position = UDim2.fromOffset(
+                    math.clamp(curX, 8, maxX),
+                    math.clamp(curY, 8, maxY)
+                )
+            end
+        end
+    end
+
     local entry = {
         id = id,
         label = label,
@@ -337,7 +353,12 @@ local function registerFloatingFeature(opts)
         defaultPos = defaultPos,
         refreshBtn = refreshBtn,
         setFloatingVisible = function(vis)
-            btn.Visible = (vis == true)
+            local show = (vis == true)
+            btn.Visible = show
+            if show then
+                btn.ZIndex = 50
+                clampBtnInsideViewport()
+            end
             refreshBtn()
         end,
         isFloatingVisible = function()
@@ -345,6 +366,9 @@ local function registerFloatingFeature(opts)
         end,
         resetPos = function()
             btn.Position = defaultPos
+            if btn.Visible then
+                clampBtnInsideViewport()
+            end
         end,
     }
 
@@ -3883,7 +3907,7 @@ local floatDefinitions = {
     {
         id = "AutoOpenChests",
         label = "Mở Rương",
-        defaultPos = UDim2.fromOffset(215, 420),
+        defaultPos = UDim2.fromOffset(215, 220),
         getState = function() return getgenv().AutoOpenChests == true end,
         setState = function(state)
             getgenv().AutoOpenChests = (state == true)
@@ -4100,7 +4124,7 @@ for _, def in ipairs(floatDefinitions) do
         Callback = function(vis)
             local entry = FloatingRegistry[def.id]
             if entry then
-                entry.setFloatingVisible(vis)
+                entry.setFloatingVisible(vis == true)
             end
         end
     })
