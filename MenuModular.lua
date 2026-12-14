@@ -16,6 +16,18 @@ local function fetchRawUrl(url)
             return res
         end
     end
+    local reqFn = (type(request) == "function" and request)
+        or (type(http_request) == "function" and http_request)
+        or (type(syn) == "table" and type(syn.request) == "function" and syn.request)
+        or nil
+    if reqFn then
+        local ok, resp = pcall(function()
+            return reqFn({ Url = url, Method = "GET" })
+        end)
+        if ok and type(resp) == "table" and type(resp.Body) == "string" and #resp.Body > 500 then
+            return resp.Body
+        end
+    end
     return nil
 end
 
@@ -48,8 +60,8 @@ end
 
 local WindUI = loadWindUI()
 local Players = game:GetService("Players")
-local LocalPlayer = Players.LocalPlayer
-local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
+local PlayerGui = LocalPlayer:FindFirstChild("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 15)
 local StarterGui = game:GetService("StarterGui")
 local CoreGui = game:GetService("CoreGui")
 local Camera = workspace.CurrentCamera
