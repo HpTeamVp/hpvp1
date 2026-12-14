@@ -287,7 +287,7 @@ local function registerFloatingFeature(opts)
     btn.Active = true
     btn.Parent = FloatingGui
 
-    local corner = Instance.new("UICorner")
+    local corner = Instance.new("UICner")
     corner.CornerRadius = UDim.new(0, 10)
     corner.Parent = btn
 
@@ -426,6 +426,11 @@ local function ensureHooks()
         return true
     end
 
+    if type(hookmetamethod) ~= "function" then
+        godNotify("God Mode", "hookmetamethod unavailable.")
+        return false
+    end
+
     local ok = pcall(function()
         godNamecall = hookmetamethod(game, "__namecall", function(self, ...)
             if
@@ -436,14 +441,14 @@ local function ensureHooks()
             then
                 return nil
             end
-            if godNamecall then
+            if type(godNamecall) == "function" then
                 return godNamecall(self, ...)
             end
             return nil
         end)
     end)
 
-    if not ok then
+    if not ok or type(godNamecall) ~= "function" then
         godNotify("God Mode", "hookmetamethod unavailable.")
         return false
     end
@@ -1376,7 +1381,13 @@ safeCall(Tabs.Main, "Button", {
     Title = "Tự Động Chặt Cây / Gỗ",
     Callback = function()
         pcall(function()
-            loadstring(game:HttpGet("https://raw.githubusercontent.com/ewiuy438/treefarm.github.io/refs/heads/main/ere.lua"))()
+            local src = fetchRawUrl("https://raw.githubusercontent.com/ewiuy438/treefarm.github.io/refs/heads/main/ere.lua")
+            if src then
+                local fn = loadstring(src)
+                if type(fn) == "function" then
+                    fn()
+                end
+            end
         end)
     end,
 })
