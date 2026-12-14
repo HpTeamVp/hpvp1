@@ -1567,7 +1567,7 @@ local AUTO_COLLECT_ITEM_GROUPS = {
     Food = {"Carrot", "Apple", "Berry", "Cake", "Pumpkin", "Corn", "Ribs", "Meat? Sandwich"},
     Fuel = {"Fuel Canister", "Coal", "Sapling", "Log", "Oil Barrel", "Biofuel"},
     Scrappable = {"Alpha Wolf Corpse", "Wolf Corpse", "UFO Junk", "Sheet Metal", "Bolt", "Broken Fan", "UFO Component", "Broken Radio", "Tyre", "Broken Microwave", "Old Car Engine", "Metal Chair", "Cultist Prototype", "Cultist Experiment", "Washing Machine", "UFO Scrap"},
-    Other = {"Bandage", "Revolver Ammo", "Lost Child", "Item Chest", "Rifle Ammo", "Rifle"}
+    Other = {"Bandage", "Revolver Ammo", "Lost Child", "Item Chest", "Jungle Chest1", "Rifle Ammo", "Rifle"}
 }
 
 local allAutoCollectItems = {}
@@ -2509,7 +2509,7 @@ task.spawn(function()
 						if not getgenv().AutoOpenChests then
 							break
 						end
-						if chest:IsA("Model") and chest.Name:match("^Item Chest%d*$") then
+						if chest:IsA("Model") and (chest.Name:match("^Item Chest%d*$") or chest.Name:match("^Jungle Chest%d*$")) then
 							local prompt = chest:FindFirstChildWhichIsA("ProximityPrompt", true)
 							if prompt and fireproximityprompt then
 								fireproximityprompt(prompt, TRIGGER_HOLD)
