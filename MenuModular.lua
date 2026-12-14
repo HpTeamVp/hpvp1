@@ -2700,7 +2700,7 @@ task.spawn(function()
 						if not getgenv().AutoOpenChests then
 							break
 						end
-						if chest:IsA("Model") and (chest.Name:match("^Item Chest%d*$") or chest.Name:match("^Jungle Chest%d*$")) then
+						if chest:IsA("Model") and (chest.Name:match("^Item Chest%d*$") or chest.Name:match("^Jungle Chest%d*$") or chest.Name:match("^Volcanic Chest%d*$")) then
 							local prompt = chest:FindFirstChildWhichIsA("ProximityPrompt", true)
 							if prompt and fireproximityprompt then
 								fireproximityprompt(prompt, TRIGGER_HOLD)
