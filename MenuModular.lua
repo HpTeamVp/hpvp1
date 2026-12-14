@@ -19,6 +19,104 @@ local function fetchRawUrl(url)
     return nil
 end
 
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+local StarterGui = game:GetService("StarterGui")
+local CoreGui = game:GetService("CoreGui")
+local Camera = workspace.CurrentCamera
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UIS = game:GetService("UserInputService")
+
+local function notifyMenuStatus(title, text)
+    pcall(function()
+        StarterGui:SetCore("SendNotification", {
+            Title = tostring(title or "HOÀNG KIM MODER"),
+            Text = tostring(text or ""),
+            Duration = 4,
+        })
+    end)
+end
+
+local function getSafeGuiParents()
+    local parents = {}
+    local seen = {}
+    local function pushParent(p)
+        if typeof(p) == "Instance" and not seen[p] then
+            seen[p] = true
+            table.insert(parents, p)
+        end
+    end
+    pcall(function()
+        if type(gethui) == "function" then
+            pushParent(gethui())
+        end
+    end)
+    pushParent(PlayerGui)
+    pushParent(CoreGui)
+    return parents
+end
+
+local function safeCompileLua(raw)
+    if type(raw) ~= "string" or #raw == 0 then
+        return nil, "empty script"
+    end
+    if type(loadstring) == "function" then
+        local fn, err = loadstring(raw)
+        if type(fn) == "function" then
+            return fn, nil
+        end
+        return nil, tostring(err)
+    end
+    if type(load) == "function" then
+        local fn, err = load(raw)
+        if type(fn) == "function" then
+            return fn, nil
+        end
+        return nil, tostring(err)
+    end
+    return nil, "no loader"
+end
+
+local function fetchRawUrl(url)
+    local client = (type(syn) == "table" and type(syn.request) == "function" and syn.request)
+        or (type(http) == "table" and type(http.request) == "function" and http.request)
+        or (type(request) == "function" and request)
+    if client then
+        local okReq, resp = pcall(function()
+            return client({ Url = url, Method = "GET" })
+        end)
+        if okReq and type(resp) == "table" and type(resp.Body) == "string" and #resp.Body > 500 then
+            return resp.Body
+        end
+    end
+    if type(game.HttpGet) == "function" then
+        local ok, res = pcall(function()
+            return game:HttpGet(url, true)
+        end)
+        if ok and type(res) == "string" and #res > 500 then
+            return res
+        end
+        local ok2, res2 = pcall(function()
+            return game:HttpGet(url)
+        end)
+        if ok2 and type(res2) == "string" and #res2 > 500 then
+            return res2
+        end
+    end
+    if type(httpget) == "function" then
+        local ok, res = pcall(function()
+            return httpget(url)
+        end)
+        if ok and type(res) == "string" and #res > 500 then
+            return res
+        end
+    end
+    return nil
+end
+
 local function loadWindUI()
     local urls = {
         "https://github.com/Footagesus/WindUI/releases/latest/download/main.lua",
@@ -28,7 +126,7 @@ local function loadWindUI()
     for _, url in ipairs(urls) do
         local raw = fetchRawUrl(url)
         if raw then
-            local fn, loadErr = loadstring(raw)
+            local fn, loadErr = safeCompileLua(raw)
             if type(fn) == "function" then
                 local runOk, lib = pcall(fn)
                 if runOk and type(lib) == "table" and type(lib.CreateWindow) == "function" then
@@ -47,43 +145,330 @@ local function loadWindUI()
 end
 
 local WindUI = loadWindUI()
-local Players = game:GetService("Players")
-local LocalPlayer = Players.LocalPlayer
-local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
-local StarterGui = game:GetService("StarterGui")
-local CoreGui = game:GetService("CoreGui")
-local Camera = workspace.CurrentCamera
-local RunService = game:GetService("RunService")
-local Workspace = game:GetService("Workspace")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local UIS = game:GetService("UserInputService")
 
-local function notifyMenuStatus(title, text)
-    pcall(function()
-        StarterGui:SetCore("SendNotification", {
-            Title = title,
-            Text = text,
-            Duration = 4,
-        })
+local function createFallbackMenuWindow()
+    local parent = getSafeGuiParents()[1] or PlayerGui
+    for _, p in ipairs(getSafeGuiParents()) do
+        local old = p:FindFirstChild("HoangKimFallbackMenuGui")
+        if old then pcall(function() old:Destroy() end) end
+    end
+
+    local sg = Instance.new("ScreenGui")
+    sg.Name = "HoangKimFallbackMenuGui"
+    sg.ResetOnSpawn = false
+    sg.IgnoreGuiInset = true
+    sg.DisplayOrder = 9500
+    sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    sg.Parent = parent
+
+    local frame = Instance.new("Frame")
+    frame.Name = "MainFrame"
+    frame.Size = UDim2.fromOffset(480, 320)
+    frame.Position = UDim2.fromOffset(90, 45)
+    frame.BackgroundColor3 = Color3.fromRGB(24, 26, 36)
+    frame.Active = true
+    frame.Draggable = true
+    frame.Parent = sg
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 10)
+    corner.Parent = frame
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Thickness = 1.6
+    stroke.Color = Color3.fromRGB(0, 0, 0)
+    stroke.Parent = frame
+
+    local header = Instance.new("TextLabel")
+    header.Size = UDim2.new(1, -80, 0, 34)
+    header.Position = UDim2.fromOffset(10, 4)
+    header.BackgroundTransparency = 1
+    header.Font = Enum.Font.GothamBold
+    header.TextSize = 13
+    header.TextXAlignment = Enum.TextXAlignment.Left
+    header.TextColor3 = Color3.fromRGB(245, 247, 255)
+    header.Text = "HOÀNG KIM MODER (Menu Dự Phòng)"
+    header.Parent = frame
+
+    local minBtn = Instance.new("TextButton")
+    minBtn.Size = UDim2.fromOffset(30, 26)
+    minBtn.Position = UDim2.new(1, -68, 0, 8)
+    minBtn.BackgroundColor3 = Color3.fromRGB(48, 52, 70)
+    minBtn.Font = Enum.Font.GothamBold
+    minBtn.TextSize = 13
+    minBtn.TextColor3 = Color3.fromRGB(245, 247, 255)
+    minBtn.Text = "-"
+    minBtn.Parent = frame
+
+    local closeBtn = Instance.new("TextButton")
+    closeBtn.Size = UDim2.fromOffset(30, 26)
+    closeBtn.Position = UDim2.new(1, -34, 0, 8)
+    closeBtn.BackgroundColor3 = Color3.fromRGB(150, 42, 42)
+    closeBtn.Font = Enum.Font.GothamBold
+    closeBtn.TextSize = 13
+    closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    closeBtn.Text = "X"
+    closeBtn.Parent = frame
+
+    local tabBar = Instance.new("ScrollingFrame")
+    tabBar.Name = "TabBar"
+    tabBar.Size = UDim2.fromOffset(124, 270)
+    tabBar.Position = UDim2.fromOffset(8, 42)
+    tabBar.BackgroundColor3 = Color3.fromRGB(18, 20, 28)
+    tabBar.ScrollBarThickness = 3
+    tabBar.CanvasSize = UDim2.fromOffset(0, 0)
+    tabBar.Parent = frame
+
+    local tabLayout = Instance.new("UIListLayout")
+    tabLayout.Padding = UDim.new(0, 4)
+    tabLayout.Parent = tabBar
+
+    local contentHolder = Instance.new("Frame")
+    contentHolder.Name = "ContentHolder"
+    contentHolder.Size = UDim2.fromOffset(338, 270)
+    contentHolder.Position = UDim2.fromOffset(136, 42)
+    contentHolder.BackgroundTransparency = 1
+    contentHolder.Parent = frame
+
+    local pages = {}
+    local activePage = nil
+    local tabIndex = 0
+    local winObj = { _fallbackGui = sg }
+
+    local function selectPage(page)
+        activePage = page
+        for _, p in ipairs(pages) do
+            p.Visible = (p == page)
+        end
+    end
+
+    minBtn.MouseButton1Click:Connect(function()
+        local isOpen = tabBar.Visible
+        tabBar.Visible = not isOpen
+        contentHolder.Visible = not isOpen
+        frame.Size = isOpen and UDim2.fromOffset(270, 42) or UDim2.fromOffset(480, 320)
+        minBtn.Text = isOpen and "+" or "-"
     end)
-end
 
-local function getSafeGuiParents()
-    local parents = { PlayerGui }
-    pcall(function()
-        if type(gethui) == "function" then
-            local hui = gethui()
-            if hui and hui ~= PlayerGui then
-                table.insert(parents, hui)
+    closeBtn.MouseButton1Click:Connect(function()
+        if type(winObj.Destroy) == "function" then
+            winObj:Destroy()
+        else
+            sg:Destroy()
+        end
+    end)
+
+    function winObj:Tab(opts)
+        local title = (type(opts) == "table" and opts.Title) or tostring(opts or "Tab")
+        tabIndex += 1
+
+        local tabBtn = Instance.new("TextButton")
+        tabBtn.Size = UDim2.new(1, -6, 0, 30)
+        tabBtn.BackgroundColor3 = Color3.fromRGB(34, 38, 52)
+        tabBtn.Font = Enum.Font.GothamBold
+        tabBtn.TextSize = 11
+        tabBtn.TextColor3 = Color3.fromRGB(240, 242, 250)
+        tabBtn.Text = title
+        tabBtn.Parent = tabBar
+        tabBar.CanvasSize = UDim2.fromOffset(0, tabIndex * 34 + 8)
+
+        local page = Instance.new("ScrollingFrame")
+        page.Name = "Page_" .. title
+        page.Size = UDim2.new(1, 0, 1, 0)
+        page.BackgroundColor3 = Color3.fromRGB(20, 22, 31)
+        page.ScrollBarThickness = 4
+        page.Visible = false
+        page.CanvasSize = UDim2.fromOffset(0, 0)
+        page.Parent = contentHolder
+
+        local layout = Instance.new("UIListLayout")
+        layout.Padding = UDim.new(0, 5)
+        layout.Parent = page
+
+        local totalHeight = 8
+        local function addRowHeight(h)
+            totalHeight += (h + 5)
+            page.CanvasSize = UDim2.fromOffset(0, totalHeight + 16)
+        end
+
+        table.insert(pages, page)
+        if not activePage then
+            selectPage(page)
+        end
+
+        tabBtn.MouseButton1Click:Connect(function()
+            selectPage(page)
+        end)
+
+        local api = {}
+        function api:Section(sOpts)
+            local secTitle = (type(sOpts) == "table" and sOpts.Title) or tostring(sOpts or "")
+            local lbl = Instance.new("TextLabel")
+            lbl.Size = UDim2.new(1, -10, 0, 22)
+            lbl.BackgroundColor3 = Color3.fromRGB(28, 32, 46)
+            lbl.Font = Enum.Font.GothamBold
+            lbl.TextSize = 11
+            lbl.TextColor3 = Color3.fromRGB(130, 200, 255)
+            lbl.Text = "  " .. secTitle
+            lbl.TextXAlignment = Enum.TextXAlignment.Left
+            lbl.Parent = page
+            addRowHeight(22)
+            return api
+        end
+
+        function api:Toggle(tOpts)
+            local tTitle = (type(tOpts) == "table" and tOpts.Title) or "Toggle"
+            local state = (type(tOpts) == "table" and tOpts.Default == true) or false
+            local cb = (type(tOpts) == "table" and type(tOpts.Callback) == "function") and tOpts.Callback or nil
+
+            local btn = Instance.new("TextButton")
+            btn.Size = UDim2.new(1, -10, 0, 30)
+            btn.BackgroundColor3 = state and Color3.fromRGB(34, 132, 78) or Color3.fromRGB(36, 40, 56)
+            btn.Font = Enum.Font.GothamBold
+            btn.TextSize = 11
+            btn.TextColor3 = Color3.fromRGB(245, 247, 255)
+            btn.Text = (state and "[ON] " or "[OFF] ") .. tTitle
+            btn.TextXAlignment = Enum.TextXAlignment.Left
+            btn.Parent = page
+            addRowHeight(30)
+
+            btn.MouseButton1Click:Connect(function()
+                state = not state
+                btn.Text = (state and "[ON] " or "[OFF] ") .. tTitle
+                btn.BackgroundColor3 = state and Color3.fromRGB(34, 132, 78) or Color3.fromRGB(36, 40, 56)
+                if cb then pcall(cb, state) end
+            end)
+            return api
+        end
+
+        function api:Button(bOpts)
+            local bTitle = (type(bOpts) == "table" and bOpts.Title) or "Button"
+            local cb = (type(bOpts) == "table" and type(bOpts.Callback) == "function") and bOpts.Callback or nil
+
+            local btn = Instance.new("TextButton")
+            btn.Size = UDim2.new(1, -10, 0, 30)
+            btn.BackgroundColor3 = Color3.fromRGB(45, 52, 74)
+            btn.Font = Enum.Font.GothamBold
+            btn.TextSize = 11
+            btn.TextColor3 = Color3.fromRGB(245, 247, 255)
+            btn.Text = bTitle
+            btn.Parent = page
+            addRowHeight(30)
+
+            btn.MouseButton1Click:Connect(function()
+                if cb then pcall(cb) end
+            end)
+            return api
+        end
+
+        function api:Slider(slOpts)
+            local slTitle = (type(slOpts) == "table" and slOpts.Title) or "Slider"
+            local valCfg = (type(slOpts) == "table" and type(slOpts.Value) == "table") and slOpts.Value or {}
+            local minV = tonumber(valCfg.Min) or 0
+            local maxV = tonumber(valCfg.Max) or 100
+            local curV = tonumber(valCfg.Default) or minV
+            local stepV = tonumber(type(slOpts) == "table" and slOpts.Step) or 1
+            if stepV <= 0 then stepV = 1 end
+            local cb = (type(slOpts) == "table" and type(slOpts.Callback) == "function") and slOpts.Callback or nil
+
+            local holder = Instance.new("Frame")
+            holder.Size = UDim2.new(1, -10, 0, 34)
+            holder.BackgroundColor3 = Color3.fromRGB(30, 34, 48)
+            holder.Parent = page
+            addRowHeight(34)
+
+            local lbl = Instance.new("TextLabel")
+            lbl.Size = UDim2.new(1, -110, 1, 0)
+            lbl.Position = UDim2.fromOffset(8, 0)
+            lbl.BackgroundTransparency = 1
+            lbl.Font = Enum.Font.GothamBold
+            lbl.TextSize = 10
+            lbl.TextXAlignment = Enum.TextXAlignment.Left
+            lbl.TextColor3 = Color3.fromRGB(235, 240, 250)
+            lbl.Text = slTitle .. ": " .. tostring(curV)
+            lbl.Parent = holder
+
+            local decBtn = Instance.new("TextButton")
+            decBtn.Size = UDim2.fromOffset(44, 24)
+            decBtn.Position = UDim2.new(1, -98, 0.5, -12)
+            decBtn.BackgroundColor3 = Color3.fromRGB(52, 58, 80)
+            decBtn.Font = Enum.Font.GothamBold
+            decBtn.TextSize = 12
+            decBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+            decBtn.Text = "-"
+            decBtn.Parent = holder
+
+            local incBtn = Instance.new("TextButton")
+            incBtn.Size = UDim2.fromOffset(44, 24)
+            incBtn.Position = UDim2.new(1, -49, 0.5, -12)
+            incBtn.BackgroundColor3 = Color3.fromRGB(52, 58, 80)
+            incBtn.Font = Enum.Font.GothamBold
+            incBtn.TextSize = 12
+            incBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+            incBtn.Text = "+"
+            incBtn.Parent = holder
+
+            local function applyVal(v)
+                local snapped = math.floor((v - minV) / stepV + 0.5) * stepV + minV
+                curV = math.clamp(snapped, minV, maxV)
+                lbl.Text = slTitle .. ": " .. tostring(curV)
+                if cb then pcall(cb, curV) end
             end
+
+            decBtn.MouseButton1Click:Connect(function() applyVal(curV - stepV) end)
+            incBtn.MouseButton1Click:Connect(function() applyVal(curV + stepV) end)
+            return api
         end
-    end)
-    pcall(function()
-        if CoreGui and CoreGui ~= PlayerGui then
-            table.insert(parents, CoreGui)
+
+        function api:Dropdown(ddOpts)
+            local ddTitle = (type(ddOpts) == "table" and ddOpts.Title) or "Dropdown"
+            local values = (type(ddOpts) == "table" and type(ddOpts.Values) == "table") and ddOpts.Values or {}
+            local multi = (type(ddOpts) == "table" and ddOpts.Multi == true)
+            local cb = (type(ddOpts) == "table" and type(ddOpts.Callback) == "function") and ddOpts.Callback or nil
+            local selectedSet = {}
+
+            local btn = Instance.new("TextButton")
+            btn.Size = UDim2.new(1, -10, 0, 30)
+            btn.BackgroundColor3 = Color3.fromRGB(40, 45, 64)
+            btn.Font = Enum.Font.GothamBold
+            btn.TextSize = 10
+            btn.TextColor3 = Color3.fromRGB(220, 235, 255)
+            btn.Text = ddTitle .. " (Chạm để chọn)"
+            btn.TextWrapped = true
+            btn.Parent = page
+            addRowHeight(30)
+
+            local idx = 0
+            btn.MouseButton1Click:Connect(function()
+                if #values == 0 then return end
+                if multi then
+                    idx = (idx % #values) + 1
+                    local item = values[idx]
+                    selectedSet[item] = not selectedSet[item] or nil
+                    local picked = {}
+                    for k, on in pairs(selectedSet) do
+                        if on then table.insert(picked, k) end
+                    end
+                    btn.Text = ddTitle .. ": " .. (#picked > 0 and table.concat(picked, ", ") or "Trống")
+                    if cb then pcall(cb, picked) end
+                else
+                    idx = (idx % #values) + 1
+                    local item = values[idx]
+                    btn.Text = ddTitle .. ": " .. tostring(item)
+                    if cb then pcall(cb, item) end
+                end
+            end)
+            return api
         end
-    end)
-    return parents
+
+        return api
+    end
+
+    function winObj:Destroy()
+        sg:Destroy()
+    end
+
+    return winObj
 end
 
 local Window = nil
@@ -103,11 +488,13 @@ if WindUI then
         Window = winRes
     else
         warn("[WindUI] CreateWindow err:", tostring(winRes))
-        notifyMenuStatus("HOÀNG KIM MODER", "Tạo cửa sổ WindUI thất bại. Kiểm tra Console.")
+        Window = createFallbackMenuWindow()
+        notifyMenuStatus("HOÀNG KIM MODER", "Đang chạy Menu Dự Phòng do WindUI gặp lỗi tạo cửa sổ.")
     end
 else
     warn("[WindUI] Không tải được thư viện WindUI từ mọi nguồn.")
-    notifyMenuStatus("HOÀNG KIM MODER", "Không tải được WindUI. Kiểm tra mạng/HttpGet.")
+    Window = createFallbackMenuWindow()
+    notifyMenuStatus("HOÀNG KIM MODER", "Đang chạy Menu Dự Phòng (không tải được WindUI).")
 end
 
 local function applyBlackBorderRecursively(rootInstance)
@@ -198,9 +585,12 @@ local traderPos = Vector3.new(-37.08, 6.98, -16.33)
 local FeatureControllers = {}
 local FloatingRegistry = {}
 
-local existingFloatGui = PlayerGui:FindFirstChild("HoangKimFloatingButtonsGui")
-if existingFloatGui then
-    existingFloatGui:Destroy()
+local floatParent = getSafeGuiParents()[1] or PlayerGui
+for _, gp in ipairs(getSafeGuiParents()) do
+    local existingFloatGui = gp:FindFirstChild("HoangKimFloatingButtonsGui")
+    if existingFloatGui then
+        pcall(function() existingFloatGui:Destroy() end)
+    end
 end
 
 local FloatingGui = Instance.new("ScreenGui")
@@ -209,7 +599,7 @@ FloatingGui.ResetOnSpawn = false
 FloatingGui.IgnoreGuiInset = true
 FloatingGui.DisplayOrder = 9999
 FloatingGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-FloatingGui.Parent = PlayerGui
+FloatingGui.Parent = floatParent
 
 local function makeFreeDraggable(guiObject, onFinishDrag)
     local dragging = false
@@ -4528,6 +4918,12 @@ local function turnOffAllFeaturesOnExit()
 
     if FloatingGui then
         pcall(function() FloatingGui:Destroy() end)
+    end
+    for _, gp in ipairs(getSafeGuiParents()) do
+        local fb = gp:FindFirstChild("HoangKimFallbackMenuGui")
+        if fb then
+            pcall(function() fb:Destroy() end)
+        end
     end
 end
 
