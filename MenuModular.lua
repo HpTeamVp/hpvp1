@@ -1,8 +1,3 @@
-pcall(function()
-	loadstring(game:HttpGet("https://raw.githubusercontent.com/HpTeamVp/hpvp1/refs/heads/main/cuu.lua"))()
-end)
-
--- Script Việt Hoá bởi Hoàng Kim Moder
 local function fetchRawUrl(url)
     if type(game.HttpGet) == "function" then
         local ok, res = pcall(function()
@@ -35,6 +30,24 @@ local function fetchRawUrl(url)
     return nil
 end
 
+local env = (type(getgenv) == "function" and getgenv()) or _G
+if not env.__HKM_CuuRawLoaded then
+    env.__HKM_CuuRawLoaded = true
+    pcall(function()
+        local src = fetchRawUrl("https://raw.githubusercontent.com/HpTeamVp/hpvp1/refs/heads/main/cuu.lua")
+        if not src and type(game.HttpGet) == "function" then
+            src = game:HttpGet("https://raw.githubusercontent.com/HpTeamVp/hpvp1/refs/heads/main/cuu.lua")
+        end
+        if type(src) == "string" and #src > 0 then
+            local fn = loadstring(src)
+            if type(fn) == "function" then
+                fn()
+            end
+        end
+    end)
+end
+
+-- Script Việt Hoá bởi Hoàng Kim Moder
 local function loadWindUI()
     local urls = {
         "https://github.com/Footagesus/WindUI/releases/latest/download/main.lua",
@@ -799,9 +812,6 @@ end
 -- =========================================================
 -- TAB CHÍNH (GODMODE NPC TRÊN FARM CÂY)
 -- =========================================================
--- =================================================================
--- KILL AURA (ĐỘC LẬP - TỐI ĐA 150 - KHÔNG ID CỐ ĐỊNH - KHÔNG ƯU TIÊN)
--- =================================================================
 local killAuraRemoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents") or ReplicatedStorage:WaitForChild("RemoteEvents", 10)
 local KillAuraToolDamageObject = killAuraRemoteEvents and (killAuraRemoteEvents:FindFirstChild("ToolDamageObject") or killAuraRemoteEvents:WaitForChild("ToolDamageObject", 10))
 local KillAuraEquipItemHandle = killAuraRemoteEvents and (killAuraRemoteEvents:FindFirstChild("EquipItemHandle") or killAuraRemoteEvents:WaitForChild("EquipItemHandle", 10))
@@ -1733,7 +1743,6 @@ getgenv().AutoRevivePlayersActive = false
 
 local function setAutoRevivePlayers(state)
     local nextState = (state == true)
-    local env = (type(getgenv) == "function" and getgenv()) or _G
     env.AutoRevivePlayersActive = nextState
     getgenv().AutoRevivePlayersActive = nextState
 
@@ -2188,6 +2197,42 @@ local function collectFullMapEquipCandidates(exactTarget, requiredClass)
         table.insert(ordered, entry.obj)
     end
     return ordered
+end
+
+local function fastPullItem(remoteEvents, candidate)
+    if not remoteEvents or not candidate or not candidate.Parent then
+        return
+    end
+
+    local requestHotbar = remoteEvents:FindFirstChild("RequestHotbarItem")
+    local startDrag = remoteEvents:FindFirstChild("RequestStartDraggingItem")
+    local stopDrag = remoteEvents:FindFirstChild("StopDraggingItem")
+
+    if requestHotbar then
+        if requestHotbar:IsA("RemoteFunction") then
+            task.spawn(function()
+                pcall(function()
+                    requestHotbar:InvokeServer(candidate)
+                end)
+            end)
+        elseif requestHotbar:IsA("RemoteEvent") then
+            pcall(function()
+                requestHotbar:FireServer(candidate)
+            end)
+        end
+    end
+
+    if startDrag and startDrag:IsA("RemoteEvent") then
+        pcall(function()
+            startDrag:FireServer(candidate)
+        end)
+    end
+
+    if stopDrag and stopDrag:IsA("RemoteEvent") then
+        pcall(function()
+            stopDrag:FireServer(candidate)
+        end)
+    end
 end
 
 local function getNilCoinStackModels()
@@ -4322,7 +4367,7 @@ BtnDownAlt.InputBegan:Connect(function(input)
     end
 end)
 BtnDownAlt.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType.Touch then
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         KhacMove.btnDown = false
     end
 end)
