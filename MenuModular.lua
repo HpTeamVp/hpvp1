@@ -3478,10 +3478,34 @@ local function khacFlight(flag, mode)
 		end)
 
 		local holdY = hrp.Position.Y
+		local surfaceY = khacGroundY(hrp) or holdY
 		if mode == "down" then
 			KhacNoClip:Set("FlyDown", true)
-			m:Add(function() KhacNoClip:Set("FlyDown", false) end)
-			holdY = (khacGroundY(hrp) or holdY) - KhacState.Cfg.DownDepth
+			holdY = surfaceY - KhacState.Cfg.DownDepth
+			pcall(function()
+				hrp.CFrame = CFrame.new(hrp.Position.X, holdY, hrp.Position.Z) * hrp.CFrame.Rotation
+			end)
+			m:Add(function()
+				local _, r, h = khacMe()
+				if r then
+					local hip = (h and h.HipHeight) or 2
+					local halfH = (r.Size and r.Size.Y * 0.5) or 1
+					local rp = RaycastParams.new()
+					rp.FilterType = Enum.RaycastFilterType.Exclude
+					local fl = { LocalPlayer.Character }
+					for _, x in ipairs(KhacRayIgnore) do fl[#fl + 1] = x end
+					rp.FilterDescendantsInstances = fl
+					local rayHit = Workspace:Raycast(Vector3.new(r.Position.X, math.max(r.Position.Y, surfaceY) + 500, r.Position.Z), Vector3.new(0, -1500, 0), rp)
+					local topGroundY = (rayHit and rayHit.Position.Y) or surfaceY
+					local safeSurfaceY = topGroundY + hip + halfH + 1.5
+					pcall(function()
+						r.AssemblyLinearVelocity = Vector3.zero
+						r.AssemblyAngularVelocity = Vector3.zero
+						r.CFrame = CFrame.new(r.Position.X, safeSurfaceY, r.Position.Z) * r.CFrame.Rotation
+					end)
+				end
+				KhacNoClip:Set("FlyDown", false)
+			end)
 		end
 		local tilt = (mode == "dron" and -math.pi / 2) or (mode == "down" and math.pi / 2) or 0
 
@@ -3510,6 +3534,21 @@ local function khacFlight(flag, mode)
 					ty = holdY
 				end
 				vy = khacClamp((ty - r.Position.Y) * 5, -sp, sp)
+			elseif mode == "down" then
+				if inp ~= 0 then
+					KhacState:SetCfg("DownDepth", KhacState.Cfg.DownDepth - inp * 10 * dt)
+				end
+				local rayParams = RaycastParams.new()
+				rayParams.FilterType = Enum.RaycastFilterType.Exclude
+				local fl = { LocalPlayer.Character }
+				for _, x in ipairs(KhacRayIgnore) do fl[#fl + 1] = x end
+				rayParams.FilterDescendantsInstances = fl
+				local topRay = Workspace:Raycast(Vector3.new(r.Position.X, math.max(r.Position.Y, surfaceY) + 300, r.Position.Z), Vector3.new(0, -1000, 0), rayParams)
+				if topRay then
+					surfaceY = topRay.Position.Y
+				end
+				holdY = surfaceY - KhacState.Cfg.DownDepth
+				vy = khacClamp((holdY - r.Position.Y) * 8, -sp, sp)
 			else
 				holdY += inp * math.min(sp, 40) * dt
 				vy = khacClamp((holdY - r.Position.Y) * 5, -sp, sp)
