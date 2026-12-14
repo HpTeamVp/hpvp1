@@ -2062,6 +2062,23 @@ safeCall(Tabs.Main, "Toggle", {
 -- TAB AUTO TRANG BỊ (LẤY VẬT PHẨM & KIM CƯƠNG TOÀN MAP KHÔNG GIỚI HẠN KHOẢNG CÁCH)
 -- =========================================================
 local autoEquipBusyMap = {}
+getgenv().AutoEquipMaxQuantity = getgenv().AutoEquipMaxQuantity or 5
+local AUTO_EQUIP_MIN_QTY = 1
+local AUTO_EQUIP_MAX_QTY = 20
+
+local function normalizeAutoEquipLimit(val)
+    local num = tonumber(val)
+    if not num or num ~= num then
+        return 5
+    end
+    return math.clamp(math.floor(num + 0.5), AUTO_EQUIP_MIN_QTY, AUTO_EQUIP_MAX_QTY)
+end
+
+local function getAutoEquipLimit()
+    local lim = normalizeAutoEquipLimit(getgenv().AutoEquipMaxQuantity)
+    getgenv().AutoEquipMaxQuantity = lim
+    return lim
+end
 getgenv().AutoTakeDiamondsActive = false
 local autoTakeDiamondsRunning = false
 
@@ -2163,6 +2180,18 @@ local function fireTakeDiamondsBatch(remoteEvents, targets)
     return firedAny
 end
 
+local function sliceCandidatesByLimit(list, limit)
+    local capped = {}
+    if type(list) ~= "table" then
+        return capped
+    end
+    local maxCount = math.min(#list, math.max(1, limit))
+    for i = 1, maxCount do
+        table.insert(capped, list[i])
+    end
+    return capped
+end
+
 local function pullDiamondsToBagOnce()
     if autoEquipBusyMap["Diamond"] then
         return
@@ -2174,7 +2203,8 @@ local function pullDiamondsToBagOnce()
             if not remoteEvents then
                 return
             end
-            local diamonds = collectFullMapDiamondCandidates()
+            local limit = getAutoEquipLimit()
+            local diamonds = sliceCandidatesByLimit(collectFullMapDiamondCandidates(), limit)
             fireTakeDiamondsBatch(remoteEvents, diamonds)
         end)
         autoEquipBusyMap["Diamond"] = nil
@@ -2197,7 +2227,8 @@ local function setAutoTakeDiamonds(state)
                     pcall(function()
                         local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
                         if remoteEvents then
-                            local diamonds = collectFullMapDiamondCandidates()
+                            local limit = getAutoEquipLimit()
+                            local diamonds = sliceCandidatesByLimit(collectFullMapDiamondCandidates(), limit)
                             fireTakeDiamondsBatch(remoteEvents, diamonds)
                         end
                     end)
@@ -2343,7 +2374,140 @@ local function collectFullMapEquipCandidates(exactTarget, requiredClass)
     return ordered
 end
 
+local function getNilCoinStackModels()
+    local results = {}
+    local seen = {}
+    if type(getnilinstances) ~= "function" then
+        return results
+    end
+    local ok, nilList = pcall(getnilinstances)
+    if not ok or type(nilList) ~= "table" then
+        return results
+    end
+    for _, inst in ipairs(nilList) do
+        if typeof(inst) == "Instance" and not seen[inst] and inst.ClassName == "Model" and inst.Name == "Coin Stack" then
+            seen[inst] = true
+            table.insert(results, inst)
+        end
+    end
+    return results
+end
+
+local function collectCoinStackCandidates()
+    local candidates = {}
+    local seen = {}
+
+    local function tryAdd(obj)
+        if typeof(obj) == "Instance" and not seen[obj] and obj.ClassName == "Model" and tostring(obj.Name) == "Coin Stack" then
+            if obj:IsDescendantOf(LocalPlayer.Character or script) then
+                return
+            end
+            seen[obj] = true
+            table.insert(candidates, obj)
+        end
+    end
+
+    for _, nilModel in ipairs(getNilCoinStackModels()) do
+        tryAdd(nilModel)
+    end
+
+    local itemsFolder = Workspace:FindFirstChild("Items")
+    if itemsFolder then
+        for _, child in ipairs(itemsFolder:GetChildren()) do
+            tryAdd(child)
+        end
+        for _, desc in ipairs(itemsFolder:GetDescendants()) do
+            tryAdd(desc)
+        end
+    end
+
+    local mapFolder = Workspace:FindFirstChild("Map")
+    if mapFolder then
+        for _, desc in ipairs(mapFolder:GetDescendants()) do
+            tryAdd(desc)
+        end
+    end
+
+    local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
+    if tempStorage then
+        for _, desc in ipairs(tempStorage:GetDescendants()) do
+            tryAdd(desc)
+        end
+    end
+
+    for _, desc in ipairs(Workspace:GetDescendants()) do
+        tryAdd(desc)
+    end
+
+    return candidates
+end
+
+local function pullCoinStackToBagOnce()
+    if autoEquipBusyMap["Coin Stack::Model"] then
+        return
+    end
+    autoEquipBusyMap["Coin Stack::Model"] = true
+    task.spawn(function()
+        pcall(function()
+            local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
+            if not remoteEvents then
+                return
+            end
+            local limit = getAutoEquipLimit()
+            local collectRemote = remoteEvents:FindFirstChild("RequestCollectCoints")
+            local coinModels = sliceCandidatesByLimit(collectCoinStackCandidates(), limit)
+            local collectedCount = 0
+
+            if collectRemote and #coinModels > 0 then
+                for _, coinModel in ipairs(coinModels) do
+                    if collectedCount >= limit then
+                        break
+                    end
+                    if typeof(coinModel) == "Instance" then
+                        pcall(function()
+                            if collectRemote:IsA("RemoteFunction") then
+                                collectRemote:InvokeServer(coinModel)
+                            elseif collectRemote:IsA("RemoteEvent") then
+                                collectRemote:FireServer(coinModel)
+                            end
+                            collectedCount += 1
+                        end)
+                    end
+                end
+            end
+
+            if collectedCount == 0 and collectRemote then
+                pcall(function()
+                    if collectRemote:IsA("RemoteFunction") then
+                        collectRemote:InvokeServer(nil)
+                    elseif collectRemote:IsA("RemoteEvent") then
+                        collectRemote:FireServer(nil)
+                    end
+                    collectedCount += 1
+                end)
+            end
+
+            if collectedCount == 0 then
+                local candidates = collectFullMapEquipCandidates("Coin Stack", "Model")
+                local maxTry = math.min(#candidates, limit)
+                for i = 1, maxTry do
+                    local cand = candidates[i]
+                    if cand and cand.Parent then
+                        fastPullItem(remoteEvents, cand)
+                    end
+                end
+            end
+        end)
+        autoEquipBusyMap["Coin Stack::Model"] = nil
+    end)
+end
+
 local function pullEquipItemToBagOnce(exactTarget, requiredClass)
+    if exactTarget == "Coin Stack" and (not requiredClass or requiredClass == "" or requiredClass == "Model") then
+        pullCoinStackToBagOnce()
+        return
+    end
+
     local busyKey = tostring(exactTarget or "") .. "::" .. tostring(requiredClass or "")
     if autoEquipBusyMap[busyKey] then
         return
@@ -2355,12 +2519,9 @@ local function pullEquipItemToBagOnce(exactTarget, requiredClass)
             if not remoteEvents then
                 return
             end
-            if hasEquipItemInBag(exactTarget, requiredClass) then
-                return
-            end
-
+            local limit = getAutoEquipLimit()
             local candidates = collectFullMapEquipCandidates(exactTarget, requiredClass)
-            local maxTry = math.min(#candidates, 5)
+            local maxTry = math.min(#candidates, limit)
             for i = 1, maxTry do
                 local cand = candidates[i]
                 if cand and cand.Parent then
@@ -2371,9 +2532,6 @@ local function pullEquipItemToBagOnce(exactTarget, requiredClass)
             if maxTry > 0 then
                 local deadline = os.clock() + 0.35
                 while os.clock() < deadline do
-                    if hasEquipItemInBag(exactTarget, requiredClass) then
-                        break
-                    end
                     task.wait(0.02)
                 end
             end
@@ -2383,6 +2541,15 @@ local function pullEquipItemToBagOnce(exactTarget, requiredClass)
 end
 
 safeCall(Tabs.AutoEquip, "Section", { Title = "Auto Trang Bị (Toàn Map)" })
+
+safeCall(Tabs.AutoEquip, "Slider", {
+    Title = "Giới Hạn Số Lượng Vật Phẩm",
+    Value = { Min = 1, Max = 20, Default = getAutoEquipLimit() },
+    Step = 1,
+    Callback = function(val)
+        getgenv().AutoEquipMaxQuantity = normalizeAutoEquipLimit(val)
+    end
+})
 
 safeCall(Tabs.AutoEquip, "Button", {
     Title = "Lấy Kim Cương Về Túi (Toàn Map)",
