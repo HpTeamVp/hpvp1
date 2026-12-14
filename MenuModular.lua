@@ -2048,6 +2048,126 @@ local function setAutoRevivePlayers(state)
     end
 end
 
+
+-- =========================================================
+-- AUTO XOÁ SƯƠNG MÙ TOÀN MAP (MapCellsDiscovered)
+-- =========================================================
+getgenv().AutoClearFogFullMap = false
+local autoClearFogRunning = false
+
+local function getMapCellsDiscoveredRemote()
+	local remotes = ReplicatedStorage:FindFirstChild("RemoteEvents")
+	if not remotes then
+		return nil
+	end
+	local remote = remotes:FindFirstChild("MapCellsDiscovered")
+	if remote and remote:IsA("RemoteEvent") then
+		return remote
+	end
+	return nil
+end
+
+local function buildFullMapCellBatches(batchSize)
+	local chunkSize = math.max(16, tonumber(batchSize) or 64)
+	local batches = {}
+	local currentBatch = {}
+	local seen = {}
+
+	local function pushCell(r, c)
+		local rowNum = math.floor(tonumber(r) or 0)
+		local colNum = math.floor(tonumber(c) or 0)
+		local key = tostring(rowNum) .. ":" .. tostring(colNum)
+		if not seen[key] then
+			seen[key] = true
+			currentBatch[#currentBatch + 1] = {
+				Row = rowNum,
+				Col = colNum,
+			}
+			if #currentBatch >= chunkSize then
+				batches[#batches + 1] = currentBatch
+				currentBatch = {}
+			end
+		end
+	end
+
+	-- Quét các thuộc tính Row/Col có sẵn trên Map nếu có
+	pcall(function()
+		local mapFolder = Workspace:FindFirstChild("Map")
+		if mapFolder then
+			for _, obj in ipairs(mapFolder:GetDescendants()) do
+				local rAttr = obj:GetAttribute("Row")
+				local cAttr = obj:GetAttribute("Col")
+				if type(rAttr) == "number" and type(cAttr) == "number" then
+					pushCell(rAttr, cAttr)
+				end
+			end
+		end
+	end)
+
+	-- Phủ lưới toàn map cả vùng âm và dương để đảm bảo không sót ô sương mù
+	for r = -65, 65 do
+		for c = -65, 65 do
+			pushCell(r, c)
+		end
+	end
+
+	if #currentBatch > 0 then
+		batches[#batches + 1] = currentBatch
+	end
+
+	return batches
+end
+
+local function clearFogFullMapOnce()
+	local remote = getMapCellsDiscoveredRemote()
+	if not remote then
+		return false
+	end
+	local batches = buildFullMapCellBatches(64)
+	for _, batch in ipairs(batches) do
+		if not getgenv().AutoClearFogFullMap then
+			break
+		end
+		pcall(function()
+			remote:FireServer(batch, {})
+		end)
+		task.wait(0.05)
+	end
+	return true
+end
+
+local function setAutoClearFogFullMap(state)
+	local nextState = (state == true)
+	getgenv().AutoClearFogFullMap = nextState
+	if type(refreshAllFloatingButtons) == "function" then
+		refreshAllFloatingButtons()
+	end
+
+	if nextState and not autoClearFogRunning then
+		autoClearFogRunning = true
+		task.spawn(function()
+			while getgenv().AutoClearFogFullMap do
+				pcall(clearFogFullMapOnce)
+				local waitDeadline = os.clock() + 4
+				while getgenv().AutoClearFogFullMap and os.clock() < waitDeadline do
+					task.wait(0.2)
+				end
+			end
+			autoClearFogRunning = false
+		end)
+	end
+end
+
+safeCall(Tabs.Main, "Section", { Title = "Auto Xoá Sương Mù Toàn Map" })
+
+safeCall(Tabs.Main, "Toggle", {
+    Title = "Auto Xoá Sương Mù Toàn Map",
+    Default = false,
+    Callback = function(state)
+        setAutoClearFogFullMap(state)
+    end
+})
+
 safeCall(Tabs.Main, "Section", { Title = "Tự Động Cứu Người Khác" })
 
 safeCall(Tabs.Main, "Toggle", {
@@ -4082,6 +4202,13 @@ local floatDefinitions = {
         end
     },
     {
+        id = "AutoClearFog",
+        label = "Xoá Sương Mù",
+        defaultPos = UDim2.fromOffset(485, 520),
+        getState = function() return getgenv().AutoClearFogFullMap == true end,
+        setState = function(state) setAutoClearFogFullMap(state == true) end
+    },
+    {
         id = "AutoTakeDiamonds",
         label = "Lấy Kim Cương",
         defaultPos = UDim2.fromOffset(485, 470),
@@ -4311,6 +4438,7 @@ local function turnOffAllFeaturesOnExit()
     getgenv().AutoOpenChests = false
     setAllModImState(false)
     setNpcGodMode(false, false)
+    getgenv().AutoClearFogFullMap = false
     setAutoTakeDiamonds(false)
 
     getgenv().AutoPlantSaplings = false
