@@ -47,39 +47,6 @@ if not env.__HKM_CuuRawLoaded then
     end)
 end
 
-if env.KillAuraActive == nil then
-    env.KillAuraActive = false
-end
-if env.KillAuraRadius == nil then
-    env.KillAuraRadius = 100
-end
-
-local function ensureKillAuraRawLoaded()
-    if type(env.HKM_ApplyKillAuraRawState) == "function" then
-        return true
-    end
-    if env.__HKM_KillAuraRawLoaded then
-        return type(env.HKM_ApplyKillAuraRawState) == "function"
-    end
-    env.__HKM_KillAuraRawLoaded = true
-    pcall(function()
-        local url = "https://raw.githubusercontent.com/HpTeamVp/hpvp1/refs/heads/main/KillAura.lua"
-        local src = fetchRawUrl(url)
-        if not src and type(game.HttpGet) == "function" then
-            src = game:HttpGet(url)
-        end
-        if type(src) == "string" and #src > 0 then
-            local fn = loadstring(src)
-            if type(fn) == "function" then
-                fn()
-            end
-        end
-    end)
-    return type(env.HKM_ApplyKillAuraRawState) == "function"
-end
-
-ensureKillAuraRawLoaded()
-
 -- Script Việt Hoá bởi Hoàng Kim Moder
 local function loadWindUI()
     local urls = {
@@ -349,7 +316,7 @@ local function registerFloatingFeature(opts)
     btn.Active = true
     btn.Parent = FloatingGui
 
-    local corner = Instance.new("UICner")
+    local corner = Instance.new("UICorner")
     corner.CornerRadius = UDim.new(0, 10)
     corner.Parent = btn
 
@@ -843,16 +810,69 @@ local function setAllModImState(state)
 end
 
 -- =========================================================
--- KILL AURA (ĐỒNG BỘ VỚI RAW MODULE KillAura.lua QUA LOADSTRING)
+-- TAB CHÍNH (GODMODE NPC TRÊN FARM CÂY)
 -- =========================================================
+local killAuraRemoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents") or ReplicatedStorage:WaitForChild("RemoteEvents", 10)
+local KillAuraToolDamageObject = killAuraRemoteEvents and (killAuraRemoteEvents:FindFirstChild("ToolDamageObject") or killAuraRemoteEvents:WaitForChild("ToolDamageObject", 10))
+local KillAuraEquipItemHandle = killAuraRemoteEvents and (killAuraRemoteEvents:FindFirstChild("EquipItemHandle") or killAuraRemoteEvents:WaitForChild("EquipItemHandle", 10))
+
 local KILL_AURA_MIN_RADIUS = 0
 local KILL_AURA_MAX_RADIUS = 150
 local KILL_AURA_DEFAULT_RADIUS = 100
+local KILL_AURA_LOOP_DELAY = 0.1
+local KILL_AURA_EQUIP_COOLDOWN = 1.5
+local KILL_AURA_NO_ID_SUFFIX = "_8982038982"
 
 getgenv().KillAuraActive = false
 getgenv().KillAuraRadius = KILL_AURA_DEFAULT_RADIUS
 
-local killAuraSession = tonumber(env.__HKM_KillAuraSession) or 0
+local killAuraRunning = false
+local killAuraHitCounter = 1
+local lastKillAuraEquippedTool = nil
+local lastKillAuraEquipTime = 0
+
+local KILL_AURA_WEAPON_KEYWORDS = {
+	"axe",
+	"chainsaw",
+	"spear",
+	"poison spear",
+	"sword",
+	"katana",
+	"morningstar",
+	"kunai",
+	"club",
+	"machete",
+	"knife",
+	"hammer",
+	"scythe",
+	"cultist king mace",
+	"infernal sword",
+	"ice sword",
+	"obsidiron hammer",
+	"laser sword",
+	"strong axe",
+}
+
+local KILL_AURA_PRIORITY_KEYWORDS = {
+	"admin axe",
+	"cultist king mace",
+	"infernal sword",
+	"ice sword",
+	"poison spear",
+	"vampire scythe",
+	"scythe",
+	"morningstar",
+	"obsidiron hammer",
+	"laser sword",
+	"strong axe",
+	"chainsaw",
+	"ice axe",
+	"katana",
+	"trident",
+	"spear",
+	"good axe",
+	"old axe",
+}
 
 local function normalizeKillAuraRadius(val)
 	local num = tonumber(val)
@@ -862,39 +882,132 @@ local function normalizeKillAuraRadius(val)
 	return math.clamp(num, KILL_AURA_MIN_RADIUS, KILL_AURA_MAX_RADIUS)
 end
 
-local function setKillAuraRadius(val)
-	local radius = normalizeKillAuraRadius(val)
-	env.KillAuraRadius = radius
-	getgenv().KillAuraRadius = radius
-	if type(env.HKM_SetKillAuraRadius) == "function" then
-		pcall(function()
-			env.HKM_SetKillAuraRadius(radius)
-		end)
+local function nextKillAuraDamageId()
+	local currentId = tostring(killAuraHitCounter) .. KILL_AURA_NO_ID_SUFFIX
+	killAuraHitCounter += 1
+	return currentId
+end
+
+local function isKillAuraCandidateTool(inst)
+	if not inst or not inst:IsA("Instance") then
+		return false
 	end
+	local lowerName = tostring(inst.Name or ""):lower()
+	for _, kw in ipairs(KILL_AURA_WEAPON_KEYWORDS) do
+		if lowerName:find(kw, 1, true) then
+			return true
+		end
+	end
+	if inst:IsA("Tool") then
+		return true
+	end
+	return false
+end
+
+local function getAnyKillAuraToolNoId()
+	local containers = {
+		LocalPlayer:FindFirstChild("Inventory"),
+		LocalPlayer:FindFirstChild("Backpack"),
+		LocalPlayer.Character,
+	}
+	local fallbackTool = nil
+
+	for _, priorityKw in ipairs(KILL_AURA_PRIORITY_KEYWORDS) do
+		for _, container in ipairs(containers) do
+			if container then
+				for _, item in ipairs(container:GetChildren()) do
+					if isKillAuraCandidateTool(item) then
+						local lowerName = tostring(item.Name or ""):lower()
+						if lowerName:find(priorityKw, 1, true) then
+							return item
+						end
+						if not fallbackTool then
+							fallbackTool = item
+						end
+					end
+				end
+			end
+		end
+	end
+
+	return fallbackTool
+end
+
+local function equipKillAuraTool(tool)
+	if not tool or not KillAuraEquipItemHandle then
+		return
+	end
+	local now = os.clock()
+	if tool == lastKillAuraEquippedTool and (now - lastKillAuraEquipTime) < KILL_AURA_EQUIP_COOLDOWN then
+		return
+	end
+	lastKillAuraEquippedTool = tool
+	lastKillAuraEquipTime = now
+	pcall(function()
+		if KillAuraEquipItemHandle:IsA("RemoteEvent") then
+			KillAuraEquipItemHandle:FireServer("FireAllClients", tool)
+		elseif KillAuraEquipItemHandle:IsA("RemoteFunction") then
+			KillAuraEquipItemHandle:InvokeServer("FireAllClients", tool)
+		end
+	end)
 end
 
 local function setKillAura(state)
 	local nextState = (state == true)
-	ensureKillAuraRawLoaded()
-
-	env.KillAuraActive = nextState
 	getgenv().KillAuraActive = nextState
-
-	killAuraSession = (tonumber(env.__HKM_KillAuraSession) or killAuraSession) + 1
-	env.__HKM_KillAuraSession = killAuraSession
-
-	if type(env.HKM_ApplyKillAuraRawState) == "function" then
-		pcall(function()
-			env.HKM_ApplyKillAuraRawState(nextState, killAuraSession)
-		end)
-	end
-
 	if type(refreshAllFloatingButtons) == "function" then
 		refreshAllFloatingButtons()
 	end
+
+	if nextState and not killAuraRunning then
+		killAuraRunning = true
+		task.spawn(function()
+			local charactersFolder = Workspace:FindFirstChild("Characters") or Workspace:WaitForChild("Characters", 10)
+			while getgenv().KillAuraActive do
+				pcall(function()
+					local folder = charactersFolder or Workspace:FindFirstChild("Characters")
+					local character = LocalPlayer.Character
+					local hrp = character and character:FindFirstChild("HumanoidRootPart")
+					if hrp and hrp:IsA("BasePart") and KillAuraToolDamageObject and folder then
+						local tool = getAnyKillAuraToolNoId()
+						if tool then
+							equipKillAuraTool(tool)
+							local radius = normalizeKillAuraRadius(getgenv().KillAuraRadius)
+							getgenv().KillAuraRadius = radius
+							for _, mob in ipairs(folder:GetChildren()) do
+								if not getgenv().KillAuraActive then
+									break
+								end
+								if mob:IsA("Model") and mob ~= character then
+									local part = mob:FindFirstChild("HumanoidRootPart") or mob:FindFirstChildWhichIsA("BasePart")
+									if part and (part.Position - hrp.Position).Magnitude <= radius then
+										local dmgId = nextKillAuraDamageId()
+										task.spawn(function()
+											pcall(function()
+												KillAuraToolDamageObject:InvokeServer(
+													mob,
+													tool,
+													dmgId,
+													CFrame.new(part.Position)
+												)
+											end)
+										end)
+									end
+								end
+							end
+						end
+					end
+				end)
+				task.wait(KILL_AURA_LOOP_DELAY)
+			end
+			killAuraRunning = false
+		end)
+	end
 end
 
-setKillAuraRadius(getgenv().KillAuraRadius)
+local function setKillAuraRadius(val)
+	getgenv().KillAuraRadius = normalizeKillAuraRadius(val)
+end
 
 -- =========================================================
 -- KILL AURA CÂY (NO-HOLD, LỌC AXE, TỰ TĂNG ID, MƯỢT MÀN TỐI ĐA)
@@ -4069,7 +4182,7 @@ local function turnOffAllFeaturesOnExit()
     setAutoRevivePlayers(false)
     autoDaysActive = false
     getgenv().AutoDaysAutoCookEnabled = false
-    setKillAura(false)
+    getgenv().KillAuraActive = false
     getgenv().TreeKillAuraActive = false
     hitboxSettings.Wolf = false
     hitboxSettings.Bunny = false
