@@ -2050,10 +2050,29 @@ end
 
 
 -- =========================================================
--- AUTO XOÁ SƯƠNG MÙ TOÀN MAP (MapCellsDiscovered)
+-- MỞ RỘNG PHẠM VI XOÁ SƯƠNG MÙ (MapCellsDiscovered)
 -- =========================================================
-getgenv().AutoClearFogFullMap = false
-local autoClearFogRunning = false
+local FOG_RANGE_MIN = 1
+local FOG_RANGE_MAX = 150
+local FOG_RANGE_DEFAULT = 100
+
+getgenv().ExpandFogClearEnabled = false
+getgenv().ExpandFogClearRange = FOG_RANGE_DEFAULT
+local expandFogClearRunning = false
+
+local function normalizeFogClearRange(val)
+	local num = tonumber(val)
+	if not num or num ~= num then
+		return FOG_RANGE_DEFAULT
+	end
+	return math.clamp(math.floor(num + 0.5), FOG_RANGE_MIN, FOG_RANGE_MAX)
+end
+
+local function getExpandFogClearRange()
+	local rng = normalizeFogClearRange(getgenv().ExpandFogClearRange)
+	getgenv().ExpandFogClearRange = rng
+	return rng
+end
 
 local function getMapCellsDiscoveredRemote()
 	local remotes = ReplicatedStorage:FindFirstChild("RemoteEvents")
@@ -2067,7 +2086,29 @@ local function getMapCellsDiscoveredRemote()
 	return nil
 end
 
-local function buildFullMapCellBatches(batchSize)
+local function getPlayerFogOriginCell()
+	local baseRow, baseCol = 0, 0
+	pcall(function()
+		local char = LocalPlayer.Character
+		local hrp = char and char:FindFirstChild("HumanoidRootPart")
+		if hrp and hrp:IsA("BasePart") then
+			local cellSize = 4
+			pcall(function()
+				local mapFolder = Workspace:FindFirstChild("Map")
+				local attrSize = mapFolder and (mapFolder:GetAttribute("CellSize") or mapFolder:GetAttribute("FogCellSize"))
+				if type(attrSize) == "number" and attrSize > 0 then
+					cellSize = attrSize
+				end
+			end)
+			baseRow = math.floor(hrp.Position.Z / cellSize)
+			baseCol = math.floor(hrp.Position.X / cellSize)
+		end
+	end)
+	return baseRow, baseCol
+end
+
+local function buildExpandedFogCellBatches(rangeValue, batchSize)
+	local radius = normalizeFogClearRange(rangeValue)
 	local chunkSize = math.max(16, tonumber(batchSize) or 64)
 	local batches = {}
 	local currentBatch = {}
@@ -2090,25 +2131,26 @@ local function buildFullMapCellBatches(batchSize)
 		end
 	end
 
-	-- Quét các thuộc tính Row/Col có sẵn trên Map nếu có
-	pcall(function()
-		local mapFolder = Workspace:FindFirstChild("Map")
-		if mapFolder then
-			for _, obj in ipairs(mapFolder:GetDescendants()) do
-				local rAttr = obj:GetAttribute("Row")
-				local cAttr = obj:GetAttribute("Col")
-				if type(rAttr) == "number" and type(cAttr) == "number" then
-					pushCell(rAttr, cAttr)
-				end
-			end
-		end
-	end)
+	local baseRow, baseCol = getPlayerFogOriginCell()
+	local step = 1
+	if radius > 110 then
+		step = 2
+	end
 
-	-- Phủ lưới toàn map cả vùng âm và dương để đảm bảo không sót ô sương mù
-	for r = -65, 65 do
-		for c = -65, 65 do
-			pushCell(r, c)
+	for dr = -radius, radius, step do
+		for dc = -radius, radius, step do
+			pushCell(baseRow + dr, baseCol + dc)
 		end
+	end
+
+	-- Đảm bảo các ô biên sát phạm vi luôn được gửi đầy đủ
+	for dr = -radius, radius do
+		pushCell(baseRow + dr, baseCol - radius)
+		pushCell(baseRow + dr, baseCol + radius)
+	end
+	for dc = -radius, radius do
+		pushCell(baseRow - radius, baseCol + dc)
+		pushCell(baseRow + radius, baseCol + dc)
 	end
 
 	if #currentBatch > 0 then
@@ -2118,14 +2160,15 @@ local function buildFullMapCellBatches(batchSize)
 	return batches
 end
 
-local function clearFogFullMapOnce()
+local function clearExpandedFogOnce()
 	local remote = getMapCellsDiscoveredRemote()
 	if not remote then
 		return false
 	end
-	local batches = buildFullMapCellBatches(64)
+	local rng = getExpandFogClearRange()
+	local batches = buildExpandedFogCellBatches(rng, 64)
 	for _, batch in ipairs(batches) do
-		if not getgenv().AutoClearFogFullMap then
+		if not getgenv().ExpandFogClearEnabled then
 			break
 		end
 		pcall(function()
@@ -2136,35 +2179,48 @@ local function clearFogFullMapOnce()
 	return true
 end
 
-local function setAutoClearFogFullMap(state)
+local function setExpandFogClearEnabled(state)
 	local nextState = (state == true)
-	getgenv().AutoClearFogFullMap = nextState
+	getgenv().ExpandFogClearEnabled = nextState
 	if type(refreshAllFloatingButtons) == "function" then
 		refreshAllFloatingButtons()
 	end
 
-	if nextState and not autoClearFogRunning then
-		autoClearFogRunning = true
+	if nextState and not expandFogClearRunning then
+		expandFogClearRunning = true
 		task.spawn(function()
-			while getgenv().AutoClearFogFullMap do
-				pcall(clearFogFullMapOnce)
-				local waitDeadline = os.clock() + 4
-				while getgenv().AutoClearFogFullMap and os.clock() < waitDeadline do
+			while getgenv().ExpandFogClearEnabled do
+				pcall(clearExpandedFogOnce)
+				local waitDeadline = os.clock() + 3
+				while getgenv().ExpandFogClearEnabled and os.clock() < waitDeadline do
 					task.wait(0.2)
 				end
 			end
-			autoClearFogRunning = false
+			expandFogClearRunning = false
 		end)
 	end
 end
 
-safeCall(Tabs.Main, "Section", { Title = "Auto Xoá Sương Mù Toàn Map" })
+local function setExpandFogClearRange(val)
+	getgenv().ExpandFogClearRange = normalizeFogClearRange(val)
+end
+
+safeCall(Tabs.Main, "Section", { Title = "Mở Rộng Phạm Vi Xoá Sương Mù" })
 
 safeCall(Tabs.Main, "Toggle", {
-    Title = "Auto Xoá Sương Mù Toàn Map",
+    Title = "Mở Rộng Phạm Vi Xoá Sương Mù",
     Default = false,
     Callback = function(state)
-        setAutoClearFogFullMap(state)
+        setExpandFogClearEnabled(state)
+    end
+})
+
+safeCall(Tabs.Main, "Slider", {
+    Title = "Phạm Vi Xoá Sương Mù",
+    Value = { Min = FOG_RANGE_MIN, Max = FOG_RANGE_MAX, Default = getExpandFogClearRange() },
+    Step = 1,
+    Callback = function(val)
+        setExpandFogClearRange(val)
     end
 })
 
@@ -4202,11 +4258,11 @@ local floatDefinitions = {
         end
     },
     {
-        id = "AutoClearFog",
-        label = "Xoá Sương Mù",
+        id = "ExpandFogClear",
+        label = "Phạm Vi Sương Mù",
         defaultPos = UDim2.fromOffset(485, 520),
-        getState = function() return getgenv().AutoClearFogFullMap == true end,
-        setState = function(state) setAutoClearFogFullMap(state == true) end
+        getState = function() return getgenv().ExpandFogClearEnabled == true end,
+        setState = function(state) setExpandFogClearEnabled(state == true) end
     },
     {
         id = "AutoTakeDiamonds",
@@ -4438,7 +4494,7 @@ local function turnOffAllFeaturesOnExit()
     getgenv().AutoOpenChests = false
     setAllModImState(false)
     setNpcGodMode(false, false)
-    getgenv().AutoClearFogFullMap = false
+    getgenv().ExpandFogClearEnabled = false
     setAutoTakeDiamonds(false)
 
     getgenv().AutoPlantSaplings = false
