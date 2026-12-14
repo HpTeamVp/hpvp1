@@ -208,4 +208,139 @@ end
 
 local function reviveBodyOnce(body, remoteEvents, sessionId)
 	if not isActive(sessionId) or not body or not body.Parent or not remoteEvents then
-		
+		return
+	end
+	local requestRevive = remoteEvents:FindFirstChild("RequestRevivePlayer")
+	if not requestRevive or not requestRevive:IsA("RemoteEvent") then
+		return
+	end
+
+	if not hasReviveItemInBag() then
+		local item = findBestReviveItem(false)
+		if item and item.Parent then
+			pullSingleReviveItem(remoteEvents, item, sessionId)
+			local deadline = os.clock() + 0.12
+			while isActive(sessionId) and body.Parent and os.clock() < deadline do
+				if hasReviveItemInBag() then
+					break
+				end
+				task.wait(0.03)
+			end
+		end
+	end
+
+	if isActive(sessionId) and body.Parent then
+		pcall(function()
+			requestRevive:FireServer(body)
+		end)
+	end
+end
+
+local function stopWatcher()
+	autoReviveBurstScheduled = false
+	if autoReviveWatcherConn then
+		pcall(function()
+			autoReviveWatcherConn:Disconnect()
+		end)
+		autoReviveWatcherConn = nil
+	end
+end
+
+local function runBurst(sessionId)
+	if not isActive(sessionId) then
+		return
+	end
+	local now = os.clock()
+	if (now - autoReviveLastBurst) < BURST_COOLDOWN then
+		return
+	end
+	autoReviveLastBurst = now
+
+	local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
+	if not remoteEvents then
+		return
+	end
+	for _, body in ipairs(findDownedBodies()) do
+		if not isActive(sessionId) then
+			break
+		end
+		reviveBodyOnce(body, remoteEvents, sessionId)
+	end
+end
+
+local function startWatcher(sessionId)
+	stopWatcher()
+	local selfBodyName = LocalPlayer.Name .. " Body"
+	local charsFolder = Workspace:FindFirstChild("Characters")
+	local target = charsFolder or Workspace
+
+	autoReviveWatcherConn = target.DescendantAdded:Connect(function(desc)
+		if isActive(sessionId) and desc and desc.Name ~= selfBodyName and desc.Name:sub(-5) == " Body" then
+			if autoReviveBurstScheduled then
+				return
+			end
+			autoReviveBurstScheduled = true
+			task.delay(0.06, function()
+				autoReviveBurstScheduled = false
+				if isActive(sessionId) then
+					runBurst(sessionId)
+				end
+			end)
+		end
+	end)
+end
+
+local function startSession(sessionId)
+	startWatcher(sessionId)
+	task.spawn(function()
+		while isActive(sessionId) do
+			local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
+			local bodies = remoteEvents and findDownedBodies() or {}
+			if #bodies > 0 then
+				for _, body in ipairs(bodies) do
+					if not isActive(sessionId) then
+						break
+					end
+					reviveBodyOnce(body, remoteEvents, sessionId)
+				end
+				task.wait(0.28)
+			else
+				task.wait(0.9)
+			end
+		end
+		stopWatcher()
+		autoReviveCachedItem = nil
+		autoReviveLastCacheTime = 0
+	end)
+end
+
+env.HKM_ApplyAutoReviveRawState = function(state)
+	local nextState = (state == true)
+	env.AutoRevivePlayersActive = nextState
+	autoReviveSession += 1
+	env.__HKM_AutoReviveSession = autoReviveSession
+	stopWatcher()
+
+	if nextState then
+		startSession(autoReviveSession)
+	else
+		autoReviveCachedItem = nil
+		autoReviveLastCacheTime = 0
+	end
+end
+
+-- Theo dõi nếu cờ toàn cục bị thay đổi trực tiếp từ bên ngoài
+task.spawn(function()
+	local lastState = (env.AutoRevivePlayersActive == true)
+	if lastState then
+		env.HKM_ApplyAutoReviveRawState(true)
+	end
+	while true do
+		local currentState = (env.AutoRevivePlayersActive == true)
+		if currentState ~= lastState then
+			lastState = currentState
+			env.HKM_ApplyAutoReviveRawState(currentState)
+		end
+		task.wait(0.1)
+	end
+end)
