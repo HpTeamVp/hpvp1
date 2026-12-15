@@ -1190,7 +1190,7 @@ task.spawn(function()
 end)
 
 -- =========================================================
--- TAB AUTO FARM (TELE FARM LỬA - PickUpCarryable & _Raft)
+-- TAB AUTO FARM (TELE FARM LỬA - PickUpCarryable & DropCarryable)
 -- =========================================================
 safeCall(Tabs.AutoFarm, "Section", { Title = "Tele Farm Lửa" })
 
@@ -1270,7 +1270,7 @@ local function getItemRootPart(obj)
     return obj:FindFirstChildWhichIsA("BasePart", true)
 end
 
--- Lấy vị trí CF và toạ độ _Raft
+-- Locate _Raft (lấy vị trí CF và toạ độ)
 local function locateRaftDestination()
     local obj = workspace:FindFirstChild("_Raft")
         or Workspace:FindFirstChild("_Raft")
@@ -1287,7 +1287,7 @@ local function locateRaftDestination()
     return nil, nil, nil, nil
 end
 
--- Tìm vật phẩm theo danh sách đã chọn qua workspace._Carryables:FindFirstChild
+-- Locate workspace._Carryables:FindFirstChild theo vật phẩm đã chọn
 local function locateNextCarryableItem()
     local carryables = workspace:FindFirstChild("_Carryables") or Workspace:FindFirstChild("_Carryables")
     if not carryables then return nil, nil end
@@ -1352,7 +1352,6 @@ local function confirmPickUpCarryableSuccess(itemObj, itemName, carryablesRef)
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     local currentCarryables = carryablesRef or workspace:FindFirstChild("_Carryables") or Workspace:FindFirstChild("_Carryables")
 
-    -- Kiểm tra vật phẩm đã được nhặt vào character / inventory / holding / không còn nằm rời trên mặt đất như ban đầu
     local attachedToChar = false
     if char and itemObj then
         if itemObj:IsDescendantOf(char) then
@@ -1391,10 +1390,39 @@ local function confirmPickUpCarryableSuccess(itemObj, itemName, carryablesRef)
     return attachedToChar or inBackpackOrInv or removedOrMoved
 end
 
+-- Xác nhận DropCarryable thành công
+local function confirmDropCarryableSuccess(itemObj, itemName, carryablesRef, raftPos)
+    local char = LocalPlayer.Character
+    local currentCarryables = carryablesRef or workspace:FindFirstChild("_Carryables") or Workspace:FindFirstChild("_Carryables")
+
+    local stillAttached = false
+    if char and itemObj and itemObj:IsDescendantOf(char) then
+        stillAttached = true
+    end
+
+    local inCarryablesAgain = false
+    if currentCarryables and itemName and currentCarryables:FindFirstChild(itemName) then
+        inCarryablesAgain = true
+    end
+
+    local nearRaft = false
+    if itemObj and itemObj.Parent and raftPos then
+        local p = getItemRootPart(itemObj)
+        if p and (p.Position - raftPos).Magnitude <= 25 then
+            nearRaft = true
+        end
+    end
+
+    return (not stillAttached) or inCarryablesAgain or nearRaft
+end
+
 local function runTeleFarmLuaAction()
     local stepDelay = clampNum(tonumber(getgenv().TeleFarmLuaDelay) or 0.65, 0.2, 3.0)
 
-    -- 1. Tìm vật phẩm qua đường dẫn workspace._Carryables:FindFirstChild
+    -- 1. Locate _Raft và locate workspace._Carryables:FindFirstChild theo vật phẩm đã chọn
+    local raftObj, raftPart, raftCF, raftPos = locateRaftDestination()
+    if not raftObj or not raftCF or not raftPos then return end
+
     local item, part = locateNextCarryableItem()
     if not item or not part or not part.Parent then return end
     local itemName = item.Name
@@ -1422,36 +1450,48 @@ local function runTeleFarmLuaAction()
         game:GetService("ReplicatedStorage").Events.Gameplay.PickUpCarryable:FireServer(unpack(args))
     end)
 
-    -- 4. Xác nhận PickUpCarryable thành công (chờ kiểm tra tối đa stepDelay + 0.35s)
-    local confirmed = false
-    local checkElapsed = 0
-    local maxCheckTime = math.max(0.35, stepDelay)
-    while checkElapsed < maxCheckTime do
+    -- 4. Xác nhận PickUpCarryable thành công
+    local pickedConfirmed = false
+    local pickElapsed = 0
+    local maxPickWait = math.max(0.35, stepDelay)
+    while pickElapsed < maxPickWait do
         if not getgenv().TeleFarmLuaEnabled then return end
         if confirmPickUpCarryableSuccess(targetItem, itemName, carryables) then
-            confirmed = true
+            pickedConfirmed = true
             break
         end
         task.wait(0.05)
-        checkElapsed += 0.05
+        pickElapsed += 0.05
     end
-    if not confirmed then return end
+    if not pickedConfirmed then return end
 
-    -- 5. Lấy vị trí CF và toạ độ _Raft
-    local raftObj, raftPart, raftCF, raftPos = locateRaftDestination()
-    if not raftObj or not raftCF or not raftPos then return end
+    -- 5. Lấy vị trí CF và toạ độ _Raft, Tele Player đến trong 0.20s
+    local latestRaftObj, latestRaftPart, latestRaftCF, latestRaftPos = locateRaftDestination()
+    local finalCF = latestRaftCF or raftCF
+    local finalPos = latestRaftPos or raftPos
 
-    -- 6. Tele Player đến _Raft trong 0.20s
-    teleportPlayerTo(raftCF, raftPos)
+    teleportPlayerTo(finalCF, finalPos)
     if not waitStepSlow(0.20) then return end
 
-    -- 7. Thực hiện StopDrag:FireServer(unpack(args))
-    local stopArgs = {
-        [1] = targetItem
-    }
+    -- 6. Thực hiện DropCarryable:FireServer()
     pcall(function()
-        game:GetService("ReplicatedStorage").DragRemotes.StopDrag:FireServer(unpack(stopArgs))
+        game:GetService("ReplicatedStorage").Events.Gameplay.DropCarryable:FireServer()
     end)
+
+    -- 7. Xác nhận DropCarryable thành công
+    local dropConfirmed = false
+    local dropElapsed = 0
+    local maxDropWait = math.max(0.35, stepDelay)
+    while dropElapsed < maxDropWait do
+        if not getgenv().TeleFarmLuaEnabled then return end
+        if confirmDropCarryableSuccess(targetItem, itemName, carryables, finalPos) then
+            dropConfirmed = true
+            break
+        end
+        task.wait(0.05)
+        dropElapsed += 0.05
+    end
+    if not dropConfirmed then return end
 
     waitStepSlow(stepDelay)
 end
