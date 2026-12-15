@@ -1190,19 +1190,41 @@ task.spawn(function()
 end)
 
 -- =========================================================
--- TAB AUTO FARM (AUTO FARM LỬA - _Carryables -> Campfire / _Raft / _Craft)
+-- TAB AUTO FARM (AUTO FARM LỬA - LỌC "Wooden Pallete" -> Campfire / _Raft / _Craft)
 -- =========================================================
 safeCall(Tabs.AutoFarm, "Section", { Title = "Auto Farm Lửa" })
 
 getgenv().AutoFarmLuaEnabled = false
 getgenv().AutoFarmLuaRange = 150
 getgenv().AutoFarmLuaTarget = "Campfire"
+getgenv().AutoFarmLuaKeyword = "Wooden Pallete"
 
 local FIRE_FARM_TARGETS = {
     "Campfire",
     "_Raft",
     "_Craft",
 }
+
+local function normalizeKeyword(kw)
+    if type(kw) ~= "string" then return "wooden pallete" end
+    local trimmed = kw:match("^%s*(.-)%s*$")
+    if trimmed == "" then return "wooden pallete" end
+    return trimmed:lower()
+end
+
+local function matchesItemKeyword(obj, keyword)
+    if not obj then return false end
+    local targetKw = normalizeKeyword(keyword)
+    local nameLower = tostring(obj.Name or ""):lower()
+    if nameLower == targetKw or nameLower:find(targetKw, 1, true) then
+        return true
+    end
+    -- Khớp linh hoạt biến thể "Wooden Pallet" / "Wooden Pallete"
+    if targetKw:find("pallet") and (nameLower:find("wooden pallet", 1, true) or nameLower:find("pallet", 1, true)) then
+        return true
+    end
+    return false
+end
 
 local function getCarryablesContainers()
     local list = {}
@@ -1274,11 +1296,12 @@ local function scanCarryablesInRange()
     local char = LocalPlayer.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     local maxRange = clampNum(tonumber(getgenv().AutoFarmLuaRange) or 150, 10, 2000)
+    local activeKeyword = getgenv().AutoFarmLuaKeyword or "Wooden Pallete"
 
     for _, container in ipairs(containers) do
         for _, child in ipairs(container:GetChildren()) do
             if not seen[child] and (child:IsA("Model") or child:IsA("BasePart")) then
-                if not (char and (child == char or child:IsDescendantOf(char))) then
+                if matchesItemKeyword(child, activeKeyword) and not (char and (child == char or child:IsDescendantOf(char))) then
                     local part = getItemAnchorPart(child)
                     if part and part.Parent then
                         local dist = 0
@@ -1365,6 +1388,19 @@ local function executeAutoFarmLuaStep(entry)
         end)
     end
 end
+
+safeCall(Tabs.AutoFarm, "Input", {
+    Title = "Từ Khoá Vật Phẩm",
+    Default = "Wooden Pallete",
+    Placeholder = "Wooden Pallete",
+    Callback = function(text)
+        if type(text) == "string" and text:match("%S") then
+            getgenv().AutoFarmLuaKeyword = text:match("^%s*(.-)%s*$")
+        else
+            getgenv().AutoFarmLuaKeyword = "Wooden Pallete"
+        end
+    end
+})
 
 safeCall(Tabs.AutoFarm, "Dropdown", {
     Title = "Vị Trí Đích (Campfire / _Raft / _Craft)",
