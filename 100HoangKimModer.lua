@@ -1181,52 +1181,99 @@ task.spawn(function()
 end)
 
 -- =========================================================
--- TAB AUTO FARM (_Carryables: Wooden Plank, Wooden Pallete)
+-- TAB AUTO FARM (_Carryables -> _Caft / Campfire + DragRemotes)
 -- =========================================================
-safeCall(Tabs.AutoFarm, "Section", { Title = "Auto Farm _Carryables" })
+safeCall(Tabs.AutoFarm, "Section", { Title = "Auto Farm Lửa (_Carryables -> Campfire)" })
 
 local CARRYABLE_ITEMS = {
     "Wooden Plank",
     "Wooden Pallete",
 }
 
-getgenv().AutoCarryableList = {}
+getgenv().AutoCarryableList = {
+    ["Wooden Plank"] = true,
+    ["Wooden Pallete"] = true,
+}
 getgenv().AutoCarryableEnabled = false
 
-local carryableDropPos = Vector3.new(0, 19, 0)
-
 local function getCarryablesFolder()
-    local folder = workspace:FindFirstChild("_Carryables")
-    if not folder and Workspace then
-        folder = Workspace:FindFirstChild("_Carryables")
-    end
-    return folder
+    return workspace:FindFirstChild("_Carryables") or Workspace:FindFirstChild("_Carryables")
 end
 
-local function moveCarryableItem(item, position)
+local function getCampfireInstance()
+    local caftFolder = workspace:FindFirstChild("_Caft")
+        or Workspace:FindFirstChild("_Caft")
+        or workspace:FindFirstChild("_Craft")
+        or Workspace:FindFirstChild("_Craft")
+    if caftFolder then
+        local fire = caftFolder:FindFirstChild("Campfire", true)
+        if fire then
+            return fire
+        end
+    end
+    return workspace:FindFirstChild("Campfire", true) or Workspace:FindFirstChild("Campfire", true)
+end
+
+local function getTargetPositionFromInstance(inst)
+    if not inst then return Vector3.new(0, 19, 0) end
+    if inst:IsA("BasePart") then
+        return inst.Position + Vector3.new(0, 2, 0)
+    elseif inst:IsA("Model") then
+        local pivot = inst:GetPivot()
+        return pivot.Position + Vector3.new(0, 2, 0)
+    end
+    local part = inst:FindFirstChildWhichIsA("BasePart", true)
+    if part then
+        return part.Position + Vector3.new(0, 2, 0)
+    end
+    return Vector3.new(0, 19, 0)
+end
+
+local function dragCarryableToFire(item, campfire)
+    if not item or not item.Parent then return end
     local part = item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart") or item:FindFirstChild("Handle")
     if not part then return end
-    if not item.PrimaryPart then
+
+    if not item.PrimaryPart and item:IsA("Model") then
         pcall(function() item.PrimaryPart = part end)
     end
+
+    local dragRemotes = ReplicatedStorage:FindFirstChild("DragRemotes")
+    local startDrag = dragRemotes and dragRemotes:FindFirstChild("StartDrag")
+    local stopDrag = dragRemotes and dragRemotes:FindFirstChild("StopDrag")
+    local dropPos = getTargetPositionFromInstance(campfire)
+
     pcall(function()
-        local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-        if remoteEvents and remoteEvents:FindFirstChild("RequestStartDraggingItem") then
-            remoteEvents.RequestStartDraggingItem:FireServer(item)
+        if startDrag then
+            local startArgs = { item }
+            startDrag:FireServer(unpack(startArgs))
         end
-        task.wait(0.05)
-        item:SetPrimaryPartCFrame(CFrame.new(position))
-        task.wait(0.05)
-        if remoteEvents and remoteEvents:FindFirstChild("StopDraggingItem") then
-            remoteEvents.StopDraggingItem:FireServer(item)
+    end)
+
+    task.wait(0.05)
+
+    pcall(function()
+        if item:IsA("Model") then
+            item:PivotTo(CFrame.new(dropPos))
+        elseif part:IsA("BasePart") then
+            part.CFrame = CFrame.new(dropPos)
+        end
+    end)
+
+    task.wait(0.05)
+
+    pcall(function()
+        if stopDrag then
+            local stopArgs = { item }
+            stopDrag:FireServer(unpack(stopArgs))
         end
     end)
 end
 
 safeCall(Tabs.AutoFarm, "Dropdown", {
-    Title = "Chọn Vật Phẩm _Carryables",
+    Title = "Chọn Vật Phẩm Auto Farm Lửa",
     Values = CARRYABLE_ITEMS,
-    Value = {},
+    Value = CARRYABLE_ITEMS,
     Multi = true,
     AllowNone = true,
     Callback = function(selected)
@@ -1240,7 +1287,7 @@ safeCall(Tabs.AutoFarm, "Dropdown", {
 })
 
 safeCall(Tabs.AutoFarm, "Toggle", {
-    Title = "Bật Auto Farm _Carryables",
+    Title = "Bật Auto Farm Lửa",
     Default = false,
     Callback = function(state)
         getgenv().AutoCarryableEnabled = state
@@ -1253,19 +1300,20 @@ task.spawn(function()
         if getgenv().AutoCarryableEnabled then
             pcall(function()
                 local carryables = getCarryablesFolder()
-                if carryables then
+                local campfire = getCampfireInstance()
+                if carryables and campfire then
                     for _, itemName in ipairs(CARRYABLE_ITEMS) do
+                        if not getgenv().AutoCarryableEnabled then break end
                         if getgenv().AutoCarryableList[itemName] then
-                            local found = carryables:FindFirstChild(itemName)
-                            while found and getgenv().AutoCarryableEnabled do
-                                moveCarryableItem(found, carryableDropPos)
-                                task.wait(0.15)
-                                break
+                            local directItem = carryables:FindFirstChild(itemName)
+                            if directItem then
+                                dragCarryableToFire(directItem, campfire)
+                                task.wait(0.1)
                             end
                             for _, child in ipairs(carryables:GetChildren()) do
                                 if not getgenv().AutoCarryableEnabled then break end
-                                if child.Name == itemName then
-                                    moveCarryableItem(child, carryableDropPos)
+                                if child.Name == itemName and child ~= directItem then
+                                    dragCarryableToFire(child, campfire)
                                     task.wait(0.1)
                                 end
                             end
@@ -1600,7 +1648,7 @@ local floatDefinitions = {
     },
     {
         id = "AutoCarryable",
-        label = "Farm Carryables",
+        label = "Farm Lửa",
         defaultPos = UDim2.fromOffset(485, 120),
         getState = function() return getgenv().AutoCarryableEnabled end,
         setState = function(state) getgenv().AutoCarryableEnabled = (state == true); refreshAllFloatingButtons() end
