@@ -1190,7 +1190,7 @@ task.spawn(function()
 end)
 
 -- =========================================================
--- TAB AUTO FARM (AUTO HÚT VẬT PHẨM - _Carryables)
+-- TAB AUTO FARM (AUTO HÚT VẬT PHẨM - _Carryables + LOCATE + CF/TOẠ ĐỘ)
 -- =========================================================
 safeCall(Tabs.AutoFarm, "Section", { Title = "Auto Hút Vật Phẩm (_Carryables)" })
 
@@ -1204,62 +1204,372 @@ getgenv().AutoCarryableList = {
     ["Wooden Pallete"] = true,
 }
 getgenv().AutoCarryableEnabled = false
+getgenv().AutoCarryableRange = 250
+getgenv().AutoCarryableDistance = 4
+getgenv().AutoCarryableLocateEnabled = false
 
-local function getCarryablesFolder()
+local carryableLocateFolder = nil
+local carryableLocateLoopRunning = false
+
+local function getCarryablesRoot()
     return workspace:FindFirstChild("_Carryables")
         or Workspace:FindFirstChild("_Carryables")
         or getNil("_Carryables", "Folder")
         or getNil("_Carryables", "Model")
 end
 
-local function getPlayerPullPosition()
-    local char = LocalPlayer.Character
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    if hrp then
-        return hrp.Position + (hrp.CFrame.LookVector * 3) + Vector3.new(0, 1.5, 0)
+local function clearCarryableLocate()
+    if carryableLocateFolder and carryableLocateFolder.Parent then
+        pcall(function() carryableLocateFolder:Destroy() end)
     end
-    return traderPos
+    carryableLocateFolder = nil
+
+    local root = getCarryablesRoot()
+    if root then
+        for _, d in ipairs(root:GetDescendants()) do
+            if d.Name == "HKM_CarryableLocate" then
+                pcall(function() d:Destroy() end)
+            end
+        end
+    end
 end
 
-local function pullCarryableToPlayer(item)
-    if not item or not item.Parent then return end
-    local part = item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart") or item:FindFirstChild("Handle")
-    if not part then return end
+local function ensureCarryableLocateFolder()
+    local root = getCarryablesRoot()
+    if not root then return nil end
 
-    if not item.PrimaryPart and item:IsA("Model") then
-        pcall(function() item.PrimaryPart = part end)
+    if carryableLocateFolder and carryableLocateFolder.Parent == root then
+        return carryableLocateFolder
     end
 
+    clearCarryableLocate()
+    local folder = Instance.new("Folder")
+    folder.Name = "HKM_CarryableLocate"
+    folder.Parent = root
+    carryableLocateFolder = folder
+    return folder
+end
+
+local function getItemAnchorPart(item)
+    if not item or not item.Parent then return nil end
+    if item:IsA("BasePart") then return item end
+    if item:IsA("Model") then
+        if item.PrimaryPart and item.PrimaryPart:IsA("BasePart") then
+            return item.PrimaryPart
+        end
+        local hrp = item:FindFirstChild("HumanoidRootPart") or item:FindFirstChild("Handle")
+        if hrp and hrp:IsA("BasePart") then
+            return hrp
+        end
+    end
+    return item:FindFirstChildWhichIsA("BasePart", true)
+end
+
+local function updateCarryableLocateMarkers()
+    if not getgenv().AutoCarryableLocateEnabled then
+        clearCarryableLocate()
+        return
+    end
+
+    local root = getCarryablesRoot()
+    if not root then
+        clearCarryableLocate()
+        return
+    end
+
+    local locateContainer = ensureCarryableLocateFolder()
+    if not locateContainer then return end
+
+    local activeParts = {}
+    for _, child in ipairs(root:GetChildren()) do
+        if child ~= locateContainer and getgenv().AutoCarryableList[child.Name] then
+            local part = getItemAnchorPart(child)
+            if part and part.Parent then
+                activeParts[part] = child.Name
+            end
+        end
+    end
+
+    local existingByAdornee = {}
+    for _, marker in ipairs(locateContainer:GetChildren()) do
+        if marker:IsA("Highlight") then
+            local adornee = marker.Adornee
+            if adornee and activeParts[adornee] then
+                existingByAdornee[adornee] = marker
+            else
+                pcall(function() marker:Destroy() end)
+            end
+        elseif marker:IsA("BillboardGui") then
+            local adornee = marker.Adornee
+            if adornee and activeParts[adornee] then
+                local lbl = marker:FindFirstChildWhichIsA("TextLabel")
+                if lbl then
+                    lbl.Text = "📍 " .. tostring(activeParts[adornee])
+                end
+            else
+                pcall(function() marker:Destroy() end)
+            end
+        end
+    end
+
+    for part, itemName in pairs(activeParts) do
+        if not existingByAdornee[part] then
+            local hl = Instance.new("Highlight")
+            hl.Name = "HKM_CarryableLocate"
+            hl.Adornee = part.Parent:IsA("Model") and part.Parent or part
+            hl.FillColor = Color3.fromRGB(255, 195, 35)
+            hl.OutlineColor = Color3.fromRGB(255, 90, 0)
+            hl.FillTransparency = 0.45
+            hl.OutlineTransparency = 0
+            hl.Parent = locateContainer
+
+            local bb = Instance.new("BillboardGui")
+            bb.Name = "HKM_CarryableLocate"
+            bb.Adornee = part
+            bb.Size = UDim2.fromOffset(130, 26)
+            bb.StudsOffset = Vector3.new(0, 2.5, 0)
+            bb.AlwaysOnTop = true
+            bb.Parent = locateContainer
+
+            local lbl = Instance.new("TextLabel")
+            lbl.Size = UDim2.fromScale(1, 1)
+            lbl.BackgroundColor3 = Color3.fromRGB(20, 22, 30)
+            lbl.BackgroundTransparency = 0.25
+            lbl.TextColor3 = Color3.fromRGB(255, 225, 95)
+            lbl.Font = Enum.Font.GothamBold
+            lbl.TextSize = 11
+            lbl.Text = "📍 " .. tostring(itemName)
+            lbl.Parent = bb
+            Instance.new("UICorner", lbl).CornerRadius = UDim.new(0, 6)
+        end
+    end
+end
+
+local function setCarryableLocateState(state)
+    getgenv().AutoCarryableLocateEnabled = (state == true)
+    if not getgenv().AutoCarryableLocateEnabled then
+        clearCarryableLocate()
+        return
+    end
+
+    updateCarryableLocateMarkers()
+    if carryableLocateLoopRunning then return end
+    carryableLocateLoopRunning = true
+
+    task.spawn(function()
+        while getgenv().AutoCarryableLocateEnabled do
+            pcall(updateCarryableLocateMarkers)
+            task.wait(0.5)
+        end
+        carryableLocateLoopRunning = false
+        clearCarryableLocate()
+    end)
+end
+
+local function getPlayerPullTarget()
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local dist = clampNum(tonumber(getgenv().AutoCarryableDistance) or 4, 1.5, 20)
+    if hrp then
+        local targetPos = hrp.Position + (hrp.CFrame.LookVector * dist) + Vector3.new(0, 1.2, 0)
+        local targetCF = CFrame.lookAt(targetPos, Vector3.new(hrp.Position.X, targetPos.Y, hrp.Position.Z))
+        return targetCF, targetPos
+    end
+    return CFrame.new(traderPos), traderPos
+end
+
+local function findDragRemotePair()
     local dragRemotes = ReplicatedStorage:FindFirstChild("DragRemotes")
-    local startDrag = dragRemotes and dragRemotes:FindFirstChild("StartDrag")
-    local stopDrag = dragRemotes and dragRemotes:FindFirstChild("StopDrag")
-    local pullPos = getPlayerPullPosition()
+    if dragRemotes then
+        local startRem = dragRemotes:FindFirstChild("StartDrag") or dragRemotes:FindFirstChild("RequestStartDraggingItem")
+        local stopRem = dragRemotes:FindFirstChild("StopDrag") or dragRemotes:FindFirstChild("StopDraggingItem")
+        if startRem and stopRem then
+            return startRem, stopRem
+        end
+    end
+
+    local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
+    if remoteEvents then
+        local startRem = remoteEvents:FindFirstChild("RequestStartDraggingItem") or remoteEvents:FindFirstChild("StartDrag")
+        local stopRem = remoteEvents:FindFirstChild("StopDraggingItem") or remoteEvents:FindFirstChild("StopDrag")
+        if startRem and stopRem then
+            return startRem, stopRem
+        end
+    end
+
+    for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
+        if desc:IsA("RemoteEvent") then
+            local n = desc.Name:lower()
+            if n:find("startdrag") then
+                local parent = desc.Parent
+                local stopCand = parent and (parent:FindFirstChild("StopDrag") or parent:FindFirstChild("StopDraggingItem"))
+                if stopCand and stopCand:IsA("RemoteEvent") then
+                    return desc, stopCand
+                end
+            end
+        end
+    end
+
+    return nil, nil
+end
+
+local function collectCandidateContainers()
+    local containers = {}
+    local seen = {}
+    local function addContainer(obj)
+        if obj and not seen[obj] then
+            seen[obj] = true
+            table.insert(containers, obj)
+        end
+    end
+
+    addContainer(getCarryablesRoot())
+    addContainer(workspace:FindFirstChild("Items"))
+    addContainer(Workspace:FindFirstChild("Items"))
+    addContainer(getNil("Items", "Folder"))
+    addContainer(getNil("Items", "Model"))
+
+    return containers
+end
+
+local function collectMatchingItems(selectedMap)
+    local results = {}
+    local seen = {}
+    local containers = collectCandidateContainers()
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local maxRange = clampNum(tonumber(getgenv().AutoCarryableRange) or 250, 20, 2000)
+
+    local function tryAdd(obj)
+        if not obj or not obj.Parent or seen[obj] then return end
+        if obj.Name == "HKM_CarryableLocate" then return end
+        if not selectedMap[obj.Name] then return end
+        if obj == char or (char and obj:IsDescendantOf(char)) then return end
+        local part = getItemAnchorPart(obj)
+        if not part then return end
+
+        local dist = 0
+        if hrp then
+            dist = (part.Position - hrp.Position).Magnitude
+            if dist > maxRange then return end
+        end
+
+        seen[obj] = true
+        table.insert(results, { item = obj, part = part, dist = dist })
+    end
+
+    for _, container in ipairs(containers) do
+        for itemName, enabled in pairs(selectedMap) do
+            if enabled then
+                local direct = container:FindFirstChild(itemName)
+                if direct then
+                    tryAdd(direct)
+                end
+            end
+        end
+        for _, child in ipairs(container:GetChildren()) do
+            tryAdd(child)
+        end
+    end
+
+    if #results == 0 then
+        for _, desc in ipairs(Workspace:GetDescendants()) do
+            if selectedMap[desc.Name] and (desc:IsA("Model") or desc:IsA("BasePart")) then
+                tryAdd(desc)
+            end
+        end
+    end
+
+    table.sort(results, function(a, b)
+        return a.dist < b.dist
+    end)
+
+    return results
+end
+
+local function setItemAnchoredTemp(item, part, anchored)
+    pcall(function()
+        if item:IsA("Model") then
+            for _, d in ipairs(item:GetDescendants()) do
+                if d:IsA("BasePart") then
+                    d.Anchored = anchored
+                end
+            end
+        elseif part and part:IsA("BasePart") then
+            part.Anchored = anchored
+        end
+    end)
+end
+
+local function applyCFrameAndPosition(item, part, targetCF, targetPos)
+    if not item or not item.Parent then return end
+    if item:IsA("Model") then
+        if not item.PrimaryPart and part and part:IsA("BasePart") then
+            pcall(function() item.PrimaryPart = part end)
+        end
+        local okPivot = pcall(function()
+            item:PivotTo(targetCF)
+        end)
+        if not okPivot and part and part:IsA("BasePart") then
+            pcall(function()
+                part.CFrame = targetCF
+                part.Position = targetPos
+            end)
+        elseif part and part:IsA("BasePart") then
+            pcall(function()
+                part.CFrame = targetCF
+                part.Position = targetPos
+            end)
+        end
+    elseif part and part:IsA("BasePart") then
+        pcall(function()
+            part.CFrame = targetCF
+            part.Position = targetPos
+        end)
+    end
+end
+
+local function pullCarryableToPlayer(entry)
+    local item = entry.item
+    local part = entry.part
+    if not item or not item.Parent or not part or not part.Parent then return end
+
+    local startDrag, stopDrag = findDragRemotePair()
+
+    -- Cập nhật CFrame và toạ độ TRƯỚC khi StartDrag
+    local preStartCF, preStartPos = getPlayerPullTarget()
+    setItemAnchoredTemp(item, part, false)
+    applyCFrameAndPosition(item, part, preStartCF, preStartPos)
 
     pcall(function()
         if startDrag then
-            local startArgs = { item }
-            startDrag:FireServer(unpack(startArgs))
+            startDrag:FireServer(item, preStartCF, preStartPos)
         end
     end)
 
     task.wait(0.05)
 
-    pcall(function()
-        if item:IsA("Model") then
-            item:PivotTo(CFrame.new(pullPos))
-        elseif part:IsA("BasePart") then
-            part.CFrame = CFrame.new(pullPos)
-        end
-    end)
+    -- Cập nhật lại CFrame và toạ độ NGAY TRƯỚC khi StopDrag
+    local preStopCF, preStopPos = getPlayerPullTarget()
+    setItemAnchoredTemp(item, part, false)
+    applyCFrameAndPosition(item, part, preStopCF, preStopPos)
 
-    task.wait(0.05)
+    task.wait(0.03)
 
     pcall(function()
         if stopDrag then
-            local stopArgs = { item }
-            stopDrag:FireServer(unpack(stopArgs))
+            stopDrag:FireServer(item, preStopCF, preStopPos)
         end
     end)
+
+    -- Giữ toạ độ hút ổn định sau StopDrag nếu vật phẩm bị giật lùi
+    task.wait(0.04)
+    if item and item.Parent and part and part.Parent then
+        local finalCF, finalPos = getPlayerPullTarget()
+        if (part.Position - finalPos).Magnitude > 2.5 then
+            applyCFrameAndPosition(item, part, finalCF, finalPos)
+        end
+    end
 end
 
 safeCall(Tabs.AutoFarm, "Dropdown", {
@@ -1275,6 +1585,35 @@ safeCall(Tabs.AutoFarm, "Dropdown", {
                 getgenv().AutoCarryableList[itemName] = true
             end
         end
+        if getgenv().AutoCarryableLocateEnabled then
+            pcall(updateCarryableLocateMarkers)
+        end
+    end
+})
+
+safeCall(Tabs.AutoFarm, "Slider", {
+    Title = "Phạm Vi Quét Hút (Studs)",
+    Value = {Min = 20, Max = 1000, Default = 250},
+    Step = 10,
+    Callback = function(val)
+        getgenv().AutoCarryableRange = clampNum(tonumber(val) or 250, 20, 2000)
+    end
+})
+
+safeCall(Tabs.AutoFarm, "Slider", {
+    Title = "Khoảng Cách Hút Trước Mặt",
+    Value = {Min = 2, Max = 15, Default = 4},
+    Step = 1,
+    Callback = function(val)
+        getgenv().AutoCarryableDistance = clampNum(tonumber(val) or 4, 1.5, 20)
+    end
+})
+
+safeCall(Tabs.AutoFarm, "Toggle", {
+    Title = "Locate Vật Phẩm (_Carryables)",
+    Default = false,
+    Callback = function(state)
+        setCarryableLocateState(state)
     end
 })
 
@@ -1291,29 +1630,17 @@ task.spawn(function()
     while true do
         if getgenv().AutoCarryableEnabled then
             pcall(function()
-                local carryables = getCarryablesFolder()
-                if carryables then
-                    for _, itemName in ipairs(CARRYABLE_ITEMS) do
-                        if not getgenv().AutoCarryableEnabled then break end
-                        if getgenv().AutoCarryableList[itemName] then
-                            local directItem = carryables:FindFirstChild(itemName)
-                            if directItem then
-                                pullCarryableToPlayer(directItem)
-                                task.wait(0.1)
-                            end
-                            for _, child in ipairs(carryables:GetChildren()) do
-                                if not getgenv().AutoCarryableEnabled then break end
-                                if child.Name == itemName and child ~= directItem then
-                                    pullCarryableToPlayer(child)
-                                    task.wait(0.1)
-                                end
-                            end
-                        end
+                local candidates = collectMatchingItems(getgenv().AutoCarryableList)
+                for _, entry in ipairs(candidates) do
+                    if not getgenv().AutoCarryableEnabled then break end
+                    if entry.item and entry.item.Parent then
+                        pullCarryableToPlayer(entry)
+                        task.wait(0.08)
                     end
                 end
             end)
         end
-        task.wait(1.2)
+        task.wait(0.6)
     end
 end)
 
@@ -1710,6 +2037,8 @@ local function turnOffAllFeaturesOnExit()
     setNoclipState(false)
 
     getgenv().AutoCarryableEnabled = false
+    getgenv().AutoCarryableLocateEnabled = false
+    clearCarryableLocate()
     getgenv().KillAuraActive = false
 
     if fpsText then pcall(function() fpsText.Visible = false; fpsText:Remove() end); fpsText = nil end
