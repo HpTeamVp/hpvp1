@@ -1190,21 +1190,22 @@ task.spawn(function()
 end)
 
 -- =========================================================
--- TAB AUTO FARM (AUTO FARM LỬA - _Raft / Campfire / _Craft)
+-- TAB AUTO FARM (TELE FARM LỬA - _Raft / Campfire / _Craft)
 -- =========================================================
-safeCall(Tabs.AutoFarm, "Section", { Title = "Auto Farm Lửa" })
+safeCall(Tabs.AutoFarm, "Section", { Title = "Tele Farm Lửa" })
 
-getgenv().AutoFarmLuaEnabled = false
-getgenv().AutoFarmLuaRange = 150
-getgenv().AutoFarmLuaTarget = "_Raft"
+getgenv().TeleFarmLuaEnabled = false
+getgenv().TeleFarmLuaRange = 150
+getgenv().TeleFarmLuaTarget = "_Raft"
+getgenv().TeleFarmLuaItem = "Wooden Pallete"
 
-local FIRE_FARM_TARGETS = {
+local TELE_FARM_TARGETS = {
     "_Raft",
     "Campfire",
     "_Craft",
 }
 
-local FIRE_FARM_ITEMS = {
+local TELE_FARM_ITEMS = {
     "Wooden Pallete",
     "Wooden Plank",
 }
@@ -1226,9 +1227,9 @@ end
 
 -- Locate _Raft, Campfire, _Craft
 local function locateTargetDestination(targetName)
-    local chosen = targetName or getgenv().AutoFarmLuaTarget or "_Raft"
+    local chosen = targetName or getgenv().TeleFarmLuaTarget or "_Raft"
     local order = { chosen }
-    for _, name in ipairs(FIRE_FARM_TARGETS) do
+    for _, name in ipairs(TELE_FARM_TARGETS) do
         if name ~= chosen then
             table.insert(order, name)
         end
@@ -1242,7 +1243,7 @@ local function locateTargetDestination(targetName)
         if obj then
             local part = getItemRootPart(obj)
             if part and part.Parent then
-                local pos = part.Position + Vector3.new(0, 2.5, 0)
+                local pos = part.Position + Vector3.new(0, 3, 0)
                 local cf = CFrame.new(pos)
                 return obj, part, cf, pos
             end
@@ -1253,15 +1254,23 @@ local function locateTargetDestination(targetName)
 end
 
 -- Locate workspace._Carryables:FindFirstChild("Wooden Pallete" / "Wooden Plank")
-local function locateCarryableItem()
+local function locateCarryableByChoice()
     local carryables = workspace:FindFirstChild("_Carryables") or Workspace:FindFirstChild("_Carryables")
     if not carryables then return nil, nil end
 
+    local chosenItem = getgenv().TeleFarmLuaItem or "Wooden Pallete"
+    local order = { chosenItem }
+    for _, name in ipairs(TELE_FARM_ITEMS) do
+        if name ~= chosenItem then
+            table.insert(order, name)
+        end
+    end
+
     local char = LocalPlayer.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    local maxRange = clampNum(tonumber(getgenv().AutoFarmLuaRange) or 150, 10, 2000)
+    local maxRange = clampNum(tonumber(getgenv().TeleFarmLuaRange) or 150, 10, 2000)
 
-    for _, itemName in ipairs(FIRE_FARM_ITEMS) do
+    for _, itemName in ipairs(order) do
         local found = carryables:FindFirstChild(itemName)
         if found and found.Parent then
             local part = getItemRootPart(found)
@@ -1277,77 +1286,68 @@ local function locateCarryableItem()
     return nil, nil
 end
 
--- Cập nhật toạ độ và CF vật phẩm qua đường dẫn workspace._Carryables:FindFirstChild
-local function updateCarryableCFrameAndPos(itemName, targetCF, targetPos)
-    local carryables = workspace:FindFirstChild("_Carryables") or Workspace:FindFirstChild("_Carryables")
-    if not carryables then return nil end
+-- Tele Player đến vị trí CF và toạ độ
+local function teleportPlayerTo(targetCF, targetPos)
+    local char = LocalPlayer.Character
+    if not char then return false end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return false end
 
-    local item = carryables:FindFirstChild(itemName)
-    if not item or not item.Parent then return nil end
+    local destCF = targetCF or (targetPos and CFrame.new(targetPos))
+    if not destCF then return false end
 
-    local part = getItemRootPart(item)
     pcall(function()
-        if item:IsA("Model") then
-            for _, d in ipairs(item:GetDescendants()) do
-                if d:IsA("BasePart") then
-                    d.Anchored = false
-                end
-            end
-            if not item.PrimaryPart and part and part:IsA("BasePart") then
-                item.PrimaryPart = part
-            end
-            item:PivotTo(targetCF)
-            if part and part:IsA("BasePart") then
-                part.CFrame = targetCF
-                part.Position = targetPos
-            end
-        elseif part and part:IsA("BasePart") then
-            part.Anchored = false
-            part.CFrame = targetCF
-            part.Position = targetPos
-        end
+        hrp.AssemblyLinearVelocity = Vector3.zero
+        hrp.AssemblyAngularVelocity = Vector3.zero
+        hrp.CFrame = destCF
+        char:PivotTo(destCF)
     end)
-
-    return item
+    return true
 end
 
-local function runAutoFarmLuaAction()
-    -- 1. Locate _Raft / Campfire / _Craft
-    local destObj, destPart, destCF, destPos = locateTargetDestination(getgenv().AutoFarmLuaTarget)
+local function runTeleFarmLuaAction()
+    -- 1. Locate _Raft, Campfire, _Craft
+    local destObj, destPart, destCF, destPos = locateTargetDestination(getgenv().TeleFarmLuaTarget)
     if not destObj or not destCF or not destPos then return end
 
     -- 2. Locate workspace._Carryables:FindFirstChild("Wooden Pallete" / "Wooden Plank")
-    local item, part = locateCarryableItem()
+    local item, part = locateCarryableByChoice()
     if not item or not part or not part.Parent then return end
     local itemName = item.Name
 
-    -- 3. Cập nhật toạ độ và CF vật phẩm qua đường dẫn workspace._Carryables:FindFirstChild
-    local itemCF = part.CFrame
-    local itemPos = part.Position
-    item = updateCarryableCFrameAndPos(itemName, itemCF, itemPos) or item
-    if not item or not item.Parent then return end
+    -- 3. Lấy toạ độ và CF vật phẩm qua đường dẫn workspace._Carryables:FindFirstChild
+    local carryables = workspace:FindFirstChild("_Carryables") or Workspace:FindFirstChild("_Carryables")
+    local targetItem = carryables and carryables:FindFirstChild(itemName) or item
+    local targetPart = getItemRootPart(targetItem) or part
+    if not targetItem or not targetItem.Parent or not targetPart or not targetPart.Parent then return end
 
-    -- 4. Thực hiện StartDrag:FireServer(unpack(args))
+    local itemPos = targetPart.Position + Vector3.new(0, 3, 0)
+    local itemCF = CFrame.new(itemPos)
+
+    -- 4. Tele Player đến vật phẩm và thực hiện StartDrag:FireServer(unpack(args))
+    teleportPlayerTo(itemCF, itemPos)
+    task.wait(0.06)
+
     local args = {
-        [1] = item
+        [1] = targetItem
     }
     pcall(function()
         game:GetService("ReplicatedStorage").DragRemotes.StartDrag:FireServer(unpack(args))
     end)
 
-    task.wait(0.05)
+    task.wait(0.08)
 
-    -- 5. Lấy vị trí CF và toạ độ _Raft / Campfire / _Craft và cập nhật cho vật phẩm
-    local _, _, latestDestCF, latestDestPos = locateTargetDestination(getgenv().AutoFarmLuaTarget)
+    -- 5. Lấy vị trí CF và toạ độ _Raft / Campfire / _Craft, Tele Player đến và thực hiện StopDrag:FireServer(unpack(args))
+    local _, _, latestDestCF, latestDestPos = locateTargetDestination(getgenv().TeleFarmLuaTarget)
     local finalCF = latestDestCF or destCF
     local finalPos = latestDestPos or destPos
-    item = updateCarryableCFrameAndPos(itemName, finalCF, finalPos) or item
 
-    task.wait(0.05)
+    teleportPlayerTo(finalCF, finalPos)
+    task.wait(0.06)
 
-    -- 6. Thực hiện StopDrag:FireServer(unpack(args))
+    local latestItem = (carryables and carryables:FindFirstChild(itemName)) or targetItem
     local stopArgs = {
-        [1] = item
+        [1] = latestItem
     }
     pcall(function()
         game:GetService("ReplicatedStorage").DragRemotes.StopDrag:FireServer(unpack(stopArgs))
@@ -1355,14 +1355,27 @@ local function runAutoFarmLuaAction()
 end
 
 safeCall(Tabs.AutoFarm, "Dropdown", {
+    Title = "Chọn Vật Phẩm (Wooden Pallete / Wooden Plank)",
+    Values = TELE_FARM_ITEMS,
+    Value = "Wooden Pallete",
+    Multi = false,
+    AllowNone = false,
+    Callback = function(selected)
+        if type(selected) == "string" and selected ~= "" then
+            getgenv().TeleFarmLuaItem = selected
+        end
+    end
+})
+
+safeCall(Tabs.AutoFarm, "Dropdown", {
     Title = "Vị Trí Đích (_Raft / Campfire / _Craft)",
-    Values = FIRE_FARM_TARGETS,
+    Values = TELE_FARM_TARGETS,
     Value = "_Raft",
     Multi = false,
     AllowNone = false,
     Callback = function(selected)
         if type(selected) == "string" and selected ~= "" then
-            getgenv().AutoFarmLuaTarget = selected
+            getgenv().TeleFarmLuaTarget = selected
         end
     end
 })
@@ -1372,25 +1385,25 @@ safeCall(Tabs.AutoFarm, "Slider", {
     Value = {Min = 10, Max = 500, Default = 150},
     Step = 5,
     Callback = function(val)
-        getgenv().AutoFarmLuaRange = clampNum(tonumber(val) or 150, 10, 2000)
+        getgenv().TeleFarmLuaRange = clampNum(tonumber(val) or 150, 10, 2000)
     end
 })
 
 safeCall(Tabs.AutoFarm, "Toggle", {
-    Title = "Bật Auto Farm Lửa",
+    Title = "Bật Tele Farm Lửa",
     Default = false,
     Callback = function(state)
-        getgenv().AutoFarmLuaEnabled = (state == true)
+        getgenv().TeleFarmLuaEnabled = (state == true)
         refreshAllFloatingButtons()
     end
 })
 
 task.spawn(function()
     while true do
-        if getgenv().AutoFarmLuaEnabled then
-            pcall(runAutoFarmLuaAction)
+        if getgenv().TeleFarmLuaEnabled then
+            pcall(runTeleFarmLuaAction)
         end
-        task.wait(0.2)
+        task.wait(0.25)
     end
 end)
 
@@ -1715,11 +1728,11 @@ local floatDefinitions = {
         setState = function(state) getgenv().KillAuraActive = (state == true); refreshAllFloatingButtons() end
     },
     {
-        id = "AutoFarmLua",
-        label = "Auto Farm Lửa",
+        id = "TeleFarmLua",
+        label = "Tele Farm Lửa",
         defaultPos = UDim2.fromOffset(485, 120),
-        getState = function() return getgenv().AutoFarmLuaEnabled end,
-        setState = function(state) getgenv().AutoFarmLuaEnabled = (state == true); refreshAllFloatingButtons() end
+        getState = function() return getgenv().TeleFarmLuaEnabled end,
+        setState = function(state) getgenv().TeleFarmLuaEnabled = (state == true); refreshAllFloatingButtons() end
     },
 }
 
@@ -1786,7 +1799,7 @@ local function turnOffAllFeaturesOnExit()
     setFullbrightState(false)
     setNoclipState(false)
 
-    getgenv().AutoFarmLuaEnabled = false
+    getgenv().TeleFarmLuaEnabled = false
     getgenv().KillAuraActive = false
 
     if fpsText then pcall(function() fpsText.Visible = false; fpsText:Remove() end); fpsText = nil end
