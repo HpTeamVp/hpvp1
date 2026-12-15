@@ -1190,7 +1190,7 @@ task.spawn(function()
 end)
 
 -- =========================================================
--- TAB AUTO FARM (TELE FARM LỬA - PickUpCarryable & DropCarryable)
+-- TAB AUTO FARM (TELE FARM LỬA - TỐC ĐỘ TELE NHANH)
 -- =========================================================
 safeCall(Tabs.AutoFarm, "Section", { Title = "Tele Farm Lửa" })
 
@@ -1200,7 +1200,7 @@ getgenv().TeleFarmLuaSelectedItems = {
     ["Wooden Pallete"] = true,
     ["Wooden Plank"] = true,
 }
-getgenv().TeleFarmLuaDelay = 0.65
+getgenv().TeleFarmLuaDelay = 0.08
 
 local TELE_FARM_ITEMS = {
     "Wooden Pallete",
@@ -1332,9 +1332,12 @@ local function teleportPlayerTo(targetCF, targetPos)
     return true
 end
 
-local function waitStepSlow(seconds)
+local function waitFast(seconds)
+    if seconds <= 0 then
+        return getgenv().TeleFarmLuaEnabled == true
+    end
     local elapsed = 0
-    local step = 0.05
+    local step = 0.02
     while elapsed < seconds do
         if not getgenv().TeleFarmLuaEnabled then
             return false
@@ -1417,7 +1420,7 @@ local function confirmDropCarryableSuccess(itemObj, itemName, carryablesRef, raf
 end
 
 local function runTeleFarmLuaAction()
-    local stepDelay = clampNum(tonumber(getgenv().TeleFarmLuaDelay) or 0.65, 0.2, 3.0)
+    local stepDelay = clampNum(tonumber(getgenv().TeleFarmLuaDelay) or 0.08, 0.02, 1.5)
 
     -- 1. Locate _Raft và locate workspace._Carryables:FindFirstChild theo vật phẩm đã chọn
     local raftObj, raftPart, raftCF, raftPos = locateRaftDestination()
@@ -1438,7 +1441,7 @@ local function runTeleFarmLuaAction()
 
     -- 3. Tele Player đến vật phẩm và thực hiện PickUpCarryable:FireServer(unpack(args))
     teleportPlayerTo(itemCF, itemPos)
-    if not waitStepSlow(stepDelay) then return end
+    if not waitFast(stepDelay) then return end
 
     targetItem = (carryables and carryables:FindFirstChild(itemName)) or targetItem
     if not targetItem or not targetItem.Parent then return end
@@ -1450,18 +1453,18 @@ local function runTeleFarmLuaAction()
         game:GetService("ReplicatedStorage").Events.Gameplay.PickUpCarryable:FireServer(unpack(args))
     end)
 
-    -- 4. Xác nhận PickUpCarryable thành công
+    -- 4. Xác nhận PickUpCarryable thành công nhanh
     local pickedConfirmed = false
     local pickElapsed = 0
-    local maxPickWait = math.max(0.35, stepDelay)
+    local maxPickWait = math.max(0.14, stepDelay * 2)
     while pickElapsed < maxPickWait do
         if not getgenv().TeleFarmLuaEnabled then return end
         if confirmPickUpCarryableSuccess(targetItem, itemName, carryables) then
             pickedConfirmed = true
             break
         end
-        task.wait(0.05)
-        pickElapsed += 0.05
+        task.wait(0.02)
+        pickElapsed += 0.02
     end
     if not pickedConfirmed then return end
 
@@ -1471,29 +1474,29 @@ local function runTeleFarmLuaAction()
     local finalPos = latestRaftPos or raftPos
 
     teleportPlayerTo(finalCF, finalPos)
-    if not waitStepSlow(0.20) then return end
+    if not waitFast(0.20) then return end
 
     -- 6. Thực hiện DropCarryable:FireServer()
     pcall(function()
         game:GetService("ReplicatedStorage").Events.Gameplay.DropCarryable:FireServer()
     end)
 
-    -- 7. Xác nhận DropCarryable thành công
+    -- 7. Xác nhận DropCarryable thành công nhanh
     local dropConfirmed = false
     local dropElapsed = 0
-    local maxDropWait = math.max(0.35, stepDelay)
+    local maxDropWait = math.max(0.14, stepDelay * 2)
     while dropElapsed < maxDropWait do
         if not getgenv().TeleFarmLuaEnabled then return end
         if confirmDropCarryableSuccess(targetItem, itemName, carryables, finalPos) then
             dropConfirmed = true
             break
         end
-        task.wait(0.05)
-        dropElapsed += 0.05
+        task.wait(0.02)
+        dropElapsed += 0.02
     end
     if not dropConfirmed then return end
 
-    waitStepSlow(stepDelay)
+    waitFast(stepDelay)
 end
 
 safeCall(Tabs.AutoFarm, "Dropdown", {
@@ -1517,11 +1520,11 @@ safeCall(Tabs.AutoFarm, "Slider", {
 })
 
 safeCall(Tabs.AutoFarm, "Slider", {
-    Title = "Độ Trễ Từng Bước Tele / Nhặt (Giây)",
-    Value = {Min = 0.2, Max = 2.5, Default = 0.65},
-    Step = 0.05,
+    Title = "Độ Trễ Tele / Nhặt (Giây)",
+    Value = {Min = 0.02, Max = 1.5, Default = 0.08},
+    Step = 0.02,
     Callback = function(val)
-        getgenv().TeleFarmLuaDelay = clampNum(tonumber(val) or 0.65, 0.2, 3.0)
+        getgenv().TeleFarmLuaDelay = clampNum(tonumber(val) or 0.08, 0.02, 1.5)
     end
 })
 
@@ -1539,7 +1542,7 @@ task.spawn(function()
         if getgenv().TeleFarmLuaEnabled then
             pcall(runTeleFarmLuaAction)
         end
-        task.wait(0.6)
+        task.wait(0.06)
     end
 end)
 
