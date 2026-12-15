@@ -1190,73 +1190,43 @@ task.spawn(function()
 end)
 
 -- =========================================================
--- TAB AUTO FARM (AUTO FARM LỬA - LỌC "Wooden Pallete" -> Campfire / _Raft / _Craft)
+-- TAB AUTO FARM (AUTO FARM LỬA - _Raft / Campfire / _Craft)
 -- =========================================================
 safeCall(Tabs.AutoFarm, "Section", { Title = "Auto Farm Lửa" })
 
 getgenv().AutoFarmLuaEnabled = false
 getgenv().AutoFarmLuaRange = 150
-getgenv().AutoFarmLuaTarget = "Campfire"
-getgenv().AutoFarmLuaKeyword = "Wooden Pallete"
+getgenv().AutoFarmLuaTarget = "_Raft"
 
 local FIRE_FARM_TARGETS = {
-    "Campfire",
     "_Raft",
+    "Campfire",
     "_Craft",
 }
 
-local function normalizeKeyword(kw)
-    if type(kw) ~= "string" then return "wooden pallete" end
-    local trimmed = kw:match("^%s*(.-)%s*$")
-    if trimmed == "" then return "wooden pallete" end
-    return trimmed:lower()
-end
+local FIRE_FARM_ITEMS = {
+    "Wooden Pallete",
+    "Wooden Plank",
+}
 
-local function matchesItemKeyword(obj, keyword)
-    if not obj then return false end
-    local targetKw = normalizeKeyword(keyword)
-    local nameLower = tostring(obj.Name or ""):lower()
-    if nameLower == targetKw or nameLower:find(targetKw, 1, true) then
-        return true
-    end
-    -- Khớp linh hoạt biến thể "Wooden Pallet" / "Wooden Pallete"
-    if targetKw:find("pallet") and (nameLower:find("wooden pallet", 1, true) or nameLower:find("pallet", 1, true)) then
-        return true
-    end
-    return false
-end
-
-local function getCarryablesContainers()
-    local list = {}
-    local seen = {}
-    local function add(c)
-        if c and not seen[c] then
-            seen[c] = true
-            table.insert(list, c)
+local function getItemRootPart(obj)
+    if not obj or not obj.Parent then return nil end
+    if obj:IsA("BasePart") then return obj end
+    if obj:IsA("Model") then
+        if obj.PrimaryPart and obj.PrimaryPart:IsA("BasePart") then
+            return obj.PrimaryPart
         end
-    end
-    add(workspace:FindFirstChild("_Carryables"))
-    add(Workspace:FindFirstChild("_Carryables"))
-    return list
-end
-
-local function getItemAnchorPart(item)
-    if not item or not item.Parent then return nil end
-    if item:IsA("BasePart") then return item end
-    if item:IsA("Model") then
-        if item.PrimaryPart and item.PrimaryPart:IsA("BasePart") then
-            return item.PrimaryPart
-        end
-        local hrp = item:FindFirstChild("HumanoidRootPart") or item:FindFirstChild("Handle")
+        local hrp = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Handle")
         if hrp and hrp:IsA("BasePart") then
             return hrp
         end
     end
-    return item:FindFirstChildWhichIsA("BasePart", true)
+    return obj:FindFirstChildWhichIsA("BasePart", true)
 end
 
-local function getDestinationTarget(targetName)
-    local chosen = targetName or getgenv().AutoFarmLuaTarget or "Campfire"
+-- Locate _Raft, Campfire, _Craft
+local function locateTargetDestination(targetName)
+    local chosen = targetName or getgenv().AutoFarmLuaTarget or "_Raft"
     local order = { chosen }
     for _, name in ipairs(FIRE_FARM_TARGETS) do
         if name ~= chosen then
@@ -1270,63 +1240,52 @@ local function getDestinationTarget(targetName)
             or workspace:FindFirstChild(name, true)
             or Workspace:FindFirstChild(name, true)
         if obj then
-            local part = getItemAnchorPart(obj)
+            local part = getItemRootPart(obj)
             if part and part.Parent then
-                local destPos = part.Position + Vector3.new(0, 2.5, 0)
-                local destCF = CFrame.new(destPos)
-                return destCF, destPos, obj
+                local pos = part.Position + Vector3.new(0, 2.5, 0)
+                local cf = CFrame.new(pos)
+                return obj, part, cf, pos
             end
         end
     end
 
-    local char = LocalPlayer.Character
-    local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    if hrp then
-        local fallbackPos = hrp.Position + Vector3.new(0, 2, 0)
-        return CFrame.new(fallbackPos), fallbackPos, nil
-    end
-
-    return CFrame.new(traderPos), traderPos, nil
+    return nil, nil, nil, nil
 end
 
-local function scanCarryablesInRange()
-    local results = {}
-    local seen = {}
-    local containers = getCarryablesContainers()
+-- Locate workspace._Carryables:FindFirstChild("Wooden Pallete" / "Wooden Plank")
+local function locateCarryableItem()
+    local carryables = workspace:FindFirstChild("_Carryables") or Workspace:FindFirstChild("_Carryables")
+    if not carryables then return nil, nil end
+
     local char = LocalPlayer.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     local maxRange = clampNum(tonumber(getgenv().AutoFarmLuaRange) or 150, 10, 2000)
-    local activeKeyword = getgenv().AutoFarmLuaKeyword or "Wooden Pallete"
 
-    for _, container in ipairs(containers) do
-        for _, child in ipairs(container:GetChildren()) do
-            if not seen[child] and (child:IsA("Model") or child:IsA("BasePart")) then
-                if matchesItemKeyword(child, activeKeyword) and not (char and (child == char or child:IsDescendantOf(char))) then
-                    local part = getItemAnchorPart(child)
-                    if part and part.Parent then
-                        local dist = 0
-                        if hrp then
-                            dist = (part.Position - hrp.Position).Magnitude
-                        end
-                        if not hrp or dist <= maxRange then
-                            seen[child] = true
-                            table.insert(results, { item = child, part = part, dist = dist })
-                        end
-                    end
+    for _, itemName in ipairs(FIRE_FARM_ITEMS) do
+        local found = carryables:FindFirstChild(itemName)
+        if found and found.Parent then
+            local part = getItemRootPart(found)
+            if part and part.Parent then
+                local dist = hrp and (part.Position - hrp.Position).Magnitude or 0
+                if not hrp or dist <= maxRange then
+                    return found, part
                 end
             end
         end
     end
 
-    table.sort(results, function(a, b)
-        return a.dist < b.dist
-    end)
-
-    return results
+    return nil, nil
 end
 
-local function updateItemCFrameAndPosition(item, part, targetCF, targetPos)
-    if not item or not item.Parent then return end
+-- Cập nhật toạ độ và CF vật phẩm qua đường dẫn workspace._Carryables:FindFirstChild
+local function updateCarryableCFrameAndPos(itemName, targetCF, targetPos)
+    local carryables = workspace:FindFirstChild("_Carryables") or Workspace:FindFirstChild("_Carryables")
+    if not carryables then return nil end
+
+    local item = carryables:FindFirstChild(itemName)
+    if not item or not item.Parent then return nil end
+
+    local part = getItemRootPart(item)
     pcall(function()
         if item:IsA("Model") then
             for _, d in ipairs(item:GetDescendants()) do
@@ -1348,64 +1307,57 @@ local function updateItemCFrameAndPosition(item, part, targetCF, targetPos)
             part.Position = targetPos
         end
     end)
+
+    return item
 end
 
-local function executeAutoFarmLuaStep(entry)
-    local item = entry.item
-    local part = entry.part
-    if not item or not item.Parent or not part or not part.Parent then return end
+local function runAutoFarmLuaAction()
+    -- 1. Locate _Raft / Campfire / _Craft
+    local destObj, destPart, destCF, destPos = locateTargetDestination(getgenv().AutoFarmLuaTarget)
+    if not destObj or not destCF or not destPos then return end
 
-    local dragRemotes = ReplicatedStorage:FindFirstChild("DragRemotes")
-    local startDrag = dragRemotes and dragRemotes:FindFirstChild("StartDrag")
-    local stopDrag = dragRemotes and dragRemotes:FindFirstChild("StopDrag")
+    -- 2. Locate workspace._Carryables:FindFirstChild("Wooden Pallete" / "Wooden Plank")
+    local item, part = locateCarryableItem()
+    if not item or not part or not part.Parent then return end
+    local itemName = item.Name
 
-    -- 1. Cập nhật toạ độ và CFrame trước StartDrag
-    local currentCF = part.CFrame
-    local currentPos = part.Position
-    updateItemCFrameAndPosition(item, part, currentCF, currentPos)
+    -- 3. Cập nhật toạ độ và CF vật phẩm qua đường dẫn workspace._Carryables:FindFirstChild
+    local itemCF = part.CFrame
+    local itemPos = part.Position
+    item = updateCarryableCFrameAndPos(itemName, itemCF, itemPos) or item
+    if not item or not item.Parent then return end
 
-    -- 2. Giả lập StartDrag:FireServer(unpack(args))
-    if startDrag then
-        local startArgs = { item }
-        pcall(function()
-            startDrag:FireServer(unpack(startArgs))
-        end)
-    end
+    -- 4. Thực hiện StartDrag:FireServer(unpack(args))
+    local args = {
+        [1] = item
+    }
+    pcall(function()
+        game:GetService("ReplicatedStorage").DragRemotes.StartDrag:FireServer(unpack(args))
+    end)
 
     task.wait(0.05)
 
-    -- 3. Lấy vị trí Campfire / _Raft / _Craft và cập nhật toạ độ + CFrame
-    local destCF, destPos = getDestinationTarget(getgenv().AutoFarmLuaTarget)
-    updateItemCFrameAndPosition(item, part, destCF, destPos)
+    -- 5. Lấy vị trí CF và toạ độ _Raft / Campfire / _Craft và cập nhật cho vật phẩm
+    local _, _, latestDestCF, latestDestPos = locateTargetDestination(getgenv().AutoFarmLuaTarget)
+    local finalCF = latestDestCF or destCF
+    local finalPos = latestDestPos or destPos
+    item = updateCarryableCFrameAndPos(itemName, finalCF, finalPos) or item
 
     task.wait(0.05)
 
-    -- 4. Giả lập StopDrag:FireServer(unpack(args))
-    if stopDrag then
-        local stopArgs = { item }
-        pcall(function()
-            stopDrag:FireServer(unpack(stopArgs))
-        end)
-    end
+    -- 6. Thực hiện StopDrag:FireServer(unpack(args))
+    local stopArgs = {
+        [1] = item
+    }
+    pcall(function()
+        game:GetService("ReplicatedStorage").DragRemotes.StopDrag:FireServer(unpack(stopArgs))
+    end)
 end
-
-safeCall(Tabs.AutoFarm, "Input", {
-    Title = "Từ Khoá Vật Phẩm",
-    Default = "Wooden Pallete",
-    Placeholder = "Wooden Pallete",
-    Callback = function(text)
-        if type(text) == "string" and text:match("%S") then
-            getgenv().AutoFarmLuaKeyword = text:match("^%s*(.-)%s*$")
-        else
-            getgenv().AutoFarmLuaKeyword = "Wooden Pallete"
-        end
-    end
-})
 
 safeCall(Tabs.AutoFarm, "Dropdown", {
-    Title = "Vị Trí Đích (Campfire / _Raft / _Craft)",
+    Title = "Vị Trí Đích (_Raft / Campfire / _Craft)",
     Values = FIRE_FARM_TARGETS,
-    Value = "Campfire",
+    Value = "_Raft",
     Multi = false,
     AllowNone = false,
     Callback = function(selected)
@@ -1436,18 +1388,9 @@ safeCall(Tabs.AutoFarm, "Toggle", {
 task.spawn(function()
     while true do
         if getgenv().AutoFarmLuaEnabled then
-            pcall(function()
-                local items = scanCarryablesInRange()
-                for _, entry in ipairs(items) do
-                    if not getgenv().AutoFarmLuaEnabled then break end
-                    if entry.item and entry.item.Parent then
-                        executeAutoFarmLuaStep(entry)
-                        task.wait(0.08)
-                    end
-                end
-            end)
+            pcall(runAutoFarmLuaAction)
         end
-        task.wait(0.5)
+        task.wait(0.2)
     end
 end)
 
