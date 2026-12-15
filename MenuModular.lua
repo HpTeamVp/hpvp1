@@ -542,306 +542,100 @@ LocalPlayer.CharacterAdded:Connect(function(char)
     end
 end)
 
--- =========================================================
--- MODULE: ALL MOD IM (TẮT HOẠT ĐỘNG MOD + ĐỨNG YÊN + BẤT ĐỘNG - TỐI ƯU CHỐNG LAG)
--- =========================================================
-getgenv().AllModImActive = false
-local allModImRunning = false
-local allModImGeneration = 0
-local allModImFrozenParts = setmetatable({}, { __mode = "k" })
-local allModImHumanoidSnap = setmetatable({}, { __mode = "k" })
-local allModImProcessedModels = setmetatable({}, { __mode = "k" })
-local allModImAddedConns = {}
+local ALL_MOD_IM_URL = "https://raw.githubusercontent.com/HpTeamVp/hpvp1/refs/heads/main/all_mod_im.lua.txt"
+env.AllModImActive = (env.AllModImActive == true)
+local allModImRemoteLoaded = false
+local allModImToggleObj = nil
 
-local ALL_MOD_IM_KEYWORDS = {
-    "wolf",
-    "alpha",
-    "bunny",
-    "cultist",
-    "crossbow",
-    "bear",
-    "polar",
-    "arctic",
-    "fox",
-    "mammoth",
-    "alien",
-    "elite",
-    "npc",
-    "mob",
-    "enemy",
-}
-
-local function disconnectAllModImListeners()
-    for _, conn in ipairs(allModImAddedConns) do
-        pcall(function()
-            conn:Disconnect()
-        end)
-    end
-    table.clear(allModImAddedConns)
+local function ensureAllModImRemoteLoaded()
+	if type(env.HKM_SetAllModImState) == "function" then
+		allModImRemoteLoaded = true
+		return true
+	end
+	if allModImRemoteLoaded then
+		return type(env.HKM_SetAllModImState) == "function"
+	end
+	allModImRemoteLoaded = true
+	local ok = pcall(function()
+		loadstring(game:HttpGet("https://raw.githubusercontent.com/HpTeamVp/hpvp1/refs/heads/main/all_mod_im.lua.txt"))()
+	end)
+	if not ok then
+		pcall(function()
+			local raw = fetchRawUrl(ALL_MOD_IM_URL)
+			if type(raw) == "string" and #raw > 0 then
+				local fn = loadstring(raw)
+				if type(fn) == "function" then
+					fn()
+				end
+			end
+		end)
+	end
+	return type(env.HKM_SetAllModImState) == "function"
 end
 
-local function isMobOrNpcModel(model)
-    if not model or not model:IsA("Model") or model == LocalPlayer.Character then
-        return false
-    end
-    if Players:GetPlayerFromCharacter(model) then
-        return false
-    end
-    if model:FindFirstChildOfClass("Humanoid") then
-        return true
-    end
-    local n = tostring(model.Name or ""):lower()
-    for _, kw in ipairs(ALL_MOD_IM_KEYWORDS) do
-        if n:find(kw, 1, true) then
-            return true
-        end
-    end
-    return false
+local function isAllModImActive()
+	if type(env.HKM_IsAllModImActive) == "function" then
+		local ok, res = pcall(env.HKM_IsAllModImActive)
+		if ok then
+			env.AllModImActive = (res == true)
+			return env.AllModImActive
+		end
+	end
+	return env.AllModImActive == true
 end
 
-local function freezeMobPart(part)
-    if not part or not part:IsA("BasePart") or not part.Parent then
-        return
-    end
-    local wasAnchored = part.Anchored
-    if wasAnchored and allModImFrozenParts[part] == nil then
-        return
-    end
-    if allModImFrozenParts[part] == nil then
-        allModImFrozenParts[part] = {
-            Anchored = wasAnchored,
-        }
-    end
-    if not part.Anchored then
-        part.Anchored = true
-    end
-    if part.AssemblyLinearVelocity ~= Vector3.zero then
-        part.AssemblyLinearVelocity = Vector3.zero
-    end
-    if part.AssemblyAngularVelocity ~= Vector3.zero then
-        part.AssemblyAngularVelocity = Vector3.zero
-    end
+local function syncAllModImUi(state)
+	local active = (state == true)
+	env.AllModImActive = active
+	if allModImToggleObj and type(allModImToggleObj.Set) == "function" then
+		pcall(function()
+			allModImToggleObj:Set(active)
+		end)
+	elseif allModImToggleObj and type(allModImToggleObj.SetValue) == "function" then
+		pcall(function()
+			allModImToggleObj:SetValue(active)
+		end)
+	end
+	if type(refreshAllFloatingButtons) == "function" then
+		pcall(refreshAllFloatingButtons)
+	end
 end
 
-local function freezeSingleMobModel(model, forceReapply)
-    if not getgenv().AllModImActive then
-        return
-    end
-    if not isMobOrNpcModel(model) then
-        return
-    end
-
-    local hum = model:FindFirstChildOfClass("Humanoid")
-    if hum then
-        if allModImHumanoidSnap[hum] == nil then
-            allModImHumanoidSnap[hum] = {
-                WalkSpeed = hum.WalkSpeed,
-                JumpPower = hum.JumpPower,
-                JumpHeight = hum.JumpHeight,
-                AutoRotate = hum.AutoRotate,
-            }
-        end
-        if hum.WalkSpeed ~= 0 then hum.WalkSpeed = 0 end
-        if hum.JumpPower ~= 0 then hum.JumpPower = 0 end
-        if hum.JumpHeight ~= 0 then hum.JumpHeight = 0 end
-        if hum.AutoRotate ~= false then hum.AutoRotate = false end
-    end
-
-    if not allModImProcessedModels[model] or forceReapply then
-        allModImProcessedModels[model] = true
-        for _, desc in ipairs(model:GetDescendants()) do
-            if not getgenv().AllModImActive then
-                break
-            end
-            if desc:IsA("BasePart") then
-                freezeMobPart(desc)
-            end
-        end
-    else
-        local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
-        if root and root:IsA("BasePart") then
-            freezeMobPart(root)
-        end
-    end
+env.HKM_EnsureNpcGodModeForAllModIm = function()
+	if not godActive and type(setNpcGodMode) == "function" then
+		pcall(function()
+			setNpcGodMode(true, false)
+		end)
+	end
 end
 
-local function bindAllModImWatchers()
-    disconnectAllModImListeners()
-
-    local function watchContainer(container)
-        if not container then return end
-        table.insert(allModImAddedConns, container.ChildAdded:Connect(function(child)
-            if getgenv().AllModImActive and child:IsA("Model") then
-                task.defer(function()
-                    if getgenv().AllModImActive and child.Parent then
-                        freezeSingleMobModel(child, true)
-                    end
-                end)
-            end
-        end))
-    end
-
-    local charsFolder = Workspace:FindFirstChild("Characters")
-    if charsFolder then
-        watchContainer(charsFolder)
-    else
-        table.insert(allModImAddedConns, Workspace.ChildAdded:Connect(function(child)
-            if getgenv().AllModImActive then
-                if child.Name == "Characters" then
-                    watchContainer(child)
-                elseif child:IsA("Model") and isMobOrNpcModel(child) then
-                    task.defer(function()
-                        if getgenv().AllModImActive and child.Parent then
-                            freezeSingleMobModel(child, true)
-                        end
-                    end)
-                end
-            end
-        end))
-    end
-
-    watchContainer(Workspace)
-end
-
-local function restoreAllFrozenMobsAsync(genId)
-    local partList = {}
-    for part, snap in pairs(allModImFrozenParts) do
-        partList[#partList + 1] = { part = part, snap = snap }
-    end
-    table.clear(allModImFrozenParts)
-
-    local humList = {}
-    for hum, snap in pairs(allModImHumanoidSnap) do
-        humList[#humList + 1] = { hum = hum, snap = snap }
-    end
-    table.clear(allModImHumanoidSnap)
-    table.clear(allModImProcessedModels)
-
-    for i = 1, #humList do
-        if allModImGeneration ~= genId then
-            return
-        end
-        local item = humList[i]
-        local hum, snap = item.hum, item.snap
-        if hum and hum.Parent and snap then
-            pcall(function()
-                hum.WalkSpeed = snap.WalkSpeed
-                hum.JumpPower = snap.JumpPower
-                hum.JumpHeight = snap.JumpHeight
-                hum.AutoRotate = snap.AutoRotate
-            end)
-        end
-    end
-
-    local step = 0
-    for i = 1, #partList do
-        if allModImGeneration ~= genId then
-            return
-        end
-        local item = partList[i]
-        local part, snap = item.part, item.snap
-        if part and part.Parent and snap then
-            pcall(function()
-                part.Anchored = snap.Anchored
-                part.AssemblyLinearVelocity = Vector3.zero
-                part.AssemblyAngularVelocity = Vector3.zero
-            end)
-        end
-        step += 1
-        if step >= 80 then
-            step = 0
-            task.wait()
-        end
-    end
-end
-
-local function scanAllModImInChunks(genId)
-    local step = 0
-    local charsFolder = Workspace:FindFirstChild("Characters")
-    if charsFolder then
-        for _, model in ipairs(charsFolder:GetChildren()) do
-            if not getgenv().AllModImActive or allModImGeneration ~= genId then
-                return
-            end
-            if model:IsA("Model") then
-                freezeSingleMobModel(model, false)
-                step += 1
-                if step >= 10 then
-                    step = 0
-                    task.wait()
-                end
-            end
-        end
-    end
-
-    for _, child in ipairs(Workspace:GetChildren()) do
-        if not getgenv().AllModImActive or allModImGeneration ~= genId then
-            return
-        end
-        if child:IsA("Model") and isMobOrNpcModel(child) then
-            freezeSingleMobModel(child, false)
-            step += 1
-            if step >= 10 then
-                step = 0
-                task.wait()
-            end
-        end
-    end
+env.HKM_OnAllModImStateChanged = function(state)
+	syncAllModImUi(state == true)
 end
 
 local function setAllModImState(state)
-    local nextState = (state == true)
-    if getgenv().AllModImActive == nextState and (nextState == allModImRunning) then
-        return
-    end
-
-    allModImGeneration += 1
-    local currentGen = allModImGeneration
-    getgenv().AllModImActive = nextState
-
-    if nextState then
-        pcall(function()
-            if BLOCKED_NPC_REMOTES then
-                BLOCKED_NPC_REMOTES.ClientTriggerNPCAttack = true
-                BLOCKED_NPC_REMOTES.NPCProjectileDamagePlayer = true
-                BLOCKED_NPC_REMOTES.CheckLightningDamage = true
-            end
-        end)
-        if not godActive and type(setNpcGodMode) == "function" then
-            pcall(function()
-                setNpcGodMode(true, false)
-            end)
-        end
-
-        bindAllModImWatchers()
-
-        if not allModImRunning then
-            allModImRunning = true
-            task.spawn(function()
-                while getgenv().AllModImActive do
-                    local loopGen = allModImGeneration
-                    pcall(scanAllModImInChunks, loopGen)
-                    local waitEnd = os.clock() + 1.0
-                    while getgenv().AllModImActive and os.clock() < waitEnd do
-                        task.wait(0.15)
-                    end
-                end
-                disconnectAllModImListeners()
-                allModImRunning = false
-            end)
-        end
-    else
-        disconnectAllModImListeners()
-        task.spawn(function()
-            restoreAllFrozenMobsAsync(currentGen)
-        end)
-    end
-
-    if type(refreshAllFloatingButtons) == "function" then
-        refreshAllFloatingButtons()
-    end
+	local nextState = (state == true)
+	env.AllModImActive = nextState
+	if nextState then
+		ensureAllModImRemoteLoaded()
+		pcall(function()
+			if type(env.BLOCKED_NPC_REMOTES) == "table" then
+				env.BLOCKED_NPC_REMOTES.ClientTriggerNPCAttack = true
+				env.BLOCKED_NPC_REMOTES.NPCProjectileDamagePlayer = true
+				env.BLOCKED_NPC_REMOTES.CheckLightningDamage = true
+			end
+		end)
+	end
+	if type(env.HKM_SetAllModImState) == "function" then
+		pcall(function()
+			env.HKM_SetAllModImState(nextState)
+		end)
+	end
+	syncAllModImUi(nextState)
 end
 
+-- Tải module từ xa qua loadstring(game:HttpGet(...))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/HpTeamVp/hpvp1/refs/heads/main/all_mod_im.lua.txt"))()
 -- =========================================================
 -- TAB CHÍNH (GODMODE NPC TRÊN FARM CÂY)
 -- =========================================================
@@ -1429,12 +1223,17 @@ safeCall(Tabs.Main, "Toggle", {
     end
 })
 
-safeCall(Tabs.Main, "Toggle", {
+allModImToggleObj = safeCall(Tabs.Main, "Toggle", {
     Title = "All Mod Im",
-    Default = false,
+    Default = isAllModImActive(),
     Callback = function(state)
+        if state == isAllModImActive() then
+            if type(refreshAllFloatingButtons) == "function" then
+                pcall(refreshAllFloatingButtons)
+            end
+            return
+        end
         setAllModImState(state)
-        refreshAllFloatingButtons()
     end
 })
 
