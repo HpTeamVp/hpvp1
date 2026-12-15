@@ -93,6 +93,7 @@ local function safeCall(obj, method, opts)
 end
 
 local traderPos = Vector3.new(-37.08, 6.98, -16.33)
+local MAX_ITEM_DISTANCE = 200
 
 local function clampNum(v, a, b)
     return math.max(a, math.min(b, v))
@@ -1180,97 +1181,34 @@ task.spawn(function()
 end)
 
 -- =========================================================
--- TAB AUTO FARM
+-- TAB AUTO FARM (_Carryables: Wooden Plank, Wooden Pallete)
 -- =========================================================
-safeCall(Tabs.AutoFarm, "Section", { Title = "Farm Cây (Cầm Rìu Trên Tay)" })
+safeCall(Tabs.AutoFarm, "Section", { Title = "Auto Farm _Carryables" })
 
-safeCall(Tabs.AutoFarm, "Button", {
-    Title = "Tự Động Chặt Cây / Gỗ",
-    Callback = function()
-        pcall(function()
-            loadstring(game:HttpGet("https://raw.githubusercontent.com/ewiuy438/treefarm.github.io/refs/heads/main/ere.lua"))()
-        end)
-    end,
-})
+local CARRYABLE_ITEMS = {
+    "Wooden Plank",
+    "Wooden Pallete",
+}
 
-getgenv().AutoPlantSaplings = false
+getgenv().AutoCarryableList = {}
+getgenv().AutoCarryableEnabled = false
 
-safeCall(Tabs.AutoFarm, "Toggle", {
-    Title = "Tự Động Trồng Cây Non",
-    Default = false,
-    Callback = function(state)
-        getgenv().AutoPlantSaplings = state
-        refreshAllFloatingButtons()
+local carryableDropPos = Vector3.new(0, 19, 0)
+
+local function getCarryablesFolder()
+    local folder = workspace:FindFirstChild("_Carryables")
+    if not folder and Workspace then
+        folder = Workspace:FindFirstChild("_Carryables")
     end
-})
+    return folder
+end
 
-task.spawn(function()
-    while true do
-        if getgenv().AutoPlantSaplings then
-            pcall(function()
-                local itemsFolder = Workspace:FindFirstChild("Items")
-                local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-                local requestPlant = remoteEvents and remoteEvents:FindFirstChild("RequestPlantItem")
-                if itemsFolder and requestPlant then
-                    for _, item in ipairs(itemsFolder:GetChildren()) do
-                        if item.Name == "Sapling" then
-                            local part = item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart")
-                            if part then
-                                if not item.PrimaryPart then
-                                    pcall(function() item.PrimaryPart = part end)
-                                end
-                                if remoteEvents:FindFirstChild("RequestStartDraggingItem") then
-                                    remoteEvents.RequestStartDraggingItem:FireServer(item)
-                                end
-                                task.wait(0.1)
-                                requestPlant:InvokeServer(item, part.Position)
-                            end
-                        end
-                    end
-                end
-            end)
-        end
-        task.wait(1)
-    end
-end)
-
-safeCall(Tabs.AutoFarm, "Section", { Title = "Tự Động Châm Lửa Trại" })
-
-local CAMPFIRE_FUEL_ITEMS = {"Log", "Coal", "Fuel Canister", "Oil Barrel", "Biofuel"}
-getgenv().AutoFuelCampfireList = {}
-getgenv().AutoFuelCampfireOn = false
-
-safeCall(Tabs.AutoFarm, "Dropdown", {
-    Title = "Chọn Nguyên Liệu Châm Lửa Trại",
-    Values = CAMPFIRE_FUEL_ITEMS,
-    Value = {},
-    Multi = true,
-    AllowNone = true,
-    Callback = function(selected)
-        getgenv().AutoFuelCampfireList = {}
-        if type(selected) == "table" then
-            for _, item in ipairs(selected) do
-                getgenv().AutoFuelCampfireList[item] = true
-            end
-        end
-    end
-})
-
-safeCall(Tabs.AutoFarm, "Toggle", {
-    Title = "Bật Tự Động Châm Lửa Trại",
-    Default = false,
-    Callback = function(state)
-        getgenv().AutoFuelCampfireOn = state
-        refreshAllFloatingButtons()
-    end
-})
-
-local campfireDropPos = Vector3.new(0, 19, 0)
-
-local function moveItemToPos(item, position)
+local function moveCarryableItem(item, position)
     local part = item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart") or item:FindFirstChild("Handle")
     if not part then return end
-    if not item.PrimaryPart then pcall(function() item.PrimaryPart = part end) end
+    if not item.PrimaryPart then
+        pcall(function() item.PrimaryPart = part end)
+    end
     pcall(function()
         local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
         if remoteEvents and remoteEvents:FindFirstChild("RequestStartDraggingItem") then
@@ -1285,451 +1223,50 @@ local function moveItemToPos(item, position)
     end)
 end
 
-task.spawn(function()
-    while true do
-        if getgenv().AutoFuelCampfireOn then
-            pcall(function()
-                local itemsFolder = Workspace:FindFirstChild("Items")
-                if itemsFolder then
-                    for itemName, enabled in pairs(getgenv().AutoFuelCampfireList) do
-                        if enabled then
-                            for _, item in ipairs(itemsFolder:GetChildren()) do
-                                if item.Name == itemName then
-                                    moveItemToPos(item, campfireDropPos)
-                                end
-                            end
-                        end
-                    end
-                end
-            end)
-        end
-        task.wait(2)
-    end
-end)
-
-safeCall(Tabs.AutoFarm, "Section", { Title = "Máy Nén Vật Phẩm Tự Động" })
-
-local itemsToCompress = {
-    "Bolt", "Sheet Metal", "UFO Junk", "UFO Component", "Broken Fan",
-    "Log", "Broken Radio", "Broken Microwave", "Tyre", "Metal Chair",
-    "Old Car Engine", "Washing Machine", "Cultist Experiment", "Cultist Prototype", "UFO Scrap"
-}
-
-getgenv().AutoWoodCompressList = {}
-getgenv().AutoWoodCompressOn = false
-local woodCutterPos = Vector3.new(21.15, 19, -6.12)
-
 safeCall(Tabs.AutoFarm, "Dropdown", {
-    Title = "Chọn Vật Phẩm Tự Động Nén",
-    Values = itemsToCompress,
+    Title = "Chọn Vật Phẩm _Carryables",
+    Values = CARRYABLE_ITEMS,
     Value = {},
     Multi = true,
     AllowNone = true,
     Callback = function(selected)
-        getgenv().AutoWoodCompressList = {}
+        getgenv().AutoCarryableList = {}
         if type(selected) == "table" then
-            for _, item in ipairs(selected) do
-                getgenv().AutoWoodCompressList[item] = true
+            for _, itemName in ipairs(selected) do
+                getgenv().AutoCarryableList[itemName] = true
             end
         end
     end
 })
 
 safeCall(Tabs.AutoFarm, "Toggle", {
-    Title = "Bật Tự Động Nén Vật Phẩm",
+    Title = "Bật Auto Farm _Carryables",
     Default = false,
     Callback = function(state)
-        getgenv().AutoWoodCompressOn = state
+        getgenv().AutoCarryableEnabled = state
         refreshAllFloatingButtons()
     end
 })
 
 task.spawn(function()
     while true do
-        if getgenv().AutoWoodCompressOn then
+        if getgenv().AutoCarryableEnabled then
             pcall(function()
-                local itemsFolder = Workspace:FindFirstChild("Items")
-                if itemsFolder then
-                    for itemName, enabled in pairs(getgenv().AutoWoodCompressList) do
-                        if enabled then
-                            for _, item in ipairs(itemsFolder:GetChildren()) do
-                                if item.Name == itemName then
-                                    moveItemToPos(item, woodCutterPos)
-                                end
-                            end
-                        end
-                    end
-                end
-            end)
-        end
-        task.wait(2)
-    end
-end)
-
-safeCall(Tabs.AutoFarm, "Section", { Title = "Tự Động Ăn Uống" })
-
-local ITEM_GROUPS = {
-    Food = {"Carrot", "Apple", "Berry", "Corn", "Pumpkin", "Chili", "Stew", "Hearty Stew", "Meat? Sandwich"}
-}
-
-getgenv().autoConsumeList = {}
-for _, item in ipairs(ITEM_GROUPS.Food) do
-    getgenv().autoConsumeList[item] = false
-end
-
-local AUTO_CONSUME_ENABLED = false
-local MAX_ITEM_DISTANCE = 200
-
-local function consume(item)
-    pcall(function()
-        local rem = ReplicatedStorage:FindFirstChild("RemoteEvents")
-        local req = rem and rem:FindFirstChild("RequestConsumeItem")
-        if req then
-            req:InvokeServer(item)
-        end
-    end)
-end
-
-local function findNearestFoodItem()
-    local character = LocalPlayer.Character
-    local rootPart = character and character:FindFirstChild("HumanoidRootPart")
-    local items = Workspace:FindFirstChild("Items")
-    if not rootPart or not items then return nil end
-    local closestItem, closestDistance = nil, math.huge
-    for _, item in pairs(items:GetChildren()) do
-        if getgenv().autoConsumeList[item.Name] then
-            local part = item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart")
-            if part then
-                local distance = (rootPart.Position - part.Position).Magnitude
-                if distance < closestDistance and distance <= MAX_ITEM_DISTANCE then
-                    closestItem = item
-                    closestDistance = distance
-                end
-            end
-        end
-    end
-    return closestItem
-end
-
-local function consumeInventoryFood()
-    local inventory = LocalPlayer:FindFirstChild("Inventory")
-    if not inventory then return end
-    for foodName, enabled in pairs(getgenv().autoConsumeList) do
-        if enabled then
-            local item = inventory:FindFirstChild(foodName)
-            if item and (item:GetAttribute("RestoreHunger") or item:GetAttribute("RestoreHealth")) then
-                consume(item)
-            end
-        end
-    end
-end
-
-task.spawn(function()
-    while true do
-        if AUTO_CONSUME_ENABLED then
-            consumeInventoryFood()
-            local item = findNearestFoodItem()
-            if item and (item:GetAttribute("RestoreHunger") or item:GetAttribute("RestoreHealth")) then
-                consume(item)
-            end
-        end
-        task.wait(0.3)
-    end
-end)
-
-safeCall(Tabs.AutoFarm, "Dropdown", {
-    Title = "Chọn Thức Ăn Tự Dùng",
-    Values = ITEM_GROUPS.Food,
-    Value = {},
-    Multi = true,
-    AllowNone = true,
-    Callback = function(selected)
-        getgenv().autoConsumeList = {}
-        if type(selected) == "table" then
-            for _, food in ipairs(selected) do
-                getgenv().autoConsumeList[food] = true
-            end
-        end
-    end
-})
-
-safeCall(Tabs.AutoFarm, "Toggle", {
-    Title = "Bật Tự Động Ăn Uống",
-    Default = false,
-    Callback = function(state)
-        AUTO_CONSUME_ENABLED = state
-        refreshAllFloatingButtons()
-    end
-})
-
-safeCall(Tabs.AutoFarm, "Section", { Title = "Tự Động Nhặt Đồ Vào Túi" })
-
-local AUTO_COLLECT_ITEM_GROUPS = {
-    Food = {"Carrot", "Apple", "Berry", "Cake", "Pumpkin", "Corn", "Ribs", "Meat? Sandwich"},
-    Fuel = {"Fuel Canister", "Coal", "Sapling", "Log", "Oil Barrel", "Biofuel"},
-    Scrappable = {"Alpha Wolf Corpse", "Wolf Corpse", "UFO Junk", "Sheet Metal", "Bolt", "Broken Fan", "UFO Component", "Broken Radio", "Tyre", "Broken Microwave", "Old Car Engine", "Metal Chair", "Cultist Prototype", "Cultist Experiment", "Washing Machine", "UFO Scrap"},
-    Other = {"Bandage", "Revolver Ammo", "Lost Child", "Item Chest", "Rifle Ammo", "Rifle"}
-}
-
-local allAutoCollectItems = {}
-for _, items in pairs(AUTO_COLLECT_ITEM_GROUPS) do
-    for _, item in ipairs(items) do
-        table.insert(allAutoCollectItems, item)
-    end
-end
-
-local collectToggles_AutoCollect = {}
-for _, item in ipairs(allAutoCollectItems) do
-    collectToggles_AutoCollect[item] = false
-end
-
-local function getSack()
-    local inv = LocalPlayer:FindFirstChild("Inventory")
-    if not inv then return nil end
-    return inv:FindFirstChild("Old Sack") or inv:FindFirstChild("Good Sack") or inv:FindFirstChild("Giant Sack")
-end
-
-local function storeItem(item)
-    local sack = getSack()
-    if not sack then return end
-    pcall(function()
-        local rem = ReplicatedStorage:FindFirstChild("RemoteEvents")
-        local req = rem and rem:FindFirstChild("RequestBagStoreItem")
-        if req then
-            req:InvokeServer(sack, item)
-        end
-    end)
-end
-
-local function findNearestItem()
-    local character = LocalPlayer.Character
-    local rootPart = character and character:FindFirstChild("HumanoidRootPart")
-    local items = Workspace:FindFirstChild("Items")
-    if not rootPart or not items then return nil end
-    local closestItem, closestDistance = nil, math.huge
-    for itemName, enabled in pairs(collectToggles_AutoCollect) do
-        if enabled then
-            for _, item in pairs(items:GetChildren()) do
-                if item.Name == itemName then
-                    local part = item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart")
-                    if part then
-                        local distance = (rootPart.Position - part.Position).Magnitude
-                        if distance < closestDistance and distance <= MAX_ITEM_DISTANCE then
-                            closestItem = item
-                            closestDistance = distance
-                        end
-                    end
-                end
-            end
-        end
-    end
-    return closestItem
-end
-
-local AUTO_COLLECT_ENABLED = false
-
-function startAutoCollect()
-    if AUTO_COLLECT_ENABLED then return end
-    AUTO_COLLECT_ENABLED = true
-    task.spawn(function()
-        while AUTO_COLLECT_ENABLED do
-            local item = findNearestItem()
-            if item then
-                storeItem(item)
-            end
-            task.wait(0.3)
-        end
-    end)
-end
-
-function stopAutoCollect()
-    AUTO_COLLECT_ENABLED = false
-end
-
-safeCall(Tabs.AutoFarm, "Dropdown", {
-    Title = "Chọn Vật Phẩm Tự Nhặt",
-    Values = allAutoCollectItems,
-    Value = {},
-    Multi = true,
-    AllowNone = true,
-    Callback = function(selected)
-        for _, item in ipairs(allAutoCollectItems) do
-            collectToggles_AutoCollect[item] = type(selected) == "table" and (table.find(selected, item) ~= nil)
-        end
-    end
-})
-
-safeCall(Tabs.AutoFarm, "Toggle", {
-    Title = "Bật Tự Động Nhặt Đồ",
-    Default = false,
-    Callback = function(state)
-        if state then
-            startAutoCollect()
-        else
-            stopAutoCollect()
-        end
-        refreshAllFloatingButtons()
-    end
-})
-
-safeCall(Tabs.AutoFarm, "Section", { Title = "Tự Động Cày Ngày" })
-
-local autoDaysActive = false
-
-safeCall(Tabs.AutoFarm, "Toggle", {
-    Title = "Kích Hoạt Tự Động Cày Ngày",
-    Default = false,
-    Callback = function(state)
-        autoDaysActive = state
-        refreshAllFloatingButtons()
-        if state then
-            task.spawn(function()
-                local VirtualInputManager = game:GetService("VirtualInputManager")
-                local center = Vector3.new(0.25, 7.82, -0.65)
-                local platformPosition = Vector3.new(-1.88, -40.59, 3.62)
-                local maxRadius = 1500
-                local radiusStep = 50
-                local angleStep = 10
-                local delay = 0.05
-                local carrotIterations = 15
-
-                local function ensurePlatform()
-                    if not Workspace:FindFirstChild("SafePlatform") then
-                        local platform = Instance.new("Part")
-                        platform.Size = Vector3.new(10, 1, 10)
-                        platform.Position = platformPosition - Vector3.new(0, 0.5, 0)
-                        platform.Anchored = true
-                        platform.Name = "SafePlatform"
-                        platform.Parent = Workspace
-                    end
-                end
-
-                local function lookAt(target)
-                    pcall(function()
-                        if Camera and target then
-                            Camera.CFrame = CFrame.new(Camera.CFrame.Position, target.Position)
-                        end
-                    end)
-                end
-
-                local function circleMovement(duration)
-                    local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-                    if not root then return end
-                    local startTime = tick()
-                    while tick() - startTime < duration and autoDaysActive do
-                        for radius = 0, maxRadius, radiusStep do
-                            for angleDeg = 0, 360, angleStep do
-                                if not autoDaysActive then return end
-                                local angleRad = math.rad(angleDeg)
-                                local x = center.X + radius * math.cos(angleRad)
-                                local z = center.Z + radius * math.sin(angleRad)
-                                pcall(function() root.CFrame = CFrame.new(x, center.Y, z) end)
-                                task.wait(delay)
-                                if tick() - startTime >= duration then return end
-                            end
-                        end
-                    end
-                end
-
-                local function collectCarrots(times)
-                    local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-                    if not root then return end
-                    for _ = 1, times do
-                        if not autoDaysActive then return end
-                        local items = {}
-                        local itemsFolder = Workspace:FindFirstChild("Items")
-                        local mapFolder = Workspace:FindFirstChild("Map")
-                        local foliageFolder = mapFolder and mapFolder:FindFirstChild("Foliage")
-                        local carrot = itemsFolder and itemsFolder:FindFirstChild("Carrot")
-                        local patch = foliageFolder and foliageFolder:FindFirstChild("Carrot Patch")
-                        local berry = itemsFolder and itemsFolder:FindFirstChild("Berry")
-                        if carrot then table.insert(items, carrot) end
-                        if patch then table.insert(items, patch) end
-                        if berry then table.insert(items, berry) end
-                        for _, target in ipairs(items) do
-                            if not autoDaysActive then return end
-                            local part = target:IsA("Model") and target.PrimaryPart or target
-                            if part then
-                                local direction = (part.Position - root.Position).Unit
-                                local offsetPos = part.Position - direction * 2
-                                pcall(function() root.CFrame = CFrame.new(offsetPos + Vector3.new(0, 2, 0)) end)
-                                lookAt(part)
-                                pcall(function()
-                                    if VirtualInputManager then
-                                        VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
-                                        task.wait(0.1)
-                                        VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
-                                    end
-                                end)
+                local carryables = getCarryablesFolder()
+                if carryables then
+                    for _, itemName in ipairs(CARRYABLE_ITEMS) do
+                        if getgenv().AutoCarryableList[itemName] then
+                            local found = carryables:FindFirstChild(itemName)
+                            while found and getgenv().AutoCarryableEnabled do
+                                moveCarryableItem(found, carryableDropPos)
+                                task.wait(0.15)
                                 break
                             end
-                        end
-                        task.wait(0.2)
-                    end
-                end
-
-                ensurePlatform()
-                circleMovement(80)
-                if not autoDaysActive then return end
-                local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-                if root then pcall(function() root.CFrame = CFrame.new(platformPosition) end) end
-                task.wait(60)
-                while autoDaysActive do
-                    collectCarrots(carrotIterations)
-                    if not autoDaysActive then break end
-                    root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-                    if root then pcall(function() root.CFrame = CFrame.new(platformPosition) end) end
-                    task.wait(60)
-                end
-            end)
-        else
-            local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-            if hrp then
-                pcall(function() hrp.CFrame = CFrame.new(traderPos) end)
-            end
-        end
-    end
-})
-
-safeCall(Tabs.AutoFarm, "Section", { Title = "Tự Động Nướng Thức Ăn" })
-
-local campfireDropPos = Vector3.new(0, 19, 0)
-local autoCookItems = { "Morsel", "Steak", "Ribs" }
-getgenv().AutoDaysAutoCookEnabled = false
-
-safeCall(Tabs.AutoFarm, "Toggle", {
-    Title = "Bật Tự Động Nướng Thức Ăn",
-    Default = false,
-    Callback = function(state)
-        getgenv().AutoDaysAutoCookEnabled = state
-        refreshAllFloatingButtons()
-    end
-})
-
-task.spawn(function()
-    while true do
-        if getgenv().AutoDaysAutoCookEnabled then
-            pcall(function()
-                local folder = Workspace:FindFirstChild("Items")
-                local remotes = ReplicatedStorage:FindFirstChild("RemoteEvents")
-                if folder then
-                    for _, itemName in ipairs(autoCookItems) do
-                        for _, item in ipairs(folder:GetChildren()) do
-                            if item.Name == itemName then
-                                local part = item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart") or item:FindFirstChild("Handle")
-                                if part then
-                                    if not item.PrimaryPart then
-                                        pcall(function() item.PrimaryPart = part end)
-                                    end
-                                    if remotes and remotes:FindFirstChild("RequestStartDraggingItem") then
-                                        remotes.RequestStartDraggingItem:FireServer(item)
-                                    end
-                                    task.wait(0.05)
-                                    item:SetPrimaryPartCFrame(CFrame.new(campfireDropPos))
-                                    task.wait(0.05)
-                                    if remotes and remotes:FindFirstChild("StopDraggingItem") then
-                                        remotes.StopDraggingItem:FireServer(item)
-                                    end
+                            for _, child in ipairs(carryables:GetChildren()) do
+                                if not getgenv().AutoCarryableEnabled then break end
+                                if child.Name == itemName then
+                                    moveCarryableItem(child, carryableDropPos)
+                                    task.wait(0.1)
                                 end
                             end
                         end
@@ -1737,7 +1274,7 @@ task.spawn(function()
                 end
             end)
         end
-        task.wait(2.5)
+        task.wait(1.5)
     end
 end)
 
@@ -2062,32 +1599,11 @@ local floatDefinitions = {
         setState = function(state) getgenv().KillAuraActive = (state == true); refreshAllFloatingButtons() end
     },
     {
-        id = "AutoDays",
-        label = "Cày Ngày",
+        id = "AutoCarryable",
+        label = "Farm Carryables",
         defaultPos = UDim2.fromOffset(485, 120),
-        getState = function() return autoDaysActive end,
-        setState = function(state) autoDaysActive = (state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "AutoCook",
-        label = "Nướng Đồ",
-        defaultPos = UDim2.fromOffset(485, 170),
-        getState = function() return getgenv().AutoDaysAutoCookEnabled end,
-        setState = function(state) getgenv().AutoDaysAutoCookEnabled = (state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "AutoCollect",
-        label = "Nhặt Đồ",
-        defaultPos = UDim2.fromOffset(485, 220),
-        getState = function() return AUTO_COLLECT_ENABLED end,
-        setState = function(state) if state then startAutoCollect() else stopAutoCollect() end; refreshAllFloatingButtons() end
-    },
-    {
-        id = "AutoConsume",
-        label = "Ăn Uống",
-        defaultPos = UDim2.fromOffset(350, 270),
-        getState = function() return AUTO_CONSUME_ENABLED end,
-        setState = function(state) AUTO_CONSUME_ENABLED = (state == true); refreshAllFloatingButtons() end
+        getState = function() return getgenv().AutoCarryableEnabled end,
+        setState = function(state) getgenv().AutoCarryableEnabled = (state == true); refreshAllFloatingButtons() end
     },
 }
 
@@ -2154,13 +1670,7 @@ local function turnOffAllFeaturesOnExit()
     setFullbrightState(false)
     setNoclipState(false)
 
-    getgenv().AutoPlantSaplings = false
-    getgenv().AutoFuelCampfireOn = false
-    getgenv().AutoWoodCompressOn = false
-    AUTO_CONSUME_ENABLED = false
-    stopAutoCollect()
-    autoDaysActive = false
-    getgenv().AutoDaysAutoCookEnabled = false
+    getgenv().AutoCarryableEnabled = false
     getgenv().KillAuraActive = false
 
     if fpsText then pcall(function() fpsText.Visible = false; fpsText:Remove() end); fpsText = nil end
