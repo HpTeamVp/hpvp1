@@ -1190,20 +1190,14 @@ task.spawn(function()
 end)
 
 -- =========================================================
--- TAB AUTO FARM (TELE FARM LỬA - _Raft / Campfire / _Craft)
+-- TAB AUTO FARM (TELE FARM LỬA - ĐÍCH MẶC ĐỊNH _Raft)
 -- =========================================================
 safeCall(Tabs.AutoFarm, "Section", { Title = "Tele Farm Lửa" })
 
 getgenv().TeleFarmLuaEnabled = false
 getgenv().TeleFarmLuaRange = 150
-getgenv().TeleFarmLuaTarget = "_Raft"
 getgenv().TeleFarmLuaItem = "Wooden Pallete"
-
-local TELE_FARM_TARGETS = {
-    "_Raft",
-    "Campfire",
-    "_Craft",
-}
+getgenv().TeleFarmLuaDelay = 0.25
 
 local TELE_FARM_ITEMS = {
     "Wooden Pallete",
@@ -1225,31 +1219,20 @@ local function getItemRootPart(obj)
     return obj:FindFirstChildWhichIsA("BasePart", true)
 end
 
--- Locate _Raft, Campfire, _Craft
-local function locateTargetDestination(targetName)
-    local chosen = targetName or getgenv().TeleFarmLuaTarget or "_Raft"
-    local order = { chosen }
-    for _, name in ipairs(TELE_FARM_TARGETS) do
-        if name ~= chosen then
-            table.insert(order, name)
+-- Locate _Raft (vị trí đích mặc định)
+local function locateRaftDestination()
+    local obj = workspace:FindFirstChild("_Raft")
+        or Workspace:FindFirstChild("_Raft")
+        or workspace:FindFirstChild("_Raft", true)
+        or Workspace:FindFirstChild("_Raft", true)
+    if obj then
+        local part = getItemRootPart(obj)
+        if part and part.Parent then
+            local pos = part.Position + Vector3.new(0, 3, 0)
+            local cf = CFrame.new(pos)
+            return obj, part, cf, pos
         end
     end
-
-    for _, name in ipairs(order) do
-        local obj = workspace:FindFirstChild(name)
-            or Workspace:FindFirstChild(name)
-            or workspace:FindFirstChild(name, true)
-            or Workspace:FindFirstChild(name, true)
-        if obj then
-            local part = getItemRootPart(obj)
-            if part and part.Parent then
-                local pos = part.Position + Vector3.new(0, 3, 0)
-                local cf = CFrame.new(pos)
-                return obj, part, cf, pos
-            end
-        end
-    end
-
     return nil, nil, nil, nil
 end
 
@@ -1306,8 +1289,10 @@ local function teleportPlayerTo(targetCF, targetPos)
 end
 
 local function runTeleFarmLuaAction()
-    -- 1. Locate _Raft, Campfire, _Craft
-    local destObj, destPart, destCF, destPos = locateTargetDestination(getgenv().TeleFarmLuaTarget)
+    local stepDelay = clampNum(tonumber(getgenv().TeleFarmLuaDelay) or 0.25, 0.08, 2.0)
+
+    -- 1. Locate _Raft (đích mặc định)
+    local destObj, destPart, destCF, destPos = locateRaftDestination()
     if not destObj or not destCF or not destPos then return end
 
     -- 2. Locate workspace._Carryables:FindFirstChild("Wooden Pallete" / "Wooden Plank")
@@ -1317,16 +1302,21 @@ local function runTeleFarmLuaAction()
 
     -- 3. Lấy toạ độ và CF vật phẩm qua đường dẫn workspace._Carryables:FindFirstChild
     local carryables = workspace:FindFirstChild("_Carryables") or Workspace:FindFirstChild("_Carryables")
-    local targetItem = carryables and carryables:FindFirstChild(itemName) or item
+    local targetItem = (carryables and carryables:FindFirstChild(itemName)) or item
     local targetPart = getItemRootPart(targetItem) or part
     if not targetItem or not targetItem.Parent or not targetPart or not targetPart.Parent then return end
 
     local itemPos = targetPart.Position + Vector3.new(0, 3, 0)
     local itemCF = CFrame.new(itemPos)
 
-    -- 4. Tele Player đến vật phẩm và thực hiện StartDrag:FireServer(unpack(args))
+    -- 4. Tele Player đến vật phẩm và chờ ổn định vị trí trước khi StartDrag
     teleportPlayerTo(itemCF, itemPos)
-    task.wait(0.06)
+    task.wait(stepDelay)
+    if not getgenv().TeleFarmLuaEnabled then return end
+
+    -- Cập nhật lại vật phẩm qua workspace._Carryables:FindFirstChild và gọi StartDrag
+    targetItem = (carryables and carryables:FindFirstChild(itemName)) or targetItem
+    if not targetItem or not targetItem.Parent then return end
 
     local args = {
         [1] = targetItem
@@ -1335,15 +1325,17 @@ local function runTeleFarmLuaAction()
         game:GetService("ReplicatedStorage").DragRemotes.StartDrag:FireServer(unpack(args))
     end)
 
-    task.wait(0.08)
+    -- Chờ server nhận StartDrag trước khi tele về _Raft
+    task.wait(stepDelay)
+    if not getgenv().TeleFarmLuaEnabled then return end
 
-    -- 5. Lấy vị trí CF và toạ độ _Raft / Campfire / _Craft, Tele Player đến và thực hiện StopDrag:FireServer(unpack(args))
-    local _, _, latestDestCF, latestDestPos = locateTargetDestination(getgenv().TeleFarmLuaTarget)
+    -- 5. Lấy vị trí CF và toạ độ _Raft, Tele Player về _Raft và gọi StopDrag
+    local _, _, latestDestCF, latestDestPos = locateRaftDestination()
     local finalCF = latestDestCF or destCF
     local finalPos = latestDestPos or destPos
 
     teleportPlayerTo(finalCF, finalPos)
-    task.wait(0.06)
+    task.wait(stepDelay)
 
     local latestItem = (carryables and carryables:FindFirstChild(itemName)) or targetItem
     local stopArgs = {
@@ -1352,6 +1344,8 @@ local function runTeleFarmLuaAction()
     pcall(function()
         game:GetService("ReplicatedStorage").DragRemotes.StopDrag:FireServer(unpack(stopArgs))
     end)
+
+    task.wait(stepDelay)
 end
 
 safeCall(Tabs.AutoFarm, "Dropdown", {
@@ -1367,25 +1361,21 @@ safeCall(Tabs.AutoFarm, "Dropdown", {
     end
 })
 
-safeCall(Tabs.AutoFarm, "Dropdown", {
-    Title = "Vị Trí Đích (_Raft / Campfire / _Craft)",
-    Values = TELE_FARM_TARGETS,
-    Value = "_Raft",
-    Multi = false,
-    AllowNone = false,
-    Callback = function(selected)
-        if type(selected) == "string" and selected ~= "" then
-            getgenv().TeleFarmLuaTarget = selected
-        end
-    end
-})
-
 safeCall(Tabs.AutoFarm, "Slider", {
     Title = "Phạm Vi Quét _Carryables (Studs)",
     Value = {Min = 10, Max = 500, Default = 150},
     Step = 5,
     Callback = function(val)
         getgenv().TeleFarmLuaRange = clampNum(tonumber(val) or 150, 10, 2000)
+    end
+})
+
+safeCall(Tabs.AutoFarm, "Slider", {
+    Title = "Độ Trễ Nhặt & Tele (Giây)",
+    Value = {Min = 0.1, Max = 1.5, Default = 0.25},
+    Step = 0.05,
+    Callback = function(val)
+        getgenv().TeleFarmLuaDelay = clampNum(tonumber(val) or 0.25, 0.08, 2.0)
     end
 })
 
@@ -1403,7 +1393,7 @@ task.spawn(function()
         if getgenv().TeleFarmLuaEnabled then
             pcall(runTeleFarmLuaAction)
         end
-        task.wait(0.25)
+        task.wait(0.35)
     end
 end)
 
