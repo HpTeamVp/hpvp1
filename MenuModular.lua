@@ -584,29 +584,17 @@ local function isAllModImActive()
 	return env.AllModImActive == true
 end
 
-local syncingAllModImUi = false
 local function syncAllModImUi(state)
 	local active = (state == true)
 	env.AllModImActive = active
-	if not syncingAllModImUi and allModImToggleObj then
-		syncingAllModImUi = true
-		local okSync = pcall(function()
-			if type(allModImToggleObj.Set) == "function" then
-				allModImToggleObj:Set(active)
-			elseif type(allModImToggleObj.SetValue) == "function" then
-				allModImToggleObj:SetValue(active)
-			end
+	if allModImToggleObj and type(allModImToggleObj.Set) == "function" then
+		pcall(function()
+			allModImToggleObj:Set(active)
 		end)
-		if not okSync and type(allModImToggleObj.Set) == "function" then
-			pcall(function()
-				allModImToggleObj.Set(allModImToggleObj, active)
-			end)
-		elseif not okSync and type(allModImToggleObj.SetValue) == "function" then
-			pcall(function()
-				allModImToggleObj.SetValue(allModImToggleObj, active)
-			end)
-		end
-		syncingAllModImUi = false
+	elseif allModImToggleObj and type(allModImToggleObj.SetValue) == "function" then
+		pcall(function()
+			allModImToggleObj:SetValue(active)
+		end)
 	end
 	if type(refreshAllFloatingButtons) == "function" then
 		pcall(refreshAllFloatingButtons)
@@ -628,11 +616,6 @@ end
 local function setAllModImState(state)
 	local nextState = (state == true)
 	env.AllModImActive = nextState
-	if type(getgenv) == "function" then
-		pcall(function()
-			getgenv().AllModImActive = nextState
-		end)
-	end
 	if nextState then
 		ensureAllModImRemoteLoaded()
 		pcall(function()
@@ -642,13 +625,10 @@ local function setAllModImState(state)
 				env.BLOCKED_NPC_REMOTES.CheckLightningDamage = true
 			end
 		end)
-	else
-		ensureAllModImRemoteLoaded()
 	end
-	local setter = env.HKM_SetAllModImState or (type(getgenv) == "function" and getgenv().HKM_SetAllModImState)
-	if type(setter) == "function" then
+	if type(env.HKM_SetAllModImState) == "function" then
 		pcall(function()
-			setter(nextState)
+			env.HKM_SetAllModImState(nextState)
 		end)
 	end
 	syncAllModImUi(nextState)
@@ -1247,17 +1227,13 @@ allModImToggleObj = safeCall(Tabs.Main, "Toggle", {
     Title = "All Mod Im",
     Default = isAllModImActive(),
     Callback = function(state)
-        if syncingAllModImUi then
-            return
-        end
-        local nextState = (state == true)
-        if nextState == isAllModImActive() then
+        if state == isAllModImActive() then
             if type(refreshAllFloatingButtons) == "function" then
                 pcall(refreshAllFloatingButtons)
             end
             return
         end
-        setAllModImState(nextState)
+        setAllModImState(state)
     end
 })
 
