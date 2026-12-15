@@ -1,3 +1,4 @@
+-- Script Việt Hoá bởi Hoàng Kim Moder
 local function fetchRawUrl(url)
     if type(game.HttpGet) == "function" then
         local ok, res = pcall(function()
@@ -15,39 +16,9 @@ local function fetchRawUrl(url)
             return res
         end
     end
-    local reqFn = (type(request) == "function" and request)
-        or (type(http_request) == "function" and http_request)
-        or (type(syn) == "table" and type(syn.request) == "function" and syn.request)
-        or nil
-    if reqFn then
-        local ok, resp = pcall(function()
-            return reqFn({ Url = url, Method = "GET" })
-        end)
-        if ok and type(resp) == "table" and type(resp.Body) == "string" and #resp.Body > 500 then
-            return resp.Body
-        end
-    end
     return nil
 end
 
-local env = (type(getgenv) == "function" and getgenv()) or _G
-if not env.__HKM_CuuRawLoaded then
-    env.__HKM_CuuRawLoaded = true
-    pcall(function()
-        local src = fetchRawUrl("https://raw.githubusercontent.com/HpTeamVp/hpvp1/refs/heads/main/cuu.lua")
-        if not src and type(game.HttpGet) == "function" then
-            src = game:HttpGet("https://raw.githubusercontent.com/HpTeamVp/hpvp1/refs/heads/main/cuu.lua")
-        end
-        if type(src) == "string" and #src > 0 then
-            local fn = loadstring(src)
-            if type(fn) == "function" then
-                fn()
-            end
-        end
-    end)
-end
-
--- Script Việt Hoá bởi Hoàng Kim Moder
 local function loadWindUI()
     local urls = {
         "https://github.com/Footagesus/WindUI/releases/latest/download/main.lua",
@@ -77,8 +48,8 @@ end
 
 local WindUI = loadWindUI()
 local Players = game:GetService("Players")
-local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
-local PlayerGui = LocalPlayer:FindFirstChild("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 15)
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 local StarterGui = game:GetService("StarterGui")
 local CoreGui = game:GetService("CoreGui")
 local Camera = workspace.CurrentCamera
@@ -451,37 +422,21 @@ local function hookHum(char)
 end
 
 local function ensureHooks()
-    if hookInstalled then
-        return true
-    end
+    if hookInstalled then return true end
 
-    if type(hookmetamethod) ~= "function" then
-        godNotify("God Mode", "hookmetamethod unavailable.")
-        return false
-    end
-
-    local origNamecall = nil
     local ok = pcall(function()
-        origNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-            if
-                godActive
-                and getnamecallmethod() == "FireServer"
-                and typeof(self) == "Instance"
-                and BLOCKED_NPC_REMOTES[self.Name]
-            then
+        godNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+            if godActive and getnamecallmethod() == "FireServer" and typeof(self) == "Instance" and BLOCKED_NPC_REMOTES[self.Name] then
                 return nil
             end
-            if type(origNamecall) == "function" then
-                return origNamecall(self, ...)
+            if godNamecall then
+                return godNamecall(self, ...)
             end
             return nil
         end)
-        if type(origNamecall) == "function" then
-            godNamecall = origNamecall
-        end
     end)
 
-    if not ok or type(godNamecall) ~= "function" then
+    if not ok then
         godNotify("God Mode", "hookmetamethod unavailable.")
         return false
     end
@@ -492,9 +447,7 @@ end
 
 local function disconnectCharListeners()
     for _, conn in ipairs(godHumConns) do
-        pcall(function()
-            conn:Disconnect()
-        end)
+        pcall(function() conn:Disconnect() end)
     end
     table.clear(godHumConns)
 end
@@ -547,35 +500,19 @@ end)
 -- =========================================================
 getgenv().AllModImActive = false
 local allModImRunning = false
-local allModImGeneration = 0
 local allModImFrozenParts = setmetatable({}, { __mode = "k" })
 local allModImHumanoidSnap = setmetatable({}, { __mode = "k" })
 local allModImProcessedModels = setmetatable({}, { __mode = "k" })
 local allModImAddedConns = {}
 
 local ALL_MOD_IM_KEYWORDS = {
-    "wolf",
-    "alpha",
-    "bunny",
-    "cultist",
-    "crossbow",
-    "bear",
-    "polar",
-    "arctic",
-    "fox",
-    "mammoth",
-    "alien",
-    "elite",
-    "npc",
-    "mob",
-    "enemy",
+    "wolf", "alpha", "bunny", "cultist", "crossbow", "bear", "polar",
+    "arctic", "fox", "mammoth", "alien", "elite", "npc", "mob", "enemy",
 }
 
 local function disconnectAllModImListeners()
     for _, conn in ipairs(allModImAddedConns) do
-        pcall(function()
-            conn:Disconnect()
-        end)
+        pcall(function() conn:Disconnect() end)
     end
     table.clear(allModImAddedConns)
 end
@@ -600,59 +537,53 @@ local function isMobOrNpcModel(model)
 end
 
 local function freezeMobPart(part)
-    if not part or not part:IsA("BasePart") or not part.Parent then
-        return
-    end
-    local wasAnchored = part.Anchored
-    if wasAnchored and allModImFrozenParts[part] == nil then
-        return
-    end
-    if allModImFrozenParts[part] == nil then
-        allModImFrozenParts[part] = {
-            Anchored = wasAnchored,
-        }
-    end
-    if not part.Anchored then
-        part.Anchored = true
-    end
-    if part.AssemblyLinearVelocity ~= Vector3.zero then
-        part.AssemblyLinearVelocity = Vector3.zero
-    end
-    if part.AssemblyAngularVelocity ~= Vector3.zero then
-        part.AssemblyAngularVelocity = Vector3.zero
-    end
+    if not part or not part:IsA("BasePart") or not part.Parent then return end
+    pcall(function()
+        if allModImFrozenParts[part] == nil then
+            allModImFrozenParts[part] = {
+                Anchored = part.Anchored,
+                AssemblyLinearVelocity = part.AssemblyLinearVelocity,
+                AssemblyAngularVelocity = part.AssemblyAngularVelocity,
+            }
+        end
+        if not part.Anchored then
+            part.Anchored = true
+        end
+        if part.AssemblyLinearVelocity ~= Vector3.zero then
+            part.AssemblyLinearVelocity = Vector3.zero
+        end
+        if part.AssemblyAngularVelocity ~= Vector3.zero then
+            part.AssemblyAngularVelocity = Vector3.zero
+        end
+    end)
 end
 
 local function freezeSingleMobModel(model, forceReapply)
-    if not getgenv().AllModImActive then
-        return
-    end
-    if not isMobOrNpcModel(model) then
-        return
-    end
+    if not getgenv().AllModImActive then return end
+    if not isMobOrNpcModel(model) then return end
 
     local hum = model:FindFirstChildOfClass("Humanoid")
     if hum then
-        if allModImHumanoidSnap[hum] == nil then
-            allModImHumanoidSnap[hum] = {
-                WalkSpeed = hum.WalkSpeed,
-                JumpPower = hum.JumpPower,
-                JumpHeight = hum.JumpHeight,
-                AutoRotate = hum.AutoRotate,
-            }
-        end
-        if hum.WalkSpeed ~= 0 then hum.WalkSpeed = 0 end
-        if hum.JumpPower ~= 0 then hum.JumpPower = 0 end
-        if hum.JumpHeight ~= 0 then hum.JumpHeight = 0 end
-        if hum.AutoRotate ~= false then hum.AutoRotate = false end
+        pcall(function()
+            if allModImHumanoidSnap[hum] == nil then
+                allModImHumanoidSnap[hum] = {
+                    WalkSpeed = hum.WalkSpeed,
+                    JumpPower = hum.JumpPower,
+                    JumpHeight = hum.JumpHeight,
+                    AutoRotate = hum.AutoRotate,
+                }
+            end
+            if hum.WalkSpeed ~= 0 then hum.WalkSpeed = 0 end
+            if hum.JumpPower ~= 0 then hum.JumpPower = 0 end
+            if hum.JumpHeight ~= 0 then hum.JumpHeight = 0 end
+            if hum.AutoRotate ~= false then hum.AutoRotate = false end
+        end)
     end
 
     if not allModImProcessedModels[model] or forceReapply then
         allModImProcessedModels[model] = true
         for _, desc in ipairs(model:GetDescendants()) do
-            if not getgenv().AllModImActive then
-                break
-            end
+            if not getgenv().AllModImActive then break end
             if desc:IsA("BasePart") then
                 freezeMobPart(desc)
             end
@@ -668,9 +599,9 @@ end
 local function bindAllModImWatchers()
     disconnectAllModImListeners()
 
-    local function watchContainer(container)
-        if not container then return end
-        table.insert(allModImAddedConns, container.ChildAdded:Connect(function(child)
+    local charsFolder = Workspace:FindFirstChild("Characters")
+    if charsFolder then
+        table.insert(allModImAddedConns, charsFolder.ChildAdded:Connect(function(child)
             if getgenv().AllModImActive and child:IsA("Model") then
                 task.defer(function()
                     if getgenv().AllModImActive and child.Parent then
@@ -679,50 +610,47 @@ local function bindAllModImWatchers()
                 end)
             end
         end))
-    end
-
-    local charsFolder = Workspace:FindFirstChild("Characters")
-    if charsFolder then
-        watchContainer(charsFolder)
-    else
-        table.insert(allModImAddedConns, Workspace.ChildAdded:Connect(function(child)
-            if getgenv().AllModImActive then
-                if child.Name == "Characters" then
-                    watchContainer(child)
-                elseif child:IsA("Model") and isMobOrNpcModel(child) then
-                    task.defer(function()
-                        if getgenv().AllModImActive and child.Parent then
-                            freezeSingleMobModel(child, true)
-                        end
-                    end)
+        table.insert(allModImAddedConns, charsFolder.DescendantAdded:Connect(function(desc)
+            if getgenv().AllModImActive and desc:IsA("BasePart") then
+                local ancestorModel = desc:FindFirstAncestorOfClass("Model")
+                if ancestorModel and isMobOrNpcModel(ancestorModel) then
+                    freezeMobPart(desc)
                 end
             end
         end))
     end
 
-    watchContainer(Workspace)
+    table.insert(allModImAddedConns, Workspace.DescendantAdded:Connect(function(desc)
+        if not getgenv().AllModImActive then return end
+        if desc:IsA("Model") and isMobOrNpcModel(desc) then
+            task.defer(function()
+                if getgenv().AllModImActive and desc.Parent then
+                    freezeSingleMobModel(desc, true)
+                end
+            end)
+        elseif desc:IsA("BasePart") then
+            local ancestorModel = desc:FindFirstAncestorOfClass("Model")
+            if ancestorModel and isMobOrNpcModel(ancestorModel) then
+                freezeMobPart(desc)
+            end
+        end
+    end))
 end
 
-local function restoreAllFrozenMobsAsync(genId)
-    local partList = {}
+local function restoreAllFrozenMobs()
     for part, snap in pairs(allModImFrozenParts) do
-        partList[#partList + 1] = { part = part, snap = snap }
+        if part and part.Parent and snap then
+            pcall(function()
+                part.Anchored = snap.Anchored
+                part.AssemblyLinearVelocity = Vector3.zero
+                part.AssemblyAngularVelocity = Vector3.zero
+            end)
+        end
+        allModImFrozenParts[part] = nil
     end
     table.clear(allModImFrozenParts)
 
-    local humList = {}
     for hum, snap in pairs(allModImHumanoidSnap) do
-        humList[#humList + 1] = { hum = hum, snap = snap }
-    end
-    table.clear(allModImHumanoidSnap)
-    table.clear(allModImProcessedModels)
-
-    for i = 1, #humList do
-        if allModImGeneration ~= genId then
-            return
-        end
-        local item = humList[i]
-        local hum, snap = item.hum, item.snap
         if hum and hum.Parent and snap then
             pcall(function()
                 hum.WalkSpeed = snap.WalkSpeed
@@ -731,57 +659,32 @@ local function restoreAllFrozenMobsAsync(genId)
                 hum.AutoRotate = snap.AutoRotate
             end)
         end
+        allModImHumanoidSnap[hum] = nil
     end
-
-    local step = 0
-    for i = 1, #partList do
-        if allModImGeneration ~= genId then
-            return
-        end
-        local item = partList[i]
-        local part, snap = item.part, item.snap
-        if part and part.Parent and snap then
-            pcall(function()
-                part.Anchored = snap.Anchored
-                part.AssemblyLinearVelocity = Vector3.zero
-                part.AssemblyAngularVelocity = Vector3.zero
-            end)
-        end
-        step += 1
-        if step >= 80 then
-            step = 0
-            task.wait()
-        end
-    end
+    table.clear(allModImHumanoidSnap)
+    table.clear(allModImProcessedModels)
 end
 
-local function scanAllModImInChunks(genId)
-    local step = 0
+local function scanAllModImInChunks()
     local charsFolder = Workspace:FindFirstChild("Characters")
     if charsFolder then
         for _, model in ipairs(charsFolder:GetChildren()) do
-            if not getgenv().AllModImActive or allModImGeneration ~= genId then
-                return
-            end
+            if not getgenv().AllModImActive then return end
             if model:IsA("Model") then
                 freezeSingleMobModel(model, false)
-                step += 1
-                if step >= 10 then
-                    step = 0
-                    task.wait()
-                end
             end
         end
     end
 
-    for _, child in ipairs(Workspace:GetChildren()) do
-        if not getgenv().AllModImActive or allModImGeneration ~= genId then
-            return
-        end
-        if child:IsA("Model") and isMobOrNpcModel(child) then
-            freezeSingleMobModel(child, false)
+    local allDesc = Workspace:GetDescendants()
+    local step = 0
+    for i = 1, #allDesc do
+        if not getgenv().AllModImActive then return end
+        local desc = allDesc[i]
+        if desc and desc.Parent and desc:IsA("Model") and isMobOrNpcModel(desc) then
+            freezeSingleMobModel(desc, false)
             step += 1
-            if step >= 10 then
+            if step >= 8 then
                 step = 0
                 task.wait()
             end
@@ -791,12 +694,6 @@ end
 
 local function setAllModImState(state)
     local nextState = (state == true)
-    if getgenv().AllModImActive == nextState and (nextState == allModImRunning) then
-        return
-    end
-
-    allModImGeneration += 1
-    local currentGen = allModImGeneration
     getgenv().AllModImActive = nextState
 
     if nextState then
@@ -807,11 +704,11 @@ local function setAllModImState(state)
                 BLOCKED_NPC_REMOTES.CheckLightningDamage = true
             end
         end)
-        if not godActive and type(setNpcGodMode) == "function" then
-            pcall(function()
+        pcall(function()
+            if type(setNpcGodMode) == "function" then
                 setNpcGodMode(true, false)
-            end)
-        end
+            end
+        end)
 
         bindAllModImWatchers()
 
@@ -819,12 +716,8 @@ local function setAllModImState(state)
             allModImRunning = true
             task.spawn(function()
                 while getgenv().AllModImActive do
-                    local loopGen = allModImGeneration
-                    pcall(scanAllModImInChunks, loopGen)
-                    local waitEnd = os.clock() + 1.0
-                    while getgenv().AllModImActive and os.clock() < waitEnd do
-                        task.wait(0.15)
-                    end
+                    pcall(scanAllModImInChunks)
+                    task.wait(0.75)
                 end
                 disconnectAllModImListeners()
                 allModImRunning = false
@@ -832,9 +725,7 @@ local function setAllModImState(state)
         end
     else
         disconnectAllModImListeners()
-        task.spawn(function()
-            restoreAllFrozenMobsAsync(currentGen)
-        end)
+        restoreAllFrozenMobs()
     end
 
     if type(refreshAllFloatingButtons) == "function" then
@@ -845,6 +736,9 @@ end
 -- =========================================================
 -- TAB CHÍNH (GODMODE NPC TRÊN FARM CÂY)
 -- =========================================================
+-- =================================================================
+-- KILL AURA (ĐỘC LẬP - TỐI ĐA 150 - KHÔNG ID CỐ ĐỊNH - KHÔNG ƯU TIÊN)
+-- =================================================================
 local killAuraRemoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents") or ReplicatedStorage:WaitForChild("RemoteEvents", 10)
 local KillAuraToolDamageObject = killAuraRemoteEvents and (killAuraRemoteEvents:FindFirstChild("ToolDamageObject") or killAuraRemoteEvents:WaitForChild("ToolDamageObject", 10))
 local KillAuraEquipItemHandle = killAuraRemoteEvents and (killAuraRemoteEvents:FindFirstChild("EquipItemHandle") or killAuraRemoteEvents:WaitForChild("EquipItemHandle", 10))
@@ -865,181 +759,181 @@ local lastKillAuraEquippedTool = nil
 local lastKillAuraEquipTime = 0
 
 local KILL_AURA_WEAPON_KEYWORDS = {
-	"axe",
-	"chainsaw",
-	"spear",
-	"poison spear",
-	"sword",
-	"katana",
-	"morningstar",
-	"kunai",
-	"club",
-	"machete",
-	"knife",
-	"hammer",
-	"scythe",
-	"cultist king mace",
-	"infernal sword",
-	"ice sword",
-	"obsidiron hammer",
-	"laser sword",
-	"strong axe",
+    "axe",
+    "chainsaw",
+    "spear",
+    "poison spear",
+    "sword",
+    "katana",
+    "morningstar",
+    "kunai",
+    "club",
+    "machete",
+    "knife",
+    "hammer",
+    "scythe",
+    "cultist king mace",
+    "infernal sword",
+    "ice sword",
+    "obsidiron hammer",
+    "laser sword",
+    "strong axe",
 }
 
 local KILL_AURA_PRIORITY_KEYWORDS = {
-	"admin axe",
-	"cultist king mace",
-	"infernal sword",
-	"ice sword",
-	"poison spear",
-	"vampire scythe",
-	"scythe",
-	"morningstar",
-	"obsidiron hammer",
-	"laser sword",
-	"strong axe",
-	"chainsaw",
-	"ice axe",
-	"katana",
-	"trident",
-	"spear",
-	"good axe",
-	"old axe",
+    "admin axe",
+    "cultist king mace",
+    "infernal sword",
+    "ice sword",
+    "poison spear",
+    "vampire scythe",
+    "scythe",
+    "morningstar",
+    "obsidiron hammer",
+    "laser sword",
+    "strong axe",
+    "chainsaw",
+    "ice axe",
+    "katana",
+    "trident",
+    "spear",
+    "good axe",
+    "old axe",
 }
 
 local function normalizeKillAuraRadius(val)
-	local num = tonumber(val)
-	if not num or num ~= num then
-		return KILL_AURA_DEFAULT_RADIUS
-	end
-	return math.clamp(num, KILL_AURA_MIN_RADIUS, KILL_AURA_MAX_RADIUS)
+    local num = tonumber(val)
+    if not num or num ~= num then
+        return KILL_AURA_DEFAULT_RADIUS
+    end
+    return math.clamp(num, KILL_AURA_MIN_RADIUS, KILL_AURA_MAX_RADIUS)
 end
 
 local function nextKillAuraDamageId()
-	local currentId = tostring(killAuraHitCounter) .. KILL_AURA_NO_ID_SUFFIX
-	killAuraHitCounter += 1
-	return currentId
+    local currentId = tostring(killAuraHitCounter) .. KILL_AURA_NO_ID_SUFFIX
+    killAuraHitCounter += 1
+    return currentId
 end
 
 local function isKillAuraCandidateTool(inst)
-	if not inst or not inst:IsA("Instance") then
-		return false
-	end
-	local lowerName = tostring(inst.Name or ""):lower()
-	for _, kw in ipairs(KILL_AURA_WEAPON_KEYWORDS) do
-		if lowerName:find(kw, 1, true) then
-			return true
-		end
-	end
-	if inst:IsA("Tool") then
-		return true
-	end
-	return false
+    if not inst or not inst:IsA("Instance") then
+        return false
+    end
+    local lowerName = tostring(inst.Name or ""):lower()
+    for _, kw in ipairs(KILL_AURA_WEAPON_KEYWORDS) do
+        if lowerName:find(kw, 1, true) then
+            return true
+        end
+    end
+    if inst:IsA("Tool") then
+        return true
+    end
+    return false
 end
 
 local function getAnyKillAuraToolNoId()
-	local containers = {
-		LocalPlayer:FindFirstChild("Inventory"),
-		LocalPlayer:FindFirstChild("Backpack"),
-		LocalPlayer.Character,
-	}
-	local fallbackTool = nil
+    local containers = {
+        LocalPlayer:FindFirstChild("Inventory"),
+        LocalPlayer:FindFirstChild("Backpack"),
+        LocalPlayer.Character,
+    }
+    local fallbackTool = nil
 
-	for _, priorityKw in ipairs(KILL_AURA_PRIORITY_KEYWORDS) do
-		for _, container in ipairs(containers) do
-			if container then
-				for _, item in ipairs(container:GetChildren()) do
-					if isKillAuraCandidateTool(item) then
-						local lowerName = tostring(item.Name or ""):lower()
-						if lowerName:find(priorityKw, 1, true) then
-							return item
-						end
-						if not fallbackTool then
-							fallbackTool = item
-						end
-					end
-				end
-			end
-		end
-	end
+    for _, priorityKw in ipairs(KILL_AURA_PRIORITY_KEYWORDS) do
+        for _, container in ipairs(containers) do
+            if container then
+                for _, item in ipairs(container:GetChildren()) do
+                    if isKillAuraCandidateTool(item) then
+                        local lowerName = tostring(item.Name or ""):lower()
+                        if lowerName:find(priorityKw, 1, true) then
+                            return item
+                        end
+                        if not fallbackTool then
+                            fallbackTool = item
+                        end
+                    end
+                end
+            end
+        end
+    end
 
-	return fallbackTool
+    return fallbackTool
 end
 
 local function equipKillAuraTool(tool)
-	if not tool or not KillAuraEquipItemHandle then
-		return
-	end
-	local now = os.clock()
-	if tool == lastKillAuraEquippedTool and (now - lastKillAuraEquipTime) < KILL_AURA_EQUIP_COOLDOWN then
-		return
-	end
-	lastKillAuraEquippedTool = tool
-	lastKillAuraEquipTime = now
-	pcall(function()
-		if KillAuraEquipItemHandle:IsA("RemoteEvent") then
-			KillAuraEquipItemHandle:FireServer("FireAllClients", tool)
-		elseif KillAuraEquipItemHandle:IsA("RemoteFunction") then
-			KillAuraEquipItemHandle:InvokeServer("FireAllClients", tool)
-		end
-	end)
+    if not tool or not KillAuraEquipItemHandle then
+        return
+    end
+    local now = os.clock()
+    if tool == lastKillAuraEquippedTool and (now - lastKillAuraEquipTime) < KILL_AURA_EQUIP_COOLDOWN then
+        return
+    end
+    lastKillAuraEquippedTool = tool
+    lastKillAuraEquipTime = now
+    pcall(function()
+        if KillAuraEquipItemHandle:IsA("RemoteEvent") then
+            KillAuraEquipItemHandle:FireServer("FireAllClients", tool)
+        elseif KillAuraEquipItemHandle:IsA("RemoteFunction") then
+            KillAuraEquipItemHandle:InvokeServer("FireAllClients", tool)
+        end
+    end)
 end
 
 local function setKillAura(state)
-	local nextState = (state == true)
-	getgenv().KillAuraActive = nextState
-	if type(refreshAllFloatingButtons) == "function" then
-		refreshAllFloatingButtons()
-	end
+    local nextState = (state == true)
+    getgenv().KillAuraActive = nextState
+    if type(refreshAllFloatingButtons) == "function" then
+        refreshAllFloatingButtons()
+    end
 
-	if nextState and not killAuraRunning then
-		killAuraRunning = true
-		task.spawn(function()
-			local charactersFolder = Workspace:FindFirstChild("Characters") or Workspace:WaitForChild("Characters", 10)
-			while getgenv().KillAuraActive do
-				pcall(function()
-					local folder = charactersFolder or Workspace:FindFirstChild("Characters")
-					local character = LocalPlayer.Character
-					local hrp = character and character:FindFirstChild("HumanoidRootPart")
-					if hrp and hrp:IsA("BasePart") and KillAuraToolDamageObject and folder then
-						local tool = getAnyKillAuraToolNoId()
-						if tool then
-							equipKillAuraTool(tool)
-							local radius = normalizeKillAuraRadius(getgenv().KillAuraRadius)
-							getgenv().KillAuraRadius = radius
-							for _, mob in ipairs(folder:GetChildren()) do
-								if not getgenv().KillAuraActive then
-									break
-								end
-								if mob:IsA("Model") and mob ~= character then
-									local part = mob:FindFirstChild("HumanoidRootPart") or mob:FindFirstChildWhichIsA("BasePart")
-									if part and (part.Position - hrp.Position).Magnitude <= radius then
-										local dmgId = nextKillAuraDamageId()
-										task.spawn(function()
-											pcall(function()
-												KillAuraToolDamageObject:InvokeServer(
-													mob,
-													tool,
-													dmgId,
-													CFrame.new(part.Position)
-												)
-											end)
-										end)
-									end
-								end
-							end
-						end
-					end
-				end)
-				task.wait(KILL_AURA_LOOP_DELAY)
-			end
-			killAuraRunning = false
-		end)
-	end
+    if nextState and not killAuraRunning then
+        killAuraRunning = true
+        task.spawn(function()
+            local charactersFolder = Workspace:FindFirstChild("Characters") or Workspace:WaitForChild("Characters", 10)
+            while getgenv().KillAuraActive do
+                pcall(function()
+                    local folder = charactersFolder or Workspace:FindFirstChild("Characters")
+                    local character = LocalPlayer.Character
+                    local hrp = character and character:FindFirstChild("HumanoidRootPart")
+                    if hrp and hrp:IsA("BasePart") and KillAuraToolDamageObject and folder then
+                        local tool = getAnyKillAuraToolNoId()
+                        if tool then
+                            equipKillAuraTool(tool)
+                            local radius = normalizeKillAuraRadius(getgenv().KillAuraRadius)
+                            getgenv().KillAuraRadius = radius
+                            for _, mob in ipairs(folder:GetChildren()) do
+                                if not getgenv().KillAuraActive then
+                                    break
+                                end
+                                if mob:IsA("Model") and mob ~= character then
+                                    local part = mob:FindFirstChild("HumanoidRootPart") or mob:FindFirstChildWhichIsA("BasePart")
+                                    if part and (part.Position - hrp.Position).Magnitude <= radius then
+                                        local dmgId = nextKillAuraDamageId()
+                                        task.spawn(function()
+                                            pcall(function()
+                                                KillAuraToolDamageObject:InvokeServer(
+                                                    mob,
+                                                    tool,
+                                                    dmgId,
+                                                    CFrame.new(part.Position)
+                                                )
+                                            end)
+                                        end)
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end)
+                task.wait(KILL_AURA_LOOP_DELAY)
+            end
+            killAuraRunning = false
+        end)
+    end
 end
 
 local function setKillAuraRadius(val)
-	getgenv().KillAuraRadius = normalizeKillAuraRadius(val)
+    getgenv().KillAuraRadius = normalizeKillAuraRadius(val)
 end
 
 -- =========================================================
@@ -1064,302 +958,280 @@ local lastTreeEquipTime = 0
 local treeInFlightCalls = 0
 
 local TREE_KILL_AURA_KEYWORDS = {
-	"tree",
-	"sapling",
-	"pine",
-	"oak",
-	"birch",
-	"spruce",
-	"palm",
-	"maple",
-	"willow",
-	"cedar",
-	"fir",
-	"bush",
-	"shrub",
-	"stump",
+    "tree",
+    "sapling",
+    "pine",
+    "oak",
+    "birch",
+    "spruce",
+    "palm",
+    "maple",
+    "willow",
+    "cedar",
+    "fir",
+    "bush",
+    "shrub",
+    "stump",
 }
 
 local function nextTreeDamageId()
-	local currentId = tostring(treeHitCounter) .. TREE_ID_SUFFIX
-	treeHitCounter += 1
-	return currentId
+    local currentId = tostring(treeHitCounter) .. TREE_ID_SUFFIX
+    treeHitCounter += 1
+    return currentId
 end
 
 local function getTreeKillAuraRemotes()
-	local remotes = ReplicatedStorage:FindFirstChild("RemoteEvents")
-	if not remotes then
-		return nil, nil
-	end
-	local dmgObj = remotes:FindFirstChild("ToolDamageObject")
-	local equipObj = remotes:FindFirstChild("EquipItemHandle")
-	if dmgObj and dmgObj:IsA("RemoteFunction") then
-		return dmgObj, equipObj
-	end
-	return nil, equipObj
+    local remotes = ReplicatedStorage:FindFirstChild("RemoteEvents")
+    if not remotes then return nil, nil end
+    local dmgObj = remotes:FindFirstChild("ToolDamageObject")
+    local equipObj = remotes:FindFirstChild("EquipItemHandle")
+    if dmgObj and dmgObj:IsA("RemoteFunction") then
+        return dmgObj, equipObj
+    end
+    return nil, equipObj
 end
 
 local function isTreeAxeName(name)
-	return tostring(name or ""):lower():find("axe", 1, true) ~= nil
+    return tostring(name or ""):lower():find("axe", 1, true) ~= nil
 end
 
 local function findTreeAxeObj()
-	local containers = {
-		LocalPlayer:FindFirstChild("Inventory"),
-		LocalPlayer:FindFirstChild("Backpack"),
-		LocalPlayer.Character,
-	}
-	for _, container in ipairs(containers) do
-		if container then
-			for _, item in ipairs(container:GetChildren()) do
-				if isTreeAxeName(item.Name) then
-					return item
-				end
-			end
-		end
-	end
-	return nil
+    local containers = {
+        LocalPlayer:FindFirstChild("Inventory"),
+        LocalPlayer:FindFirstChild("Backpack"),
+        LocalPlayer.Character,
+    }
+    for _, container in ipairs(containers) do
+        if container then
+            for _, item in ipairs(container:GetChildren()) do
+                if isTreeAxeName(item.Name) then
+                    return item
+                end
+            end
+        end
+    end
+    return nil
 end
 
 local function fakeEquipTreeAxe(equipRemote, axeObj)
-	if not equipRemote or not axeObj then
-		return
-	end
-	local now = os.clock()
-	if axeObj == lastTreeEquippedAxe and (now - lastTreeEquipTime) < 2.0 then
-		return
-	end
-	lastTreeEquippedAxe = axeObj
-	lastTreeEquipTime = now
-	pcall(function()
-		if equipRemote:IsA("RemoteEvent") then
-			equipRemote:FireServer("FireAllClients", axeObj)
-		elseif equipRemote:IsA("RemoteFunction") then
-			equipRemote:InvokeServer("FireAllClients", axeObj)
-		end
-	end)
+    if not equipRemote or not axeObj then return end
+    local now = os.clock()
+    if axeObj == lastTreeEquippedAxe and (now - lastTreeEquipTime) < 2.0 then
+        return
+    end
+    lastTreeEquippedAxe = axeObj
+    lastTreeEquipTime = now
+    pcall(function()
+        if equipRemote:IsA("RemoteEvent") then
+            equipRemote:FireServer("FireAllClients", axeObj)
+        elseif equipRemote:IsA("RemoteFunction") then
+            equipRemote:InvokeServer("FireAllClients", axeObj)
+        end
+    end)
 end
 
 local function isTreeKillAuraCandidate(obj)
-	if not obj or not obj:IsA("Model") then
-		return false
-	end
-	if Players:GetPlayerFromCharacter(obj) or obj:FindFirstChildOfClass("Humanoid") then
-		return false
-	end
+    if not obj or not obj:IsA("Model") then return false end
+    if Players:GetPlayerFromCharacter(obj) or obj:FindFirstChildOfClass("Humanoid") then
+        return false
+    end
 
-	local n = tostring(obj.Name):lower()
-	for _, kw in ipairs(TREE_KILL_AURA_KEYWORDS) do
-		if n:find(kw, 1, true) then
-			return true
-		end
-	end
+    local n = tostring(obj.Name):lower()
+    for _, kw in ipairs(TREE_KILL_AURA_KEYWORDS) do
+        if n:find(kw, 1, true) then
+            return true
+        end
+    end
 
-	for _, child in ipairs(obj:GetChildren()) do
-		if child:IsA("BasePart") then
-			local cn = tostring(child.Name):lower()
-			if cn == "trunk" or cn:find("trunk", 1, true) or cn:find("wood", 1, true) then
-				return true
-			end
-		end
-	end
+    for _, child in ipairs(obj:GetChildren()) do
+        if child:IsA("BasePart") then
+            local cn = tostring(child.Name):lower()
+            if cn == "trunk" or cn:find("trunk", 1, true) or cn:find("wood", 1, true) then
+                return true
+            end
+        end
+    end
 
-	return false
+    return false
 end
 
 local function getTreeKillAuraPivotCFrame(treeModel)
-	if not treeModel or not treeModel.Parent then
-		return nil
-	end
-	if treeModel:IsA("Model") then
-		local trunk = treeModel:FindFirstChild("Trunk")
-		if trunk and trunk:IsA("BasePart") then
-			return trunk.CFrame
-		end
-		if treeModel.PrimaryPart and treeModel.PrimaryPart:IsA("BasePart") then
-			return treeModel.PrimaryPart.CFrame
-		end
-		local part = treeModel:FindFirstChildWhichIsA("BasePart", true)
-		if part then
-			return part.CFrame
-		end
-		local ok, cf = pcall(function()
-			return treeModel:GetPivot()
-		end)
-		if ok then
-			return cf
-		end
-	elseif treeModel:IsA("BasePart") then
-		return treeModel.CFrame
-	end
-	return nil
+    if not treeModel or not treeModel.Parent then return nil end
+    if treeModel:IsA("Model") then
+        local trunk = treeModel:FindFirstChild("Trunk")
+        if trunk and trunk:IsA("BasePart") then
+            return trunk.CFrame
+        end
+        if treeModel.PrimaryPart and treeModel.PrimaryPart:IsA("BasePart") then
+            return treeModel.PrimaryPart.CFrame
+        end
+        local part = treeModel:FindFirstChildWhichIsA("BasePart", true)
+        if part then
+            return part.CFrame
+        end
+        local ok, cf = pcall(function() return treeModel:GetPivot() end)
+        if ok then return cf end
+    elseif treeModel:IsA("BasePart") then
+        return treeModel.CFrame
+    end
+    return nil
 end
 
 local function refreshTreeKillAuraCache(force)
-	local now = os.clock()
-	if force then
-		if (now - lastTreeCacheTime) < TREE_MIN_FORCE_RESCAN and #cachedTreeTargets > 0 then
-			return cachedTreeTargets
-		end
-	else
-		if (now - lastTreeCacheTime) < TREE_CACHE_INTERVAL and #cachedTreeTargets > 0 then
-			return cachedTreeTargets
-		end
-	end
-	lastTreeCacheTime = now
+    local now = os.clock()
+    if force then
+        if (now - lastTreeCacheTime) < TREE_MIN_FORCE_RESCAN and #cachedTreeTargets > 0 then
+            return cachedTreeTargets
+        end
+    else
+        if (now - lastTreeCacheTime) < TREE_CACHE_INTERVAL and #cachedTreeTargets > 0 then
+            return cachedTreeTargets
+        end
+    end
+    lastTreeCacheTime = now
 
-	local list = {}
-	local seen = {}
-	local map = Workspace:FindFirstChild("Map")
-	local roots = {}
+    local list = {}
+    local seen = {}
+    local map = Workspace:FindFirstChild("Map")
+    local roots = {}
 
-	if map then
-		for _, fName in ipairs({ "Foliage", "Landmarks" }) do
-			local f = map:FindFirstChild(fName)
-			if f then
-				table.insert(roots, f)
-			end
-		end
-		if #roots == 0 then
-			table.insert(roots, map)
-		end
-	else
-		table.insert(roots, Workspace)
-	end
+    if map then
+        for _, fName in ipairs({ "Foliage", "Landmarks" }) do
+            local f = map:FindFirstChild(fName)
+            if f then
+                table.insert(roots, f)
+            end
+        end
+        if #roots == 0 then
+            table.insert(roots, map)
+        end
+    else
+        table.insert(roots, Workspace)
+    end
 
-	local step = 0
-	for _, root in ipairs(roots) do
-		for _, desc in ipairs(root:GetDescendants()) do
-			step += 1
-			if step >= 120 then
-				step = 0
-				task.wait()
-			end
-			if not seen[desc] and isTreeKillAuraCandidate(desc) then
-				seen[desc] = true
-				table.insert(list, desc)
-			end
-		end
-	end
+    local step = 0
+    for _, root in ipairs(roots) do
+        for _, desc in ipairs(root:GetDescendants()) do
+            step += 1
+            if step >= 120 then
+                step = 0
+                task.wait()
+            end
+            if not seen[desc] and isTreeKillAuraCandidate(desc) then
+                seen[desc] = true
+                table.insert(list, desc)
+            end
+        end
+    end
 
-	cachedTreeTargets = list
-	return cachedTreeTargets
+    cachedTreeTargets = list
+    return cachedTreeTargets
 end
 
 local function startTreeCacheWorker()
-	if treeScannerRunning then
-		return
-	end
-	treeScannerRunning = true
-	task.spawn(function()
-		while getgenv().TreeKillAuraActive do
-			pcall(function()
-				refreshTreeKillAuraCache(false)
-			end)
-			task.wait(TREE_CACHE_INTERVAL)
-		end
-		treeScannerRunning = false
-	end)
+    if treeScannerRunning then return end
+    treeScannerRunning = true
+    task.spawn(function()
+        while getgenv().TreeKillAuraActive do
+            pcall(function()
+                refreshTreeKillAuraCache(false)
+            end)
+            task.wait(TREE_CACHE_INTERVAL)
+        end
+        treeScannerRunning = false
+    end)
 end
 
 local function getNearestTreeKillAuraTargets(originPos, maxDist, maxCount)
-	local pool = cachedTreeTargets
-	if #pool == 0 then
-		return {}
-	end
-	local found = {}
-	local sqMaxDist = maxDist * maxDist
+    local pool = cachedTreeTargets
+    if #pool == 0 then return {} end
+    local found = {}
+    local sqMaxDist = maxDist * maxDist
 
-	for _, model in ipairs(pool) do
-		if model and model.Parent then
-			local cf = getTreeKillAuraPivotCFrame(model)
-			if cf then
-				local delta = cf.Position - originPos
-				local sqDist = delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z
-				if sqDist <= sqMaxDist then
-					table.insert(found, { model = model, cf = cf, dist = math.sqrt(sqDist) })
-				end
-			end
-		end
-	end
+    for _, model in ipairs(pool) do
+        if model and model.Parent then
+            local cf = getTreeKillAuraPivotCFrame(model)
+            if cf then
+                local delta = cf.Position - originPos
+                local sqDist = delta.X * delta.X + delta.Y * delta.Y + delta.Z * delta.Z
+                if sqDist <= sqMaxDist then
+                    table.insert(found, { model = model, cf = cf, dist = math.sqrt(sqDist) })
+                end
+            end
+        end
+    end
 
-	table.sort(found, function(a, b)
-		return a.dist < b.dist
-	end)
+    table.sort(found, function(a, b) return a.dist < b.dist end)
 
-	local result = {}
-	for i = 1, math.min(#found, maxCount) do
-		table.insert(result, found[i])
-	end
-	return result
+    local result = {}
+    for i = 1, math.min(#found, maxCount) do
+        table.insert(result, found[i])
+    end
+    return result
 end
 
 local function buildTreeNearHitCFrame(treeCf, hrp)
-	local dir = treeCf.Position - hrp.Position
-	local flatDir = Vector3.new(dir.X, 0, dir.Z)
-	if flatDir.Magnitude > 0.01 then
-		flatDir = flatDir.Unit
-	else
-		flatDir = hrp.CFrame.LookVector
-	end
-	local hitPos = hrp.Position + flatDir * math.min(dir.Magnitude, 6)
-	return CFrame.lookAt(hitPos, treeCf.Position)
+    local dir = treeCf.Position - hrp.Position
+    local flatDir = Vector3.new(dir.X, 0, dir.Z)
+    if flatDir.Magnitude > 0.01 then
+        flatDir = flatDir.Unit
+    else
+        flatDir = hrp.CFrame.LookVector
+    end
+    local hitPos = hrp.Position + flatDir * math.min(dir.Magnitude, 6)
+    return CFrame.lookAt(hitPos, treeCf.Position)
 end
 
 local function setTreeKillAura(state)
-	getgenv().TreeKillAuraActive = (state == true)
-	if type(refreshAllFloatingButtons) == "function" then
-		refreshAllFloatingButtons()
-	end
-	if getgenv().TreeKillAuraActive and not treeKillAuraRunning then
-		treeKillAuraRunning = true
-		startTreeCacheWorker()
-		task.spawn(function()
-			while getgenv().TreeKillAuraActive do
-				pcall(function()
-					if treeInFlightCalls < TREE_MAX_INFLIGHT then
-						local char = LocalPlayer.Character
-						local hrp = char and char:FindFirstChild("HumanoidRootPart")
-						local dmgRemote, equipRemote = getTreeKillAuraRemotes()
-						if hrp and hrp:IsA("BasePart") and dmgRemote then
-							local axeObj = findTreeAxeObj()
-							if axeObj then
-								fakeEquipTreeAxe(equipRemote, axeObj)
-								local targets = getNearestTreeKillAuraTargets(hrp.Position, TREE_MAX_RANGE, TREE_MAX_TARGETS)
-								for _, entry in ipairs(targets) do
-									if not getgenv().TreeKillAuraActive then
-										break
-									end
-									if treeInFlightCalls >= TREE_MAX_INFLIGHT then
-										break
-									end
-									if entry.model and entry.model.Parent then
-										local dmgId = nextTreeDamageId()
-										local hitCf = buildTreeNearHitCFrame(entry.cf, hrp)
-										treeInFlightCalls += 1
-										task.spawn(function()
-											pcall(function()
-												dmgRemote:InvokeServer(
-													entry.model,
-													axeObj,
-													dmgId,
-													hitCf,
-													false
-												)
-											end)
-											treeInFlightCalls = math.max(0, treeInFlightCalls - 1)
-										end)
-									end
-								end
-							end
-						end
-					end
-				end)
-				task.wait(TREE_LOOP_DELAY)
-			end
-			treeKillAuraRunning = false
-		end)
-	end
+    getgenv().TreeKillAuraActive = (state == true)
+    if type(refreshAllFloatingButtons) == "function" then
+        refreshAllFloatingButtons()
+    end
+    if getgenv().TreeKillAuraActive and not treeKillAuraRunning then
+        treeKillAuraRunning = true
+        startTreeCacheWorker()
+        task.spawn(function()
+            while getgenv().TreeKillAuraActive do
+                pcall(function()
+                    if treeInFlightCalls < TREE_MAX_INFLIGHT then
+                        local char = LocalPlayer.Character
+                        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                        local dmgRemote, equipRemote = getTreeKillAuraRemotes()
+                        if hrp and hrp:IsA("BasePart") and dmgRemote then
+                            local axeObj = findTreeAxeObj()
+                            if axeObj then
+                                fakeEquipTreeAxe(equipRemote, axeObj)
+                                local targets = getNearestTreeKillAuraTargets(hrp.Position, TREE_MAX_RANGE, TREE_MAX_TARGETS)
+                                for _, entry in ipairs(targets) do
+                                    if not getgenv().TreeKillAuraActive then break end
+                                    if treeInFlightCalls >= TREE_MAX_INFLIGHT then break end
+                                    if entry.model and entry.model.Parent then
+                                        local dmgId = nextTreeDamageId()
+                                        local hitCf = buildTreeNearHitCFrame(entry.cf, hrp)
+                                        treeInFlightCalls += 1
+                                        task.spawn(function()
+                                            pcall(function()
+                                                dmgRemote:InvokeServer(
+                                                    entry.model,
+                                                    axeObj,
+                                                    dmgId,
+                                                    hitCf,
+                                                    false
+                                                )
+                                            end)
+                                            treeInFlightCalls = math.max(0, treeInFlightCalls - 1)
+                                        end)
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end)
+                task.wait(TREE_LOOP_DELAY)
+            end
+            treeKillAuraRunning = false
+        end)
+    end
 end
 
 getgenv().AutoPlantSaplings = false
@@ -1370,9 +1242,7 @@ local SAPLING_KEYWORDS = {
 }
 
 local function isSaplingItem(item)
-    if not item then
-        return false
-    end
+    if not item then return false end
     local name = tostring(item.Name or "")
     local lower = name:lower()
     for _, kw in ipairs(SAPLING_KEYWORDS) do
@@ -1444,13 +1314,7 @@ safeCall(Tabs.Main, "Button", {
     Title = "Tự Động Chặt Cây / Gỗ",
     Callback = function()
         pcall(function()
-            local src = fetchRawUrl("https://raw.githubusercontent.com/ewiuy438/treefarm.github.io/refs/heads/main/ere.lua")
-            if src then
-                local fn = loadstring(src)
-                if type(fn) == "function" then
-                    fn()
-                end
-            end
+            loadstring(game:HttpGet("https://raw.githubusercontent.com/ewiuy438/treefarm.github.io/refs/heads/main/ere.lua"))()
         end)
     end,
 })
@@ -1532,9 +1396,9 @@ task.spawn(function()
 end)
 
 local itemsToCompress = {
-    "Bolt", "Sheet Metal", "UFO Junk", "UFO Component", "Broken Fan",
-    "Log", "Broken Radio", "Broken Microwave", "Tyre", "Metal Chair",
-    "Old Car Engine", "Washing Machine", "Cultist Experiment", "Cultist Prototype", "UFO Scrap"
+    "Bolt", "Sheet Metal", "UFO Junk", "UFO Component", "Broken Fan", "Log", "Broken Radio",
+    "Broken Microwave", "Tyre", "Metal Chair", "Old Car Engine", "Washing Machine",
+    "Cultist Experiment", "Cultist Prototype", "UFO Scrap"
 }
 
 getgenv().AutoWoodCompressList = {}
@@ -1760,140 +1624,509 @@ safeCall(Tabs.Main, "Toggle", {
     Title = "Bật Tự Động Nhặt Đồ",
     Default = false,
     Callback = function(state)
-        if state then
-            startAutoCollect()
-        else
-            stopAutoCollect()
-        end
+        if state then startAutoCollect() else stopAutoCollect() end
         refreshAllFloatingButtons()
     end
 })
 
 -- =========================================================
--- AUTO CỨU NGƯỜI KHÁC (ĐỒNG BỘ VỚI RAW MODULE cuu.lua)
+-- AUTO CỨU NGƯỜI KHÁC (QUÉT & LẤY BĂNG GẠT TOÀN MAP KHÔNG GIỚI HẠN)
 -- =========================================================
 getgenv().AutoRevivePlayersActive = false
+local autoReviveRunning = false
+local autoReviveSignalConn = nil
+local autoReviveItemConn = nil
+local autoReviveBurstToken = 0
 
-local function setAutoRevivePlayers(state)
-    local nextState = (state == true)
-    env.AutoRevivePlayersActive = nextState
-    getgenv().AutoRevivePlayersActive = nextState
+local REVIVE_PRIORITY_NAMES = { "Bandage", "MedKit" }
+local REVIVE_SCAN_STEP_LIMIT = 140
+local REVIVE_CACHE_TTL = 0.65
+local REVIVE_BURST_DEBOUNCE = 0.08
+local REVIVE_MAX_INFLIGHT = 8
 
-    if type(env.HKM_ApplyAutoReviveRawState) == "function" then
-        pcall(function()
-            env.HKM_ApplyAutoReviveRawState(nextState)
-        end)
+local autoReviveCachedCandidates = {}
+local autoReviveLastCacheTime = 0
+local autoReviveCacheDirty = true
+local autoReviveInFlightCount = 0
+local autoReviveLastBurstSchedule = 0
+
+local function isReviveItemName(name)
+    local lower = tostring(name or ""):lower()
+    return lower:find("bandage", 1, true) ~= nil or lower:find("medkit", 1, true) ~= nil
+end
+
+local function isValidReviveItemInstance(obj)
+    if not obj or not obj.Parent then return false end
+    if not isReviveItemName(obj.Name) then return false end
+    return obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("BasePart")
+        or obj:IsA("Folder") or obj:IsA("Configuration") or obj:IsA("Accessory")
+end
+
+local function hasReviveItemInBag()
+    local containers = {
+        LocalPlayer:FindFirstChild("Inventory"),
+        LocalPlayer:FindFirstChild("Backpack"),
+        LocalPlayer.Character,
+    }
+    for _, container in ipairs(containers) do
+        if container then
+            for _, child in ipairs(container:GetChildren()) do
+                if isReviveItemName(child.Name) then
+                    return true
+                end
+            end
+            for _, desc in ipairs(container:GetDescendants()) do
+                if isReviveItemName(desc.Name) then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
+local function scoreReviveItem(obj)
+    local name = tostring(obj and obj.Name or "")
+    local lower = name:lower()
+    local score = 100
+    if name == "Bandage" then
+        score = 1
+    elseif name == "MedKit" then
+        score = 2
+    elseif lower:find("bandage", 1, true) then
+        score = 5
+    elseif lower:find("medkit", 1, true) then
+        score = 6
+    end
+    local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
+    if obj and tempStorage and obj.Parent == tempStorage then
+        score -= 1
+    end
+    return score
+end
+
+local function pruneInvalidReviveCandidates(list)
+    local aliveList = {}
+    if type(list) ~= "table" then return aliveList end
+    for _, obj in ipairs(list) do
+        if obj and obj.Parent and isValidReviveItemInstance(obj) then
+            table.insert(aliveList, obj)
+        end
+    end
+    return aliveList
+end
+
+local function collectFullMapReviveCandidates(forceRefresh)
+    local now = os.clock()
+    if not forceRefresh and not autoReviveCacheDirty and #autoReviveCachedCandidates > 0 and (now - autoReviveLastCacheTime) < REVIVE_CACHE_TTL then
+        local pruned = pruneInvalidReviveCandidates(autoReviveCachedCandidates)
+        if #pruned > 0 then
+            autoReviveCachedCandidates = pruned
+            return pruned
+        end
     end
 
-    if type(refreshAllFloatingButtons) == "function" then
-        refreshAllFloatingButtons()
+    local candidates = {}
+    local seen = {}
+    local step = 0
+
+    local function yieldIfNeeded()
+        step += 1
+        if step >= REVIVE_SCAN_STEP_LIMIT then
+            step = 0
+            task.wait()
+        end
+    end
+
+    local function tryAdd(obj)
+        if obj and obj.Parent and not seen[obj] and isValidReviveItemInstance(obj) then
+            seen[obj] = true
+            table.insert(candidates, {
+                obj = obj,
+                prio = scoreReviveItem(obj),
+            })
+        end
+    end
+
+    local charRef = LocalPlayer.Character
+    local tempStorage = ReplicatedStorage:FindFirstChild("TempStorage")
+    if tempStorage then
+        for _, exactName in ipairs(REVIVE_PRIORITY_NAMES) do
+            tryAdd(tempStorage:FindFirstChild(exactName))
+        end
+        for _, desc in ipairs(tempStorage:GetDescendants()) do
+            if not getgenv().AutoRevivePlayersActive then return {} end
+            tryAdd(desc)
+            yieldIfNeeded()
+        end
+    end
+
+    local itemsFolder = Workspace:FindFirstChild("Items")
+    if itemsFolder then
+        for _, exactName in ipairs(REVIVE_PRIORITY_NAMES) do
+            tryAdd(itemsFolder:FindFirstChild(exactName))
+        end
+        for _, desc in ipairs(itemsFolder:GetDescendants()) do
+            if not getgenv().AutoRevivePlayersActive then return {} end
+            tryAdd(desc)
+            yieldIfNeeded()
+        end
+    end
+
+    local mapFolder = Workspace:FindFirstChild("Map")
+    if mapFolder then
+        for _, desc in ipairs(mapFolder:GetDescendants()) do
+            if not getgenv().AutoRevivePlayersActive then return {} end
+            tryAdd(desc)
+            yieldIfNeeded()
+        end
+    end
+
+    local charsFolder = Workspace:FindFirstChild("Characters")
+    if charsFolder then
+        for _, desc in ipairs(charsFolder:GetDescendants()) do
+            if not getgenv().AutoRevivePlayersActive then return {} end
+            if not charRef or not desc:IsDescendantOf(charRef) then
+                tryAdd(desc)
+            end
+            yieldIfNeeded()
+        end
+    end
+
+    for _, desc in ipairs(Workspace:GetDescendants()) do
+        if not getgenv().AutoRevivePlayersActive then return {} end
+        if charRef and desc:IsDescendantOf(charRef) then continue end
+        if itemsFolder and desc:IsDescendantOf(itemsFolder) then continue end
+        if mapFolder and desc:IsDescendantOf(mapFolder) then continue end
+        if charsFolder and desc:IsDescendantOf(charsFolder) then continue end
+        tryAdd(desc)
+        yieldIfNeeded()
+    end
+
+    table.sort(candidates, function(a, b)
+        if a.prio ~= b.prio then
+            return a.prio < b.prio
+        end
+        return tostring(a.obj.Name) < tostring(b.obj.Name)
+    end)
+
+    local ordered = {}
+    for _, entry in ipairs(candidates) do
+        table.insert(ordered, entry.obj)
+    end
+
+    autoReviveCachedCandidates = ordered
+    autoReviveLastCacheTime = os.clock()
+    autoReviveCacheDirty = false
+    return ordered
+end
+
+local function fastPullItem(remoteEvents, candidate)
+    if not candidate or not candidate.Parent then return end
+    local requestHotbar = remoteEvents and remoteEvents:FindFirstChild("RequestHotbarItem")
+    local startDrag = remoteEvents and remoteEvents:FindFirstChild("RequestStartDraggingItem")
+    local stopDrag = remoteEvents and remoteEvents:FindFirstChild("StopDraggingItem")
+
+    if requestHotbar then
+        if requestHotbar:IsA("RemoteFunction") then
+            if autoReviveInFlightCount < REVIVE_MAX_INFLIGHT then
+                autoReviveInFlightCount += 1
+                task.spawn(function()
+                    pcall(function()
+                        if candidate and candidate.Parent then
+                            requestHotbar:InvokeServer(candidate)
+                        end
+                    end)
+                    autoReviveInFlightCount = math.max(0, autoReviveInFlightCount - 1)
+                end)
+            end
+        elseif requestHotbar:IsA("RemoteEvent") then
+            pcall(function()
+                requestHotbar:FireServer(candidate)
+            end)
+        end
+    end
+
+    if startDrag and startDrag:IsA("RemoteEvent") then
+        pcall(function() startDrag:FireServer(candidate) end)
+    end
+    if stopDrag and stopDrag:IsA("RemoteEvent") then
+        pcall(function() stopDrag:FireServer(candidate) end)
     end
 end
 
+local function findAllDownedBodies()
+    local found = {}
+    local seen = {}
+    local selfBodyName = LocalPlayer.Name .. " Body"
+
+    local function tryBody(obj)
+        if obj and obj.Parent and not seen[obj] and obj.Name ~= selfBodyName and obj.Name:sub(-5) == " Body" then
+            seen[obj] = true
+            table.insert(found, obj)
+        end
+    end
+
+    local charsFolder = Workspace:FindFirstChild("Characters")
+    if charsFolder then
+        for _, child in ipairs(charsFolder:GetChildren()) do
+            tryBody(child)
+        end
+        for _, desc in ipairs(charsFolder:GetDescendants()) do
+            tryBody(desc)
+        end
+    end
+
+    for _, desc in ipairs(Workspace:GetDescendants()) do
+        tryBody(desc)
+    end
+
+    return found
+end
+
+local function reviveSingleBodyFast(body, remoteEvents)
+    if not body or not body.Parent or not remoteEvents then return end
+    local requestRevive = remoteEvents:FindFirstChild("RequestRevivePlayer")
+    if not requestRevive or not requestRevive:IsA("RemoteEvent") then return end
+
+    if not hasReviveItemInBag() then
+        local candidates = collectFullMapReviveCandidates(false)
+        local maxTry = math.min(#candidates, 5)
+        for i = 1, maxTry do
+            if not getgenv().AutoRevivePlayersActive or not body.Parent then break end
+            local cand = candidates[i]
+            if cand and cand.Parent then
+                fastPullItem(remoteEvents, cand)
+            end
+        end
+
+        if maxTry > 0 then
+            local deadline = os.clock() + 0.25
+            while getgenv().AutoRevivePlayersActive and body.Parent and os.clock() < deadline do
+                if hasReviveItemInBag() then
+                    break
+                end
+                task.wait(0.025)
+            end
+        end
+    end
+
+    if getgenv().AutoRevivePlayersActive and body.Parent then
+        pcall(function()
+            requestRevive:FireServer(body)
+        end)
+    end
+end
+
+local function runAutoReviveBurst(token)
+    if not getgenv().AutoRevivePlayersActive or token ~= autoReviveBurstToken then return end
+    local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
+    if not remoteEvents then return end
+    local bodies = findAllDownedBodies()
+    for _, body in ipairs(bodies) do
+        if not getgenv().AutoRevivePlayersActive or token ~= autoReviveBurstToken then break end
+        if body and body.Parent then
+            reviveSingleBodyFast(body, remoteEvents)
+        end
+    end
+end
+
+local function scheduleDebouncedReviveBurst()
+    if not getgenv().AutoRevivePlayersActive then return end
+    local now = os.clock()
+    if (now - autoReviveLastBurstSchedule) < REVIVE_BURST_DEBOUNCE then return end
+    autoReviveLastBurstSchedule = now
+    autoReviveBurstToken += 1
+    local tok = autoReviveBurstToken
+    task.defer(function()
+        task.wait(0.03)
+        if getgenv().AutoRevivePlayersActive and tok == autoReviveBurstToken then
+            runAutoReviveBurst(tok)
+        end
+    end)
+end
+
+local function disconnectAutoReviveWatchers()
+    if autoReviveSignalConn then
+        pcall(function() autoReviveSignalConn:Disconnect() end)
+        autoReviveSignalConn = nil
+    end
+    if autoReviveItemConn then
+        pcall(function() autoReviveItemConn:Disconnect() end)
+        autoReviveItemConn = nil
+    end
+end
+
+local function bindDownedBodyFastWatcher()
+    disconnectAutoReviveWatchers()
+
+    local selfBodyName = LocalPlayer.Name .. " Body"
+    local charsFolder = Workspace:FindFirstChild("Characters")
+    local watchTarget = charsFolder or Workspace
+
+    autoReviveSignalConn = watchTarget.DescendantAdded:Connect(function(desc)
+        if getgenv().AutoRevivePlayersActive and desc and desc.Name ~= selfBodyName and desc.Name:sub(-5) == " Body" then
+            scheduleDebouncedReviveBurst()
+        end
+    end)
+
+    autoReviveItemConn = Workspace.DescendantAdded:Connect(function(desc)
+        if getgenv().AutoRevivePlayersActive and desc and isReviveItemName(desc.Name) then
+            autoReviveCacheDirty = true
+            if isValidReviveItemInstance(desc) then
+                table.insert(autoReviveCachedCandidates, 1, desc)
+            end
+            local bodies = findAllDownedBodies()
+            if #bodies > 0 then
+                scheduleDebouncedReviveBurst()
+            end
+        end
+    end)
+end
+
+local function setAutoRevivePlayers(state)
+    local nextState = (state == true)
+    getgenv().AutoRevivePlayersActive = nextState
+    autoReviveBurstToken += 1
+    if type(refreshAllFloatingButtons) == "function" then
+        refreshAllFloatingButtons()
+    end
+
+    if not nextState then
+        autoReviveCacheDirty = true
+        disconnectAutoReviveWatchers()
+        return
+    end
+
+    autoReviveCacheDirty = true
+    bindDownedBodyFastWatcher()
+
+    if not autoReviveRunning then
+        autoReviveRunning = true
+        task.spawn(function()
+            while getgenv().AutoRevivePlayersActive do
+                local tok = autoReviveBurstToken
+                local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
+                local bodies = remoteEvents and findAllDownedBodies() or {}
+                if #bodies > 0 then
+                    for _, body in ipairs(bodies) do
+                        if not getgenv().AutoRevivePlayersActive or tok ~= autoReviveBurstToken then break end
+                        if body and body.Parent then
+                            reviveSingleBodyFast(body, remoteEvents)
+                        end
+                    end
+                    task.wait(0.12)
+                else
+                    task.wait(0.25)
+                end
+            end
+            disconnectAutoReviveWatchers()
+            autoReviveRunning = false
+        end)
+    end
+end
+
+-- =========================================================
 -- AUTO XOÁ SƯƠNG MÙ TOÀN MAP (MapCellsDiscovered)
 -- =========================================================
 getgenv().AutoClearFogFullMap = false
 local autoClearFogRunning = false
 
 local function getMapCellsDiscoveredRemote()
-	local remotes = ReplicatedStorage:FindFirstChild("RemoteEvents")
-	if not remotes then
-		return nil
-	end
-	local remote = remotes:FindFirstChild("MapCellsDiscovered")
-	if remote and remote:IsA("RemoteEvent") then
-		return remote
-	end
-	return nil
+    local remotes = ReplicatedStorage:FindFirstChild("RemoteEvents")
+    if not remotes then return nil end
+    local remote = remotes:FindFirstChild("MapCellsDiscovered")
+    if remote and remote:IsA("RemoteEvent") then
+        return remote
+    end
+    return nil
 end
 
 local function buildFullMapCellBatches(batchSize)
-	local chunkSize = math.max(16, tonumber(batchSize) or 64)
-	local batches = {}
-	local currentBatch = {}
-	local seen = {}
+    local chunkSize = math.max(16, tonumber(batchSize) or 64)
+    local batches = {}
+    local currentBatch = {}
+    local seen = {}
 
-	local function pushCell(r, c)
-		local rowNum = math.floor(tonumber(r) or 0)
-		local colNum = math.floor(tonumber(c) or 0)
-		local key = tostring(rowNum) .. ":" .. tostring(colNum)
-		if not seen[key] then
-			seen[key] = true
-			currentBatch[#currentBatch + 1] = {
-				Row = rowNum,
-				Col = colNum,
-			}
-			if #currentBatch >= chunkSize then
-				batches[#batches + 1] = currentBatch
-				currentBatch = {}
-			end
-		end
-	end
+    local function pushCell(r, c)
+        local rowNum = math.floor(tonumber(r) or 0)
+        local colNum = math.floor(tonumber(c) or 0)
+        local key = tostring(rowNum) .. ":" .. tostring(colNum)
+        if not seen[key] then
+            seen[key] = true
+            currentBatch[#currentBatch + 1] = {
+                Row = rowNum,
+                Col = colNum,
+            }
+            if #currentBatch >= chunkSize then
+                batches[#batches + 1] = currentBatch
+                currentBatch = {}
+            end
+        end
+    end
 
-	pcall(function()
-		local mapFolder = Workspace:FindFirstChild("Map")
-		if mapFolder then
-			for _, obj in ipairs(mapFolder:GetDescendants()) do
-				local rAttr = obj:GetAttribute("Row")
-				local cAttr = obj:GetAttribute("Col")
-				if type(rAttr) == "number" and type(cAttr) == "number" then
-					pushCell(rAttr, cAttr)
-				end
-			end
-		end
-	end)
+    -- Quét các thuộc tính Row/Col có sẵn trên Map nếu có
+    pcall(function()
+        local mapFolder = Workspace:FindFirstChild("Map")
+        if mapFolder then
+            for _, obj in ipairs(mapFolder:GetDescendants()) do
+                local rAttr = obj:GetAttribute("Row")
+                local cAttr = obj:GetAttribute("Col")
+                if type(rAttr) == "number" and type(cAttr) == "number" then
+                    pushCell(rAttr, cAttr)
+                end
+            end
+        end
+    end)
 
-	for r = -65, 65 do
-		for c = -65, 65 do
-			pushCell(r, c)
-		end
-	end
+    -- Phủ lưới toàn map cả vùng âm và dương để đảm bảo không sót ô sương mù
+    for r = -65, 65 do
+        for c = -65, 65 do
+            pushCell(r, c)
+        end
+    end
 
-	if #currentBatch > 0 then
-		batches[#batches + 1] = currentBatch
-	end
+    if #currentBatch > 0 then
+        batches[#batches + 1] = currentBatch
+    end
 
-	return batches
+    return batches
 end
 
 local function clearFogFullMapOnce()
-	local remote = getMapCellsDiscoveredRemote()
-	if not remote then
-		return false
-	end
-	local batches = buildFullMapCellBatches(64)
-	for _, batch in ipairs(batches) do
-		if not getgenv().AutoClearFogFullMap then
-			break
-		end
-		pcall(function()
-			remote:FireServer(batch, {})
-		end)
-		task.wait(0.05)
-	end
-	return true
+    local remote = getMapCellsDiscoveredRemote()
+    if not remote then return false end
+    local batches = buildFullMapCellBatches(64)
+    for _, batch in ipairs(batches) do
+        if not getgenv().AutoClearFogFullMap then break end
+        pcall(function()
+            remote:FireServer(batch, {})
+        end)
+        task.wait(0.05)
+    end
+    return true
 end
 
 local function setAutoClearFogFullMap(state)
-	local nextState = (state == true)
-	getgenv().AutoClearFogFullMap = nextState
-	if type(refreshAllFloatingButtons) == "function" then
-		refreshAllFloatingButtons()
-	end
+    local nextState = (state == true)
+    getgenv().AutoClearFogFullMap = nextState
+    if type(refreshAllFloatingButtons) == "function" then
+        refreshAllFloatingButtons()
+    end
 
-	if nextState and not autoClearFogRunning then
-		autoClearFogRunning = true
-		task.spawn(function()
-			while getgenv().AutoClearFogFullMap do
-				pcall(clearFogFullMapOnce)
-				local waitDeadline = os.clock() + 4
-				while getgenv().AutoClearFogFullMap and os.clock() < waitDeadline do
-					task.wait(0.2)
-				end
-			end
-			autoClearFogRunning = false
-		end)
-	end
+    if nextState and not autoClearFogRunning then
+        autoClearFogRunning = true
+        task.spawn(function()
+            while getgenv().AutoClearFogFullMap do
+                pcall(clearFogFullMapOnce)
+                local waitDeadline = os.clock() + 4
+                while getgenv().AutoClearFogFullMap and os.clock() < waitDeadline do
+                    task.wait(0.2)
+                end
+            end
+            autoClearFogRunning = false
+        end)
+    end
 end
 
 safeCall(Tabs.Main, "Section", { Title = "Auto Xoá Sương Mù Toàn Map" })
@@ -1963,9 +2196,7 @@ local function collectFullMapDiamondCandidates()
 
     local function tryAdd(obj)
         if typeof(obj) == "Instance" and not seen[obj] and tostring(obj.Name) == "Diamond" then
-            if obj:IsDescendantOf(LocalPlayer.Character or script) then
-                return
-            end
+            if obj:IsDescendantOf(LocalPlayer.Character or script) then return end
             seen[obj] = true
             table.insert(candidates, obj)
         end
@@ -2008,13 +2239,9 @@ local function collectFullMapDiamondCandidates()
 end
 
 local function fireTakeDiamondsBatch(remoteEvents, targets)
-    if not remoteEvents then
-        return false
-    end
+    if not remoteEvents then return false end
     local takeRemote = remoteEvents:FindFirstChild("RequestTakeDiamonds")
-    if not takeRemote or not takeRemote:IsA("RemoteEvent") then
-        return false
-    end
+    if not takeRemote or not takeRemote:IsA("RemoteEvent") then return false end
 
     local firedAny = false
     if type(targets) == "table" and #targets > 0 then
@@ -2040,9 +2267,7 @@ end
 
 local function sliceCandidatesByLimit(list, limit)
     local capped = {}
-    if type(list) ~= "table" then
-        return capped
-    end
+    if type(list) ~= "table" then return capped end
     local maxCount = math.min(#list, math.max(1, limit))
     for i = 1, maxCount do
         table.insert(capped, list[i])
@@ -2051,16 +2276,12 @@ local function sliceCandidatesByLimit(list, limit)
 end
 
 local function pullDiamondsToBagOnce()
-    if autoEquipBusyMap["Diamond"] then
-        return
-    end
+    if autoEquipBusyMap["Diamond"] then return end
     autoEquipBusyMap["Diamond"] = true
     task.spawn(function()
         pcall(function()
             local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-            if not remoteEvents then
-                return
-            end
+            if not remoteEvents then return end
             local limit = getAutoEquipLimit()
             local diamonds = sliceCandidatesByLimit(collectFullMapDiamondCandidates(), limit)
             fireTakeDiamondsBatch(remoteEvents, diamonds)
@@ -2112,16 +2333,13 @@ local function matchesRequiredEquipClass(obj, requiredClass)
 end
 
 local function isValidEquipInstance(obj, exactTarget, requiredClass)
-    if not obj or not obj.Parent then
-        return false
-    end
-    if not isMatchingEquipName(obj.Name, exactTarget) then
-        return false
-    end
+    if not obj or not obj.Parent then return false end
+    if not isMatchingEquipName(obj.Name, exactTarget) then return false end
     if requiredClass and requiredClass ~= "" then
         return obj:IsA(requiredClass)
     end
-    return obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Folder") or obj:IsA("Configuration") or obj:IsA("Accessory")
+    return obj:IsA("Tool") or obj:IsA("Model") or obj:IsA("BasePart")
+        or obj:IsA("Folder") or obj:IsA("Configuration") or obj:IsA("Accessory")
 end
 
 local function hasEquipItemInBag(exactTarget, requiredClass)
@@ -2203,18 +2421,10 @@ local function collectFullMapEquipCandidates(exactTarget, requiredClass)
     end
 
     for _, desc in ipairs(Workspace:GetDescendants()) do
-        if desc:IsDescendantOf(LocalPlayer.Character or script) then
-            continue
-        end
-        if itemsFolder and desc:IsDescendantOf(itemsFolder) then
-            continue
-        end
-        if mapFolder and desc:IsDescendantOf(mapFolder) then
-            continue
-        end
-        if charsFolder and desc:IsDescendantOf(charsFolder) then
-            continue
-        end
+        if desc:IsDescendantOf(LocalPlayer.Character or script) then continue end
+        if itemsFolder and desc:IsDescendantOf(itemsFolder) then continue end
+        if mapFolder and desc:IsDescendantOf(mapFolder) then continue end
+        if charsFolder and desc:IsDescendantOf(charsFolder) then continue end
         tryAdd(desc)
     end
 
@@ -2230,42 +2440,6 @@ local function collectFullMapEquipCandidates(exactTarget, requiredClass)
         table.insert(ordered, entry.obj)
     end
     return ordered
-end
-
-local function fastPullItem(remoteEvents, candidate)
-    if not remoteEvents or not candidate or not candidate.Parent then
-        return
-    end
-
-    local requestHotbar = remoteEvents:FindFirstChild("RequestHotbarItem")
-    local startDrag = remoteEvents:FindFirstChild("RequestStartDraggingItem")
-    local stopDrag = remoteEvents:FindFirstChild("StopDraggingItem")
-
-    if requestHotbar then
-        if requestHotbar:IsA("RemoteFunction") then
-            task.spawn(function()
-                pcall(function()
-                    requestHotbar:InvokeServer(candidate)
-                end)
-            end)
-        elseif requestHotbar:IsA("RemoteEvent") then
-            pcall(function()
-                requestHotbar:FireServer(candidate)
-            end)
-        end
-    end
-
-    if startDrag and startDrag:IsA("RemoteEvent") then
-        pcall(function()
-            startDrag:FireServer(candidate)
-        end)
-    end
-
-    if stopDrag and stopDrag:IsA("RemoteEvent") then
-        pcall(function()
-            stopDrag:FireServer(candidate)
-        end)
-    end
 end
 
 local function getNilCoinStackModels()
@@ -2293,9 +2467,7 @@ local function collectCoinStackCandidates()
 
     local function tryAdd(obj)
         if typeof(obj) == "Instance" and not seen[obj] and obj.ClassName == "Model" and tostring(obj.Name) == "Coin Stack" then
-            if obj:IsDescendantOf(LocalPlayer.Character or script) then
-                return
-            end
+            if obj:IsDescendantOf(LocalPlayer.Character or script) then return end
             seen[obj] = true
             table.insert(candidates, obj)
         end
@@ -2337,16 +2509,12 @@ local function collectCoinStackCandidates()
 end
 
 local function pullCoinStackToBagOnce()
-    if autoEquipBusyMap["Coin Stack::Model"] then
-        return
-    end
+    if autoEquipBusyMap["Coin Stack::Model"] then return end
     autoEquipBusyMap["Coin Stack::Model"] = true
     task.spawn(function()
         pcall(function()
             local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-            if not remoteEvents then
-                return
-            end
+            if not remoteEvents then return end
             local limit = getAutoEquipLimit()
             local collectRemote = remoteEvents:FindFirstChild("RequestCollectCoints")
             local coinModels = sliceCandidatesByLimit(collectCoinStackCandidates(), limit)
@@ -2354,9 +2522,7 @@ local function pullCoinStackToBagOnce()
 
             if collectRemote and #coinModels > 0 then
                 for _, coinModel in ipairs(coinModels) do
-                    if collectedCount >= limit then
-                        break
-                    end
+                    if collectedCount >= limit then break end
                     if typeof(coinModel) == "Instance" then
                         pcall(function()
                             if collectRemote:IsA("RemoteFunction") then
@@ -2403,16 +2569,12 @@ local function pullEquipItemToBagOnce(exactTarget, requiredClass)
     end
 
     local busyKey = tostring(exactTarget or "") .. "::" .. tostring(requiredClass or "")
-    if autoEquipBusyMap[busyKey] then
-        return
-    end
+    if autoEquipBusyMap[busyKey] then return end
     autoEquipBusyMap[busyKey] = true
     task.spawn(function()
         pcall(function()
             local remoteEvents = ReplicatedStorage:FindFirstChild("RemoteEvents")
-            if not remoteEvents then
-                return
-            end
+            if not remoteEvents then return end
             local limit = getAutoEquipLimit()
             local candidates = collectFullMapEquipCandidates(exactTarget, requiredClass)
             local maxTry = math.min(#candidates, limit)
@@ -2462,6 +2624,7 @@ safeCall(Tabs.AutoEquip, "Toggle", {
 
 local AUTO_EQUIP_BUTTONS = {
     { Title = "Lấy Strong Axe Về Túi", Item = "Strong Axe" },
+    { Title = "Lấy Corrupted Axe Về Túi", Item = "Corrupted Axe" },
     { Title = "Lấy Túi Khổng Lồ Về Túi", Item = "Giant Sack" },
     { Title = "Lấy Giáo Về Túi", Item = "Spear" },
     { Title = "Lấy Giáo Độc Về Túi", Item = "Poison Spear" },
@@ -2568,55 +2731,57 @@ safeCall(Tabs.Teleport, "Button", {
 -- =========================================================
 safeCall(Tabs.Bring, "Section", { Title = "Mở Rương & Kéo Đồ" })
 
-getgenv().AutoOpenChests = false
-local OPEN_DELAY = 2
-local TRIGGER_HOLD = 3
+-- Auto Mở Rương (Độc lập - Dán vào Delta là chạy)
+getgenv().AutoOpenChests = false  -- Đổi thành false nếu muốn tắt (Mặc định tắt trên menu cho đến khi bật)
+local OPEN_DELAY = 2            -- Thời gian nghỉ giữa mỗi lần quét rương (giây)
+local TRIGGER_HOLD = 3          -- Thời gian kích hoạt ProximityPrompt
 
 safeCall(Tabs.Bring, "Toggle", {
-	Title = "Tự Động Mở Rương",
-	Default = false,
-	Callback = function(state)
-		getgenv().AutoOpenChests = (state == true)
-		if type(refreshAllFloatingButtons) == "function" then
-			refreshAllFloatingButtons()
-		end
-	end
+    Title = "Tự Động Mở Rương",
+    Default = false,
+    Callback = function(state)
+        getgenv().AutoOpenChests = (state == true)
+        if type(refreshAllFloatingButtons) == "function" then
+            refreshAllFloatingButtons()
+        end
+    end
 })
 
 task.spawn(function()
-	while true do
-		if getgenv().AutoOpenChests then
-			pcall(function()
-				local chestsFolder = Workspace:FindFirstChild("Items")
-				if chestsFolder then
-					for _, chest in ipairs(chestsFolder:GetChildren()) do
-						if not getgenv().AutoOpenChests then
-							break
-						end
-						if chest:IsA("Model") and (chest.Name:match("^Item Chest%d*$") or chest.Name:match("^Jungle Chest%d*$") or chest.Name:match("^Volcanic Chest%d*$")) then
-							local prompt = chest:FindFirstChildWhichIsA("ProximityPrompt", true)
-							if prompt and fireproximityprompt then
-								fireproximityprompt(prompt, TRIGGER_HOLD)
-							end
-						end
-					end
-				end
-			end)
-		end
-		task.wait(OPEN_DELAY)
-	end
+    while true do
+        if getgenv().AutoOpenChests then
+            pcall(function()
+                local chestsFolder = Workspace:FindFirstChild("Items")
+                if chestsFolder then
+                    for _, chest in ipairs(chestsFolder:GetChildren()) do
+                        if not getgenv().AutoOpenChests then break end
+                        if chest:IsA("Model") and (chest.Name:match("^Item Chest%d*") or chest.Name:match("^Jungle Chest%d*") or chest.Name:match("^Volcanic Chest%d*$") or chest.Name:match("^Corrupted Chest%d*$")) then
+                            local prompt = chest:FindFirstChildWhichIsA("ProximityPrompt", true)
+                            if prompt and fireproximityprompt then
+                                fireproximityprompt(prompt, TRIGGER_HOLD)
+                            end
+                        end
+                    end
+                end
+            end)
+        end
+        task.wait(OPEN_DELAY)
+    end
 end)
 
 local BRING_OPTIONS = {
-    "Kéo Tất Cả Vật Phẩm", "Kéo Cây Non", "Tự Động Nướng Thịt", "Kéo Gỗ", "Kéo Trẻ Lạc", "Súng Lục (Revolver)",
-    "Súng Trường (Rifle)", "Đạn Súng Trường", "Đạn Súng Lục", "Kiếm Katana", "Cưa Máy", "Chùy Gai (Morningstar)",
-    "Súng ShotGun Chiến Thuật", "Phi Tiêu Kunai", "Khiên Chống Bạo Động", "Giáo (Spear)", "Rìu Tốt", "Rìu Mạnh", "Giáp Da",
-    "Giáp Sắt", "Giáp Gai", "Chồng Tiền Xu", "Băng Gạc", "Hộp Cứu Thương", "Túi Tốt", "Túi Khổng Lồ",
-    "Động Cơ Xe Hơi", "Quạt Hỏng", "Đài Hỏng", "Tấm Kim Loại", "Lốp Xe", "Than Đá", "Bình Nhiên Liệu",
-    "Nhiên Liệu Sinh Học", "Thùng Dầu", "Da Sói", "Da Sói Đầu Đàn", "Da Gấu", "Ngọc Giáo Đồ",
-    "Nguyên Mẫu Giáo Đồ", "Thí Nghiệm Giáo Đồ", "Đèn Pin Cũ", "Đèn Pin Mạnh", "Chân Thỏ",
-    "Rìu Băng", "Xương Sườn", "Kiếm Băng", "Kiếm Laser", "Phi Tiêu Băng", "Quả Cầu Tuyết", "Súng Tia",
-    "Pháo Laser", "Giáp Ngoài Hành Tinh", "Rác UFO", "Linh Kiện UFO", "Phế Liệu UFO", "Ngọc Rừng", "Da Cáo Tuyết"
+    "Kéo Tất Cả Vật Phẩm", "Kéo Cây Non", "Tự Động Nướng Thịt", "Kéo Gỗ", "Kéo Trẻ Lạc",
+    "Súng Lục (Revolver)", "Súng Trường (Rifle)", "Đạn Súng Trường", "Đạn Súng Lục",
+    "Kiếm Katana", "Cưa Máy", "Chùy Gai (Morningstar)", "Súng ShotGun Chiến Thuật",
+    "Phi Tiêu Kunai", "Khiên Chống Bạo Động", "Giáo (Spear)", "Rìu Tốt", "Rìu Mạnh",
+    "Giáp Da", "Giáp Sắt", "Giáp Gai", "Chồng Tiền Xu", "Băng Gạc", "Hộp Cứu Thương",
+    "Túi Tốt", "Túi Khổng Lồ", "Động Cơ Xe Hơi", "Quạt Hỏng", "Đài Hỏng",
+    "Tấm Kim Loại", "Lốp Xe", "Than Đá", "Bình Nhiên Liệu", "Nhiên Liệu Sinh Học",
+    "Thùng Dầu", "Da Sói", "Da Sói Đầu Đàn", "Da Gấu", "Ngọc Giáo Đồ",
+    "Nguyên Mẫu Giáo Đồ", "Thí Nghiệm Giáo Đồ", "Đèn Pin Cũ", "Đèn Pin Mạnh",
+    "Chân Thỏ", "Rìu Băng", "Xương Sườn", "Kiếm Băng", "Kiếm Laser", "Phi Tiêu Băng",
+    "Quả Cầu Tuyết", "Súng Tia", "Pháo Laser", "Giáp Ngoài Hành Tinh", "Rác UFO",
+    "Linh Kiện UFO", "Phế Liệu UFO", "Ngọc Rừng", "Da Cáo Tuyết"
 }
 
 local BRING_CALLBACKS = {}
@@ -2628,7 +2793,9 @@ BRING_CALLBACKS["Kéo Tất Cả Vật Phẩm"] = function()
     for _, item in ipairs(items:GetChildren()) do
         local part = item:FindFirstChildWhichIsA("BasePart") or (item:IsA("BasePart") and item)
         if part then
-            pcall(function() part.CFrame = hrp.CFrame + Vector3.new(0, 3, 0) end)
+            pcall(function()
+                part.CFrame = hrp.CFrame + Vector3.new(0, 3, 0)
+            end)
         end
     end
 end
@@ -2664,7 +2831,9 @@ BRING_CALLBACKS["Tự Động Nướng Thịt"] = function()
         if (item:IsA("Model") or item:IsA("BasePart")) and item.Name:lower():find("meat") then
             local part = item:FindFirstChildWhichIsA("BasePart") or item
             if part then
-                pcall(function() part.CFrame = CFrame.new(campfirePos + Vector3.new(math.random(-2,2), 0.5, math.random(-2,2))) end)
+                pcall(function()
+                    part.CFrame = CFrame.new(campfirePos + Vector3.new(math.random(-2,2), 0.5, math.random(-2,2)))
+                end)
             end
         end
     end
@@ -2678,7 +2847,9 @@ BRING_CALLBACKS["Kéo Gỗ"] = function()
         if item.Name:lower():find("log") and item:IsA("Model") then
             local main = item:FindFirstChildWhichIsA("BasePart")
             if main then
-                pcall(function() main.CFrame = root.CFrame * CFrame.new(math.random(-5,5), 0, math.random(-5,5)) end)
+                pcall(function()
+                    main.CFrame = root.CFrame * CFrame.new(math.random(-5,5), 0, math.random(-5,5))
+                end)
             end
         end
     end
@@ -2692,7 +2863,9 @@ local function bringByName(name)
         if item:IsA("Model") and item.Name:lower():find(name) then
             local part = item:FindFirstChildWhichIsA("BasePart")
             if part then
-                pcall(function() part.CFrame = hrp.CFrame + Vector3.new(0, 2, 0) end)
+                pcall(function()
+                    part.CFrame = hrp.CFrame + Vector3.new(0, 2, 0)
+                end)
             end
         end
     end
@@ -2703,30 +2876,66 @@ BRING_CALLBACKS["Kéo Trẻ Lạc"] = function()
     if not hrp then return end
     for _, model in ipairs(Workspace:GetDescendants()) do
         if model:IsA("Model") and model.Name:lower():find("lost") and model:FindFirstChild("HumanoidRootPart") then
-            pcall(function() model:PivotTo(hrp.CFrame + Vector3.new(0, 2, 0)) end)
+            pcall(function()
+                model:PivotTo(hrp.CFrame + Vector3.new(0, 2, 0))
+            end)
         end
     end
 end
 
 local BY_NAME_LIST = {
-    ["Súng Lục (Revolver)"] = "revolver", ["Súng Trường (Rifle)"] = "rifle", ["Đạn Súng Trường"] = "rifle ammo",
-    ["Đạn Súng Lục"] = "revolver ammo", ["Kiếm Katana"] = "katana", ["Cưa Máy"] = "chainsaw",
-    ["Chùy Gai (Morningstar)"] = "morningstar", ["Súng ShotGun Chiến Thuật"] = "tactical shotgun",
-    ["Phi Tiêu Kunai"] = "kunai", ["Khiên Chống Bạo Động"] = "riot shield", ["Giáo (Spear)"] = "spear",
-    ["Rìu Tốt"] = "good axe", ["Rìu Mạnh"] = "strong axe", ["Giáp Da"] = "leather armor",
-    ["Giáp Sắt"] = "iron armor", ["Giáp Gai"] = "thorn armor", ["Chồng Tiền Xu"] = "coin stack",
-    ["Băng Gạc"] = "bandage", ["Hộp Cứu Thương"] = "medkit", ["Túi Tốt"] = "good sack",
-    ["Túi Khổng Lồ"] = "giant sack", ["Động Cơ Xe Hơi"] = "car engine", ["Quạt Hỏng"] = "broken fan",
-    ["Đài Hỏng"] = "broken radio", ["Tấm Kim Loại"] = "sheet metal", ["Lốp Xe"] = "tyre",
-    ["Than Đá"] = "coal", ["Bình Nhiên Liệu"] = "fuel canister", ["Nhiên Liệu Sinh Học"] = "biofuel",
-    ["Thùng Dầu"] = "oil barrel", ["Da Sói"] = "wolf pelt", ["Da Sói Đầu Đàn"] = "alpha wolf pelt",
-    ["Da Gấu"] = "bear pelt", ["Ngọc Giáo Đồ"] = "cultist gem", ["Nguyên Mẫu Giáo Đồ"] = "cultist prototype",
-    ["Thí Nghiệm Giáo Đồ"] = "cultist experiment", ["Đèn Pin Cũ"] = "old flashlight",
-    ["Đèn Pin Mạnh"] = "strong flashlight", ["Chân Thỏ"] = "rabbit foot", ["Rìu Băng"] = "ice axe",
-    ["Xương Sườn"] = "ribs", ["Kiếm Băng"] = "ice sword", ["Kiếm Laser"] = "laser sword",
-    ["Phi Tiêu Băng"] = "frozen shuriken", ["Quả Cầu Tuyết"] = "snowball", ["Súng Tia"] = "ray gun",
-    ["Pháo Laser"] = "laser cannon", ["Giáp Ngoài Hành Tinh"] = "alien armor", ["Rác UFO"] = "ufo junk",
-    ["Linh Kiện UFO"] = "ufo component", ["Phế Liệu UFO"] = "ufo scrap", ["Ngọc Rừng"] = "forest gem",
+    ["Súng Lục (Revolver)"] = "revolver",
+    ["Súng Trường (Rifle)"] = "rifle",
+    ["Đạn Súng Trường"] = "rifle ammo",
+    ["Đạn Súng Lục"] = "revolver ammo",
+    ["Kiếm Katana"] = "katana",
+    ["Cưa Máy"] = "chainsaw",
+    ["Chùy Gai (Morningstar)"] = "morningstar",
+    ["Súng ShotGun Chiến Thuật"] = "tactical shotgun",
+    ["Phi Tiêu Kunai"] = "kunai",
+    ["Khiên Chống Bạo Động"] = "riot shield",
+    ["Giáo (Spear)"] = "spear",
+    ["Rìu Tốt"] = "good axe",
+    ["Rìu Mạnh"] = "strong axe",
+    ["Giáp Da"] = "leather armor",
+    ["Giáp Sắt"] = "iron armor",
+    ["Giáp Gai"] = "thorn armor",
+    ["Chồng Tiền Xu"] = "coin stack",
+    ["Băng Gạc"] = "bandage",
+    ["Hộp Cứu Thương"] = "medkit",
+    ["Túi Tốt"] = "good sack",
+    ["Túi Khổng Lồ"] = "giant sack",
+    ["Động Cơ Xe Hơi"] = "car engine",
+    ["Quạt Hỏng"] = "broken fan",
+    ["Đài Hỏng"] = "broken radio",
+    ["Tấm Kim Loại"] = "sheet metal",
+    ["Lốp Xe"] = "tyre",
+    ["Than Đá"] = "coal",
+    ["Bình Nhiên Liệu"] = "fuel canister",
+    ["Nhiên Liệu Sinh Học"] = "biofuel",
+    ["Thùng Dầu"] = "oil barrel",
+    ["Da Sói"] = "wolf pelt",
+    ["Da Sói Đầu Đàn"] = "alpha wolf pelt",
+    ["Da Gấu"] = "bear pelt",
+    ["Ngọc Giáo Đồ"] = "cultist gem",
+    ["Nguyên Mẫu Giáo Đồ"] = "cultist prototype",
+    ["Thí Nghiệm Giáo Đồ"] = "cultist experiment",
+    ["Đèn Pin Cũ"] = "old flashlight",
+    ["Đèn Pin Mạnh"] = "strong flashlight",
+    ["Chân Thỏ"] = "rabbit foot",
+    ["Rìu Băng"] = "ice axe",
+    ["Xương Sườn"] = "ribs",
+    ["Kiếm Băng"] = "ice sword",
+    ["Kiếm Laser"] = "laser sword",
+    ["Phi Tiêu Băng"] = "frozen shuriken",
+    ["Quả Cầu Tuyết"] = "snowball",
+    ["Súng Tia"] = "ray gun",
+    ["Pháo Laser"] = "laser cannon",
+    ["Giáp Ngoài Hành Tinh"] = "alien armor",
+    ["Rác UFO"] = "ufo junk",
+    ["Linh Kiện UFO"] = "ufo component",
+    ["Phế Liệu UFO"] = "ufo scrap",
+    ["Ngọc Rừng"] = "forest gem",
     ["Da Cáo Tuyết"] = "arctic fox pelt"
 }
 
@@ -2763,9 +2972,9 @@ safeCall(Tabs.Bring, "Button", {
 safeCall(Tabs.Hitbox, "Section", { Title = "Mở Rộng Vùng Đánh Quái" })
 
 local hitboxSettings = {
-    Wolf = false, Bunny = false, Cultist = false, CrossbowCultist = false, Bear = false,
-    PolarBear = false, ArcticFox = false, Mammoth = false, Alien = false,
-    AlienElite = false, Show = false, Size = 10
+    Wolf = false, Bunny = false, Cultist = false, CrossbowCultist = false,
+    Bear = false, PolarBear = false, ArcticFox = false, Mammoth = false,
+    Alien = false, AlienElite = false, Show = false, Size = 10
 }
 
 local function updateHitboxForModel(model)
@@ -2879,7 +3088,9 @@ local function runAutoDaysLoop()
                         local angleRad = math.rad(angleDeg)
                         local x = center.X + radius * math.cos(angleRad)
                         local z = center.Z + radius * math.sin(angleRad)
-                        pcall(function() root.CFrame = CFrame.new(x, center.Y, z) end)
+                        pcall(function()
+                            root.CFrame = CFrame.new(x, center.Y, z)
+                        end)
                         task.wait(delay)
                         if tick() - startTime >= duration then return end
                     end
@@ -2909,7 +3120,9 @@ local function runAutoDaysLoop()
                         local deltaPos = part.Position - root.Position
                         local direction = deltaPos.Magnitude > 0.01 and deltaPos.Unit or Vector3.zAxis
                         local offsetPos = part.Position - direction * 2
-                        pcall(function() root.CFrame = CFrame.new(offsetPos + Vector3.new(0, 2, 0)) end)
+                        pcall(function()
+                            root.CFrame = CFrame.new(offsetPos + Vector3.new(0, 2, 0))
+                        end)
                         lookAt(part)
                         pcall(function()
                             if VirtualInputManager then
@@ -2929,13 +3142,21 @@ local function runAutoDaysLoop()
         circleMovement(80)
         if autoDaysActive then
             local root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-            if root then pcall(function() root.CFrame = CFrame.new(platformPosition) end) end
+            if root then
+                pcall(function()
+                    root.CFrame = CFrame.new(platformPosition)
+                end)
+            end
             interruptibleWait(60)
             while autoDaysActive do
                 collectCarrots(carrotIterations)
                 if not autoDaysActive then break end
                 root = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-                if root then pcall(function() root.CFrame = CFrame.new(platformPosition) end) end
+                if root then
+                    pcall(function()
+                        root.CFrame = CFrame.new(platformPosition)
+                    end)
+                end
                 interruptibleWait(60)
             end
         end
@@ -2952,7 +3173,9 @@ local function setAutoDaysState(state)
     else
         local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
         if hrp then
-            pcall(function() hrp.CFrame = CFrame.new(traderPos) end)
+            pcall(function()
+                hrp.CFrame = CFrame.new(traderPos)
+            end)
         end
     end
 end
@@ -3045,9 +3268,7 @@ task.spawn(function()
                             if item.Name == itemName then
                                 local part = item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart") or item:FindFirstChild("Handle")
                                 if part then
-                                    if not item.PrimaryPart then
-                                        pcall(function() item.PrimaryPart = part end)
-                                    end
+                                    if not item.PrimaryPart then pcall(function() item.PrimaryPart = part end) end
                                     if remotes and remotes:FindFirstChild("RequestStartDraggingItem") then
                                         remotes.RequestStartDraggingItem:FireServer(item)
                                     end
@@ -3074,785 +3295,783 @@ end)
 local KhacRayIgnore = {}
 
 local function khacClamp(v, a, b)
-	return math.max(a, math.min(b, v))
+    return math.max(a, math.min(b, v))
 end
 
 local function khacMe()
-	local c = LocalPlayer.Character
-	if not c then return end
-	return c, c:FindFirstChild("HumanoidRootPart"), c:FindFirstChildOfClass("Humanoid")
+    local c = LocalPlayer.Character
+    if not c then return end
+    return c, c:FindFirstChild("HumanoidRootPart"), c:FindFirstChildOfClass("Humanoid")
 end
 
 local function khacNew(cls, props, parent)
-	local o = Instance.new(cls)
-	for k, v in pairs(props) do o[k] = v end
-	o.Parent = parent
-	return o
+    local o = Instance.new(cls)
+    for k, v in pairs(props) do
+        o[k] = v
+    end
+    o.Parent = parent
+    return o
 end
 
 local KhacMaid = {}
 KhacMaid.__index = KhacMaid
 function KhacMaid.new() return setmetatable({ _t = {} }, KhacMaid) end
-function KhacMaid:Add(x)
-	table.insert(self._t, x)
-	return x
-end
+function KhacMaid:Add(x) table.insert(self._t, x) return x end
 function KhacMaid:Clean()
-	for _, x in ipairs(self._t) do
-		local ty = typeof(x)
-		if ty == "RBXScriptConnection" then
-			x:Disconnect()
-		elseif ty == "Instance" then
-			x:Destroy()
-		elseif ty == "function" then
-			pcall(x)
-		end
-	end
-	table.clear(self._t)
+    for _, x in ipairs(self._t) do
+        local ty = typeof(x)
+        if ty == "RBXScriptConnection" then x:Disconnect()
+        elseif ty == "Instance" then x:Destroy()
+        elseif ty == "function" then pcall(x) end
+    end
+    table.clear(self._t)
 end
 
 local KhacState = {
-	Flags = {},
-	Snap = {},
-	_l = {},
-	Cfg = {
-		BarrierSize = 14,
-		DownDepth = 8,
-		DroneHeight = 6,
-		FlySpeed = 50,
-		WalkSpeed = 50,
-	},
-	Range = {
-		BarrierSize = { 6, 60, 1 },
-		DownDepth = { 2, 100, 1 },
-		DroneHeight = { 1, 100, 1 },
-		FlySpeed = { 5, 300, 1 },
-		WalkSpeed = { 1, 300, 1 },
-	},
+    Flags = {},
+    Snap = {},
+    _l = {},
+    Cfg = {
+        BarrierSize = 14,
+        DownDepth = 8,
+        DroneHeight = 6,
+        FlySpeed = 50,
+        WalkSpeed = 50,
+    },
+    Range = {
+        BarrierSize = { 6, 60, 1 },
+        DownDepth = { 2, 100, 1 },
+        DroneHeight = { 1, 100, 1 },
+        FlySpeed = { 5, 300, 1 },
+        WalkSpeed = { 1, 300, 1 },
+    },
 }
 
 function KhacState:Get(f) return self.Flags[f] == true end
 function KhacState:_fire(key, ...)
-	for _, fn in ipairs(self._l[key] or {}) do
-		local ok, err = pcall(fn, ...)
-		if not ok then warn("[KhacTab]", key, err) end
-	end
+    for _, fn in ipairs(self._l[key] or {}) do
+        local ok, err = pcall(fn, ...)
+        if not ok then warn("[KhacTab]", key, err) end
+    end
 end
 function KhacState:Bind(key, fn)
-	self._l[key] = self._l[key] or {}
-	table.insert(self._l[key], fn)
+    self._l[key] = self._l[key] or {}
+    table.insert(self._l[key], fn)
 end
 function KhacState:Set(flag, on)
-	on = on == true
-	if self:Get(flag) == on then return end
-	self.Flags[flag] = on
-	self:_fire(flag, on)
-	self:_fire("*", flag, on)
+    on = on == true
+    if self:Get(flag) == on then return end
+    self.Flags[flag] = on
+    self:_fire(flag, on)
+    self:_fire("*", flag, on)
 end
 function KhacState:SetCfg(k, v)
-	if type(v) ~= "number" or v ~= v then return false end
-	local r = self.Range[k]
-	if r then v = khacClamp(v, r[1], r[2]) end
-	self.Cfg[k] = v
-	self:_fire("cfg", k, v)
-	return true
+    if type(v) ~= "number" or v ~= v then return false end
+    local r = self.Range[k]
+    if r then v = khacClamp(v, r[1], r[2]) end
+    self.Cfg[k] = v
+    self:_fire("cfg", k, v)
+    return true
 end
 function KhacState:Save(k, v)
-	if self.Snap[k] == nil then self.Snap[k] = { v = v } end
+    if self.Snap[k] == nil then self.Snap[k] = { v = v } end
 end
 function KhacState:Take(k)
-	local s = self.Snap[k]
-	self.Snap[k] = nil
-	if s then return s.v end
+    local s = self.Snap[k]
+    self.Snap[k] = nil
+    if s then return s.v end
 end
 
 local KhacFeatures = {}
 local function khacFeature(flag, enable)
-	KhacState:Bind(flag, function(on)
-		local old = KhacFeatures[flag]
-		if old then
-			old:Clean()
-			KhacFeatures[flag] = nil
-		end
-		if on then
-			local m = KhacMaid.new()
-			KhacFeatures[flag] = m
-			local ok, err = pcall(enable, m)
-			if not ok then
-				warn("[KhacTab] Lỗi bật " .. flag .. ": " .. tostring(err))
-				m:Clean()
-				KhacFeatures[flag] = nil
-				task.defer(KhacState.Set, KhacState, flag, false)
-			end
-		end
-	end)
+    KhacState:Bind(flag, function(on)
+        local old = KhacFeatures[flag]
+        if old then
+            old:Clean()
+            KhacFeatures[flag] = nil
+        end
+        if on then
+            local m = KhacMaid.new()
+            KhacFeatures[flag] = m
+            local ok, err = pcall(enable, m)
+            if not ok then
+                warn("[KhacTab] Lỗi bật " .. flag .. ": " .. tostring(err))
+                m:Clean()
+                KhacFeatures[flag] = nil
+                task.defer(KhacState.Set, KhacState, flag, false)
+            end
+        end
+    end)
 end
 
 local KhacMove = { keyUp = false, keyDown = false, btnUp = false, btnDown = false }
 function KhacMove:Vert()
-	local v = 0
-	if self.keyUp or self.btnUp then v += 1 end
-	if self.keyDown or self.btnDown then v -= 1 end
-	return v
+    local v = 0
+    if self.keyUp or self.btnUp then v += 1 end
+    if self.keyDown or self.btnDown then v -= 1 end
+    return v
 end
 
 local KhacNoClip = { reasons = {}, snap = {}, conn = nil }
 function KhacNoClip:Set(reason, on)
-	self.reasons[reason] = on or nil
-	if next(self.reasons) then
-		if not self.conn then
-			self.conn = RunService.Stepped:Connect(function()
-				local c = LocalPlayer.Character
-				if not c then return end
-				for _, p in ipairs(c:GetDescendants()) do
-					if p:IsA("BasePart") then
-						if self.snap[p] == nil then self.snap[p] = p.CanCollide end
-						if p.CanCollide then p.CanCollide = false end
-					end
-				end
-			end)
-		end
-	elseif self.conn then
-		self.conn:Disconnect()
-		self.conn = nil
-		for p, v in pairs(self.snap) do
-			if p.Parent then p.CanCollide = v end
-		end
-		table.clear(self.snap)
-	end
+    self.reasons[reason] = on or nil
+    if next(self.reasons) then
+        if not self.conn then
+            self.conn = RunService.Stepped:Connect(function()
+                local c = LocalPlayer.Character
+                if not c then return end
+                for _, p in ipairs(c:GetDescendants()) do
+                    if p:IsA("BasePart") then
+                        if self.snap[p] == nil then self.snap[p] = p.CanCollide end
+                        if p.CanCollide then p.CanCollide = false end
+                    end
+                end
+            end)
+        end
+    elseif self.conn then
+        self.conn:Disconnect()
+        self.conn = nil
+        for p, v in pairs(self.snap) do
+            if p.Parent then p.CanCollide = v end
+        end
+        table.clear(self.snap)
+    end
 end
 
 local function khacGroundY(hrp)
-	local rp = RaycastParams.new()
-	rp.FilterType = Enum.RaycastFilterType.Exclude
-	local fl = { LocalPlayer.Character }
-	for _, x in ipairs(KhacRayIgnore) do fl[#fl + 1] = x end
-	rp.FilterDescendantsInstances = fl
-	local r = Workspace:Raycast(hrp.Position, Vector3.new(0, -1000, 0), rp)
-	return r and r.Position.Y
+    local rp = RaycastParams.new()
+    rp.FilterType = Enum.RaycastFilterType.Exclude
+    local fl = { LocalPlayer.Character }
+    for _, x in ipairs(KhacRayIgnore) do fl[#fl + 1] = x end
+    rp.FilterDescendantsInstances = fl
+    local r = Workspace:Raycast(hrp.Position, Vector3.new(0, -1000, 0), rp)
+    return r and r.Position.Y
 end
 
 local function khacFlight(flag, mode)
-	khacFeature(flag, function(m)
-		local _, hrp, hum = khacMe()
-		if not hrp or not hum then error("Chưa có nhân vật") end
+    khacFeature(flag, function(m)
+        local _, hrp, hum = khacMe()
+        if not hrp or not hum then error("Chưa có nhân vật") end
 
-		local bv = khacNew("BodyVelocity", { MaxForce = Vector3.one * 1e9, Velocity = Vector3.zero }, hrp)
-		local bg = khacNew("BodyGyro", { MaxTorque = Vector3.one * 1e9, P = 20000, D = 1000, CFrame = hrp.CFrame }, hrp)
-		m:Add(bv)
-		m:Add(bg)
+        local bv = khacNew("BodyVelocity", { MaxForce = Vector3.one * 1e9, Velocity = Vector3.zero }, hrp)
+        local bg = khacNew("BodyGyro", { MaxTorque = Vector3.one * 1e9, P = 20000, D = 1000, CFrame = hrp.CFrame }, hrp)
+        m:Add(bv)
+        m:Add(bg)
 
-		KhacState:Save("fly_ps_" .. flag, hum.PlatformStand)
-		hum.PlatformStand = true
-		m:Add(function()
-			local _, _, h = khacMe()
-			local v = KhacState:Take("fly_ps_" .. flag)
-			if h and v ~= nil then h.PlatformStand = v end
-		end)
+        KhacState:Save("fly_ps_" .. flag, hum.PlatformStand)
+        hum.PlatformStand = true
+        m:Add(function()
+            local _, _, h = khacMe()
+            local v = KhacState:Take("fly_ps_" .. flag)
+            if h and v ~= nil then h.PlatformStand = v end
+        end)
 
-		local holdY = hrp.Position.Y
-		if mode == "down" then
-			KhacNoClip:Set("FlyDown", true)
-			m:Add(function() KhacNoClip:Set("FlyDown", false) end)
-			holdY = (khacGroundY(hrp) or holdY) - KhacState.Cfg.DownDepth
-		end
-		local tilt = (mode == "dron" and -math.pi / 2) or (mode == "down" and math.pi / 2) or 0
+        local holdY = hrp.Position.Y
+        if mode == "down" then
+            KhacNoClip:Set("FlyDown", true)
+            m:Add(function() KhacNoClip:Set("FlyDown", false) end)
+            holdY = (khacGroundY(hrp) or holdY) - KhacState.Cfg.DownDepth
+        end
+        local tilt = (mode == "dron" and -math.pi / 2) or (mode == "down" and math.pi / 2) or 0
 
-		m:Add(RunService.Heartbeat:Connect(function(dt)
-			local _, r, h = khacMe()
-			local c = Workspace.CurrentCamera
-			if not r or not h or not c or h.Health <= 0 then return end
-			local look = c.CFrame.LookVector
-			bg.CFrame = CFrame.Angles(0, math.atan2(-look.X, -look.Z), 0) * CFrame.Angles(tilt, 0, 0)
+        m:Add(RunService.Heartbeat:Connect(function(dt)
+            local _, r, h = khacMe()
+            local c = Workspace.CurrentCamera
+            if not r or not h or not c or h.Health <= 0 then return end
+            local look = c.CFrame.LookVector
+            bg.CFrame = CFrame.Angles(0, math.atan2(-look.X, -look.Z), 0) * CFrame.Angles(tilt, 0, 0)
 
-			local sp = KhacState.Cfg.FlySpeed
-			local inp = KhacMove:Vert()
-			local dir = h.MoveDirection
-			local vy = 0
-			if mode == "air" then
-				vy = inp * sp
-			elseif mode == "dron" then
-				if inp ~= 0 then KhacState:SetCfg("DroneHeight", KhacState.Cfg.DroneHeight + inp * 6 * dt) end
-				local g = khacGroundY(r)
-				local ty
-				if g then
-					ty = g + KhacState.Cfg.DroneHeight
-					holdY = ty
-				else
-					holdY += inp * 6 * dt
-					ty = holdY
-				end
-				vy = khacClamp((ty - r.Position.Y) * 5, -sp, sp)
-			else
-				holdY += inp * math.min(sp, 40) * dt
-				vy = khacClamp((holdY - r.Position.Y) * 5, -sp, sp)
-			end
-			bv.Velocity = Vector3.new(dir.X * sp, vy, dir.Z * sp)
-		end))
-	end)
+            local sp = KhacState.Cfg.FlySpeed
+            local inp = KhacMove:Vert()
+            local dir = h.MoveDirection
+            local vy = 0
+            if mode == "air" then
+                vy = inp * sp
+            elseif mode == "dron" then
+                if inp ~= 0 then
+                    KhacState:SetCfg("DroneHeight", KhacState.Cfg.DroneHeight + inp * 6 * dt)
+                end
+                local g = khacGroundY(r)
+                local ty
+                if g then
+                    ty = g + KhacState.Cfg.DroneHeight
+                    holdY = ty
+                else
+                    holdY += inp * 6 * dt
+                    ty = holdY
+                end
+                vy = khacClamp((ty - r.Position.Y) * 5, -sp, sp)
+            else
+                holdY += inp * math.min(sp, 40) * dt
+                vy = khacClamp((holdY - r.Position.Y) * 5, -sp, sp)
+            end
+            bv.Velocity = Vector3.new(dir.X * sp, vy, dir.Z * sp)
+        end))
+    end)
 end
 
 local KhacCombat = {}
 KhacCombat.BlockDamageHook = function(hum, mobs) end
 
-local KHAC_NV_PROPS = { "Brightness", "ClockTime", "FogStart", "FogEnd", "Ambient", "OutdoorAmbient", "GlobalShadows", "ExposureCompensation" }
+local KHAC_NV_PROPS = {
+    "Brightness", "ClockTime", "FogStart", "FogEnd",
+    "Ambient", "OutdoorAmbient", "GlobalShadows", "ExposureCompensation"
+}
 local Lighting = game:GetService("Lighting")
 
 local KhacTab = {}
 
 function KhacTab:Init(root)
-	root:Add(UIS.InputBegan:Connect(function(i, gp)
-		if gp then return end
-		if i.KeyCode == Enum.KeyCode.E then KhacMove.keyUp = true end
-		if i.KeyCode == Enum.KeyCode.Q then KhacMove.keyDown = true end
-	end))
-	root:Add(UIS.InputEnded:Connect(function(i)
-		if i.KeyCode == Enum.KeyCode.E then KhacMove.keyUp = false end
-		if i.KeyCode == Enum.KeyCode.Q then KhacMove.keyDown = false end
-	end))
+    root:Add(UIS.InputBegan:Connect(function(i, gp)
+        if gp then return end
+        if i.KeyCode == Enum.KeyCode.E then KhacMove.keyUp = true end
+        if i.KeyCode == Enum.KeyCode.Q then KhacMove.keyDown = true end
+    end))
+    root:Add(UIS.InputEnded:Connect(function(i)
+        if i.KeyCode == Enum.KeyCode.E then KhacMove.keyUp = false end
+        if i.KeyCode == Enum.KeyCode.Q then KhacMove.keyDown = false end
+    end))
 
-	khacFlight("FlyAir", "air")
-	khacFlight("FlyDron", "dron")
-	khacFlight("FlyDown", "down")
+    khacFlight("FlyAir", "air")
+    khacFlight("FlyDron", "dron")
+    khacFlight("FlyDown", "down")
 
-	khacFeature("NoClip", function(m)
-		KhacNoClip:Set("User", true)
-		m:Add(function() KhacNoClip:Set("User", false) end)
-	end)
+    khacFeature("NoClip", function(m)
+        KhacNoClip:Set("User", true)
+        m:Add(function() KhacNoClip:Set("User", false) end)
+    end)
 
-	khacFeature("Speed", function(m)
-		local _, _, hum = khacMe()
-		if hum then KhacState:Save("WalkSpeed", hum.WalkSpeed) end
-		m:Add(RunService.Heartbeat:Connect(function()
-			local _, _, h = khacMe()
-			if h and h.WalkSpeed ~= KhacState.Cfg.WalkSpeed then h.WalkSpeed = KhacState.Cfg.WalkSpeed end
-		end))
-		m:Add(function()
-			local _, _, h = khacMe()
-			local v = KhacState:Take("WalkSpeed")
-			if h and v ~= nil then h.WalkSpeed = v end
-		end)
-	end)
+    khacFeature("Speed", function(m)
+        local _, _, hum = khacMe()
+        if hum then KhacState:Save("WalkSpeed", hum.WalkSpeed) end
+        m:Add(RunService.Heartbeat:Connect(function()
+            local _, _, h = khacMe()
+            if h and h.WalkSpeed ~= KhacState.Cfg.WalkSpeed then
+                h.WalkSpeed = KhacState.Cfg.WalkSpeed
+            end
+        end))
+        m:Add(function()
+            local _, _, h = khacMe()
+            local v = KhacState:Take("WalkSpeed")
+            if h and v ~= nil then h.WalkSpeed = v end
+        end)
+    end)
 
-	khacFeature("JumpingAir", function(m)
-		local last = 0
-		m:Add(UIS.JumpRequest:Connect(function()
-			local _, r, h = khacMe()
-			if not h or not r or h.Health <= 0 then return end
-			if os.clock() - last < 0.12 then return end
-			last = os.clock()
-			local st = h:GetState()
-			if st == Enum.HumanoidStateType.Freefall or st == Enum.HumanoidStateType.Jumping then
-				local power = h.UseJumpPower and h.JumpPower or math.sqrt(2 * Workspace.Gravity * h.JumpHeight)
-				h:ChangeState(Enum.HumanoidStateType.Jumping)
-				local v = r.AssemblyLinearVelocity
-				r.AssemblyLinearVelocity = Vector3.new(v.X, math.max(power, 30), v.Z)
-			end
-		end))
-	end)
+    khacFeature("JumpingAir", function(m)
+        local last = 0
+        m:Add(UIS.JumpRequest:Connect(function()
+            local _, r, h = khacMe()
+            if not h or not r or h.Health <= 0 then return end
+            if os.clock() - last < 0.12 then return end
+            last = os.clock()
+            local st = h:GetState()
+            if st == Enum.HumanoidStateType.Freefall or st == Enum.HumanoidStateType.Jumping then
+                local power = h.UseJumpPower and h.JumpPower or math.sqrt(2 * Workspace.Gravity * h.JumpHeight)
+                h:ChangeState(Enum.HumanoidStateType.Jumping)
+                local v = r.AssemblyLinearVelocity
+                r.AssemblyLinearVelocity = Vector3.new(v.X, math.max(power, 30), v.Z)
+            end
+        end))
+    end)
 
-	khacFeature("NightVision", function(m)
-		local orig, atm = {}, {}
-		for _, k in ipairs(KHAC_NV_PROPS) do orig[k] = Lighting[k] end
-		local function apply()
-			Lighting.Brightness = 2
-			Lighting.ClockTime = 14
-			Lighting.FogStart = 1e5
-			Lighting.FogEnd = 1e6
-			Lighting.Ambient = Color3.fromRGB(200, 200, 200)
-			Lighting.OutdoorAmbient = Color3.fromRGB(200, 200, 200)
-			Lighting.GlobalShadows = false
-			Lighting.ExposureCompensation = 0.5
-			for _, a in ipairs(Lighting:GetChildren()) do
-				if a:IsA("Atmosphere") then
-					if not atm[a] then atm[a] = { a.Density, a.Haze } end
-					a.Density, a.Haze = 0, 0
-				end
-			end
-		end
-		apply()
-		local acc = 0
-		m:Add(RunService.Heartbeat:Connect(function(dt)
-			acc += dt
-			if acc >= 0.5 then
-				acc = 0
-				apply()
-			end
-		end))
-		m:Add(function()
-			for k, v in pairs(orig) do Lighting[k] = v end
-			for a, v in pairs(atm) do
-				if a.Parent then a.Density, a.Haze = v[1], v[2] end
-			end
-		end)
-	end)
+    khacFeature("NightVision", function(m)
+        local orig, atm = {}, {}
+        for _, k in ipairs(KHAC_NV_PROPS) do orig[k] = Lighting[k] end
+        local function apply()
+            Lighting.Brightness = 2
+            Lighting.ClockTime = 14
+            Lighting.FogStart = 1e5
+            Lighting.FogEnd = 1e6
+            Lighting.Ambient = Color3.fromRGB(200, 200, 200)
+            Lighting.OutdoorAmbient = Color3.fromRGB(200, 200, 200)
+            Lighting.GlobalShadows = false
+            Lighting.ExposureCompensation = 0.5
+            for _, a in ipairs(Lighting:GetChildren()) do
+                if a:IsA("Atmosphere") then
+                    if not atm[a] then atm[a] = { a.Density, a.Haze } end
+                    a.Density, a.Haze = 0, 0
+                end
+            end
+        end
+        apply()
+        local acc = 0
+        m:Add(RunService.Heartbeat:Connect(function(dt)
+            acc += dt
+            if acc >= 0.5 then acc = 0 apply() end
+        end))
+        m:Add(function()
+            for k, v in pairs(orig) do Lighting[k] = v end
+            for a, v in pairs(atm) do
+                if a.Parent then a.Density, a.Haze = v[1], v[2] end
+            end
+        end)
+    end)
 
-	khacFeature("FixLag", function(m)
-		local log, alive = {}, true
-		local seenObjs = setmetatable({}, { __mode = "k" })
-		local snap = {
-			terrainWaterWaveSize = nil,
-			terrainWaterWaveSpeed = nil,
-			terrainWaterReflectance = nil,
-			terrainWaterTransparency = nil,
-			terrainDecoration = nil,
-			meshPartDetailLevel = nil,
-			fogStart = nil,
-			fogEnd = nil,
-			brightness = nil,
-			globalShadows = nil,
-			technology = nil,
-			physicsSteppingMethod = nil,
-			maxParticles = nil,
-		}
+    khacFeature("FixLag", function(m)
+        local log, alive = {}, true
+        local seenObjs = setmetatable({}, { __mode = "k" })
+        local snap = {
+            terrainWaterWaveSize = nil,
+            terrainWaterWaveSpeed = nil,
+            terrainWaterReflectance = nil,
+            terrainWaterTransparency = nil,
+            terrainDecoration = nil,
+            meshPartDetailLevel = nil,
+            fogStart = nil,
+            fogEnd = nil,
+            brightness = nil,
+            globalShadows = nil,
+            technology = nil,
+            physicsSteppingMethod = nil,
+            maxParticles = nil,
+        }
 
-		local function recordProp(obj, prop, oldVal)
-			log[#log + 1] = { obj, prop, oldVal }
-		end
+        local function recordProp(obj, prop, oldVal)
+            log[#log + 1] = { obj, prop, oldVal }
+        end
 
-		local function applyGraphicsReductionConfig()
-			pcall(function()
-				local r = settings().Rendering
-				if snap.meshPartDetailLevel == nil and Enum.MeshPartDetailLevel then
-					snap.meshPartDetailLevel = r.MeshPartDetailLevel
-				end
-				if Enum.MeshPartDetailLevel then
-					if Enum.MeshPartDetailLevel.Disabled then
-						r.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Disabled
-					elseif Enum.MeshPartDetailLevel.Level01 then
-						r.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
-					end
-				end
-				pcall(function()
-					if snap.maxParticles == nil and r.MaxParticles ~= nil then
-						snap.maxParticles = r.MaxParticles
-						r.MaxParticles = 0
-					end
-				end)
-			end)
+        local function applyGraphicsReductionConfig()
+            pcall(function()
+                local r = settings().Rendering
+                if snap.meshPartDetailLevel == nil and Enum.MeshPartDetailLevel then
+                    snap.meshPartDetailLevel = r.MeshPartDetailLevel
+                end
+                if Enum.MeshPartDetailLevel then
+                    if Enum.MeshPartDetailLevel.Disabled then
+                        r.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Disabled
+                    elseif Enum.MeshPartDetailLevel.Level01 then
+                        r.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
+                    end
+                end
+                pcall(function()
+                    if snap.maxParticles == nil and r.MaxParticles ~= nil then
+                        snap.maxParticles = r.MaxParticles
+                        r.MaxParticles = 0
+                    end
+                end)
+            end)
 
-			pcall(function()
-				if snap.physicsSteppingMethod == nil and Enum.PhysicsSteppingMethod then
-					snap.physicsSteppingMethod = Workspace.PhysicsSteppingMethod
-					pcall(function()
-						Workspace.PhysicsSteppingMethod = Enum.PhysicsSteppingMethod.Fixed
-					end)
-				end
-			end)
+            pcall(function()
+                if snap.physicsSteppingMethod == nil and Enum.PhysicsSteppingMethod then
+                    snap.physicsSteppingMethod = Workspace.PhysicsSteppingMethod
+                    pcall(function()
+                        Workspace.PhysicsSteppingMethod = Enum.PhysicsSteppingMethod.Fixed
+                    end)
+                end
+            end)
 
-			pcall(function()
-				local terrain = Workspace:FindFirstChildOfClass("Terrain")
-				if terrain then
-					if snap.terrainWaterWaveSize == nil then snap.terrainWaterWaveSize = terrain.WaterWaveSize end
-					if snap.terrainWaterWaveSpeed == nil then snap.terrainWaterWaveSpeed = terrain.WaterWaveSpeed end
-					if snap.terrainWaterReflectance == nil then snap.terrainWaterReflectance = terrain.WaterReflectance end
-					if snap.terrainWaterTransparency == nil then snap.terrainWaterTransparency = terrain.WaterTransparency end
-					if snap.terrainDecoration == nil then snap.terrainDecoration = terrain.Decoration end
-					terrain.WaterWaveSize = 0
-					terrain.WaterWaveSpeed = 0
-					terrain.WaterReflectance = 0
-					terrain.WaterTransparency = 1
-					pcall(function() terrain.Decoration = false end)
-				end
-			end)
+            pcall(function()
+                local terrain = Workspace:FindFirstChildOfClass("Terrain")
+                if terrain then
+                    if snap.terrainWaterWaveSize == nil then snap.terrainWaterWaveSize = terrain.WaterWaveSize end
+                    if snap.terrainWaterWaveSpeed == nil then snap.terrainWaterWaveSpeed = terrain.WaterWaveSpeed end
+                    if snap.terrainWaterReflectance == nil then snap.terrainWaterReflectance = terrain.WaterReflectance end
+                    if snap.terrainWaterTransparency == nil then snap.terrainWaterTransparency = terrain.WaterTransparency end
+                    if snap.terrainDecoration == nil then snap.terrainDecoration = terrain.Decoration end
+                    terrain.WaterWaveSize = 0
+                    terrain.WaterWaveSpeed = 0
+                    terrain.WaterReflectance = 0
+                    terrain.WaterTransparency = 1
+                    pcall(function() terrain.Decoration = false end)
+                end
+            end)
 
-			pcall(function()
-				if snap.globalShadows == nil then snap.globalShadows = Lighting.GlobalShadows end
-				if snap.fogStart == nil then snap.fogStart = Lighting.FogStart end
-				if snap.fogEnd == nil then snap.fogEnd = Lighting.FogEnd end
-				if snap.brightness == nil then snap.brightness = Lighting.Brightness end
-				if snap.technology == nil then
-					pcall(function() snap.technology = Lighting.Technology end)
-				end
-				Lighting.GlobalShadows = false
-				Lighting.FogStart = 1e6
-				Lighting.FogEnd = 1e7
-				Lighting.Brightness = 1
-				pcall(function()
-					if Enum.Technology and Enum.Technology.Compatibility then
-						Lighting.Technology = Enum.Technology.Compatibility
-					end
-				end)
-				for _, child in ipairs(Lighting:GetChildren()) do
-					if child:IsA("PostEffect") or child:IsA("Atmosphere") or child:IsA("Sky") then
-						if child:IsA("PostEffect") and child.Enabled then
-							recordProp(child, "Enabled", true)
-							child.Enabled = false
-						elseif child:IsA("Atmosphere") then
-							recordProp(child, "Density", child.Density)
-							recordProp(child, "Haze", child.Haze)
-							child.Density = 0
-							child.Haze = 0
-						end
-					end
-				end
-				for _, desc in ipairs(Lighting:GetDescendants()) do
-					if desc:IsA("PostEffect") and desc.Enabled then
-						recordProp(desc, "Enabled", true)
-						desc.Enabled = false
-					end
-				end
-			end)
-		end
+            pcall(function()
+                if snap.globalShadows == nil then snap.globalShadows = Lighting.GlobalShadows end
+                if snap.fogStart == nil then snap.fogStart = Lighting.FogStart end
+                if snap.fogEnd == nil then snap.fogEnd = Lighting.FogEnd end
+                if snap.brightness == nil then snap.brightness = Lighting.Brightness end
+                if snap.technology == nil then
+                    pcall(function() snap.technology = Lighting.Technology end)
+                end
+                Lighting.GlobalShadows = false
+                Lighting.FogStart = 1e6
+                Lighting.FogEnd = 1e7
+                Lighting.Brightness = 1
+                pcall(function()
+                    if Enum.Technology and Enum.Technology.Compatibility then
+                        Lighting.Technology = Enum.Technology.Compatibility
+                    end
+                end)
+                for _, child in ipairs(Lighting:GetChildren()) do
+                    if child:IsA("PostEffect") or child:IsA("Atmosphere") or child:IsA("Sky") then
+                        if child:IsA("PostEffect") and child.Enabled then
+                            recordProp(child, "Enabled", true)
+                            child.Enabled = false
+                        elseif child:IsA("Atmosphere") then
+                            recordProp(child, "Density", child.Density)
+                            recordProp(child, "Haze", child.Haze)
+                            child.Density = 0
+                            child.Haze = 0
+                        end
+                    end
+                end
+                for _, desc in ipairs(Lighting:GetDescendants()) do
+                    if desc:IsA("PostEffect") and desc.Enabled then
+                        recordProp(desc, "Enabled", true)
+                        desc.Enabled = false
+                    end
+                end
+            end)
+        end
 
-		local function reduceObjectGraphics(o)
-			if not alive or not o or not o.Parent then return end
-			if seenObjs[o] then return end
-			seenObjs[o] = true
+        local function reduceObjectGraphics(o)
+            if not alive or not o or not o.Parent then return end
+            if seenObjs[o] then return end
+            seenObjs[o] = true
 
-			if o:IsA("ParticleEmitter") or o:IsA("Trail") or o:IsA("Beam") or o:IsA("Smoke")
-				or o:IsA("Fire") or o:IsA("Sparkles") or o:IsA("PostEffect")
-				or o:IsA("Explosion") or o:IsA("Highlight") then
-				if o.Enabled then
-					recordProp(o, "Enabled", true)
-					o.Enabled = false
-				end
-				pcall(function()
-					if o:IsA("ParticleEmitter") then
-						if o.Rate > 0 then
-							recordProp(o, "Rate", o.Rate)
-							o.Rate = 0
-						end
-						o.Lifetime = NumberRange.new(0.01, 0.01)
-					elseif o:IsA("Trail") or o:IsA("Beam") then
-						o.Lifetime = NumberRange.new(0.01, 0.01)
-					end
-				end)
-			elseif o:IsA("PointLight") or o:IsA("SpotLight") or o:IsA("SurfaceLight") then
-				if o.Enabled then
-					recordProp(o, "Enabled", true)
-					o.Enabled = false
-				end
-				pcall(function()
-					o.Shadows = false
-				end)
-			elseif o:IsA("Decal") or o:IsA("Texture") then
-				if o.Transparency ~= 1 then
-					recordProp(o, "Transparency", o.Transparency)
-					o.Transparency = 1
-				end
-			elseif o:IsA("SurfaceAppearance") then
-				pcall(function()
-					o:Destroy()
-				end)
-			elseif o:IsA("BillboardGui") or o:IsA("SurfaceGui") then
-				if o.Enabled then
-					recordProp(o, "Enabled", true)
-					o.Enabled = false
-				end
-			elseif o:IsA("MeshPart") then
-				pcall(function()
-					if o.TextureID ~= "" then
-						recordProp(o, "TextureID", o.TextureID)
-						o.TextureID = ""
-					end
-				end)
-				pcall(function()
-					if Enum.RenderFidelity and Enum.RenderFidelity.Performance and o.RenderFidelity ~= Enum.RenderFidelity.Performance then
-						recordProp(o, "RenderFidelity", o.RenderFidelity)
-						o.RenderFidelity = Enum.RenderFidelity.Performance
-					end
-				end)
-				if o.CastShadow then
-					recordProp(o, "CastShadow", true)
-					o.CastShadow = false
-				end
-				pcall(function()
-					if o.Material ~= Enum.Material.SmoothPlastic and o.Material ~= Enum.Material.Plastic then
-						recordProp(o, "Material", o.Material)
-						o.Material = Enum.Material.SmoothPlastic
-					end
-				end)
-			elseif o:IsA("UnionOperation") then
-				pcall(function()
-					if o.UsePartColor == false then
-						recordProp(o, "UsePartColor", false)
-						o.UsePartColor = true
-					end
-				end)
-				pcall(function()
-					if Enum.RenderFidelity and Enum.RenderFidelity.Performance and o.RenderFidelity ~= Enum.RenderFidelity.Performance then
-						recordProp(o, "RenderFidelity", o.RenderFidelity)
-						o.RenderFidelity = Enum.RenderFidelity.Performance
-					end
-				end)
-				if o.CastShadow then
-					recordProp(o, "CastShadow", true)
-					o.CastShadow = false
-				end
-				pcall(function()
-					if o.Material ~= Enum.Material.SmoothPlastic and o.Material ~= Enum.Material.Plastic then
-						recordProp(o, "Material", o.Material)
-						o.Material = Enum.Material.SmoothPlastic
-					end
-				end)
-			elseif o:IsA("BasePart") then
-				if o.CastShadow then
-					recordProp(o, "CastShadow", true)
-					o.CastShadow = false
-				end
-				pcall(function()
-					if o.Material ~= Enum.Material.SmoothPlastic and o.Material ~= Enum.Material.Plastic then
-						recordProp(o, "Material", o.Material)
-						o.Material = Enum.Material.SmoothPlastic
-					end
-				end)
-			end
-		end
+            if o:IsA("ParticleEmitter") or o:IsA("Trail") or o:IsA("Beam")
+                or o:IsA("Smoke") or o:IsA("Fire") or o:IsA("Sparkles")
+                or o:IsA("PostEffect") or o:IsA("Explosion") or o:IsA("Highlight") then
+                if o.Enabled then
+                    recordProp(o, "Enabled", true)
+                    o.Enabled = false
+                end
+                pcall(function()
+                    if o:IsA("ParticleEmitter") then
+                        if o.Rate > 0 then
+                            recordProp(o, "Rate", o.Rate)
+                            o.Rate = 0
+                        end
+                        o.Lifetime = NumberRange.new(0.01, 0.01)
+                    elseif o:IsA("Trail") or o:IsA("Beam") then
+                        o.Lifetime = NumberRange.new(0.01, 0.01)
+                    end
+                end)
+            elseif o:IsA("PointLight") or o:IsA("SpotLight") or o:IsA("SurfaceLight") then
+                if o.Enabled then
+                    recordProp(o, "Enabled", true)
+                    o.Enabled = false
+                end
+                pcall(function() o.Shadows = false end)
+            elseif o:IsA("Decal") or o:IsA("Texture") then
+                if o.Transparency ~= 1 then
+                    recordProp(o, "Transparency", o.Transparency)
+                    o.Transparency = 1
+                end
+            elseif o:IsA("SurfaceAppearance") then
+                pcall(function() o:Destroy() end)
+            elseif o:IsA("BillboardGui") or o:IsA("SurfaceGui") then
+                if o.Enabled then
+                    recordProp(o, "Enabled", true)
+                    o.Enabled = false
+                end
+            elseif o:IsA("MeshPart") then
+                pcall(function()
+                    if o.TextureID ~= "" then
+                        recordProp(o, "TextureID", o.TextureID)
+                        o.TextureID = ""
+                    end
+                end)
+                pcall(function()
+                    if Enum.RenderFidelity and Enum.RenderFidelity.Performance and o.RenderFidelity ~= Enum.RenderFidelity.Performance then
+                        recordProp(o, "RenderFidelity", o.RenderFidelity)
+                        o.RenderFidelity = Enum.RenderFidelity.Performance
+                    end
+                end)
+                if o.CastShadow then
+                    recordProp(o, "CastShadow", true)
+                    o.CastShadow = false
+                end
+                pcall(function()
+                    if o.Material ~= Enum.Material.SmoothPlastic and o.Material ~= Enum.Material.Plastic then
+                        recordProp(o, "Material", o.Material)
+                        o.Material = Enum.Material.SmoothPlastic
+                    end
+                end)
+            elseif o:IsA("UnionOperation") then
+                pcall(function()
+                    if o.UsePartColor == false then
+                        recordProp(o, "UsePartColor", false)
+                        o.UsePartColor = true
+                    end
+                end)
+                pcall(function()
+                    if Enum.RenderFidelity and Enum.RenderFidelity.Performance and o.RenderFidelity ~= Enum.RenderFidelity.Performance then
+                        recordProp(o, "RenderFidelity", o.RenderFidelity)
+                        o.RenderFidelity = Enum.RenderFidelity.Performance
+                    end
+                end)
+                if o.CastShadow then
+                    recordProp(o, "CastShadow", true)
+                    o.CastShadow = false
+                end
+                pcall(function()
+                    if o.Material ~= Enum.Material.SmoothPlastic and o.Material ~= Enum.Material.Plastic then
+                        recordProp(o, "Material", o.Material)
+                        o.Material = Enum.Material.SmoothPlastic
+                    end
+                end)
+            elseif o:IsA("BasePart") then
+                if o.CastShadow then
+                    recordProp(o, "CastShadow", true)
+                    o.CastShadow = false
+                end
+                pcall(function()
+                    if o.Material ~= Enum.Material.SmoothPlastic and o.Material ~= Enum.Material.Plastic then
+                        recordProp(o, "Material", o.Material)
+                        o.Material = Enum.Material.SmoothPlastic
+                    end
+                end)
+            end
+        end
 
-		local q
-		pcall(function()
-			q = settings().Rendering.QualityLevel
-			settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
-		end)
-		applyGraphicsReductionConfig()
+        local q
+        pcall(function()
+            q = settings().Rendering.QualityLevel
+            settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+        end)
+        applyGraphicsReductionConfig()
 
-		local scanQueue = {}
-		local scanIndex = 1
-		local scanningBatch = false
+        local scanQueue = {}
+        local scanIndex = 1
+        local scanningBatch = false
 
-		local function enqueueTreeScan(root)
-			if not alive or not root or not root.Parent then return end
-			for _, o in ipairs(root:GetDescendants()) do
-				if not alive then return end
-				if not seenObjs[o] then
-					scanQueue[#scanQueue + 1] = o
-				end
-			end
-			if not scanningBatch then
-				scanningBatch = true
-				task.spawn(function()
-					while alive and scanIndex <= #scanQueue do
-						local stepCount = 0
-						while alive and scanIndex <= #scanQueue and stepCount < 250 do
-							local item = scanQueue[scanIndex]
-							scanIndex += 1
-							stepCount += 1
-							reduceObjectGraphics(item)
-						end
-						if scanIndex > 4000 then
-							local rem = {}
-							for i = scanIndex, #scanQueue do
-								rem[#rem + 1] = scanQueue[i]
-							end
-							scanQueue = rem
-							scanIndex = 1
-						end
-						task.wait()
-					end
-					table.clear(scanQueue)
-					scanIndex = 1
-					scanningBatch = false
-				end)
-			end
-		end
+        local function enqueueTreeScan(root)
+            if not alive or not root or not root.Parent then return end
+            for _, o in ipairs(root:GetDescendants()) do
+                if not alive then return end
+                if not seenObjs[o] then
+                    scanQueue[#scanQueue + 1] = o
+                end
+            end
+            if not scanningBatch then
+                scanningBatch = true
+                task.spawn(function()
+                    while alive and scanIndex <= #scanQueue do
+                        local stepCount = 0
+                        while alive and scanIndex <= #scanQueue and stepCount < 250 do
+                            local item = scanQueue[scanIndex]
+                            scanIndex += 1
+                            stepCount += 1
+                            reduceObjectGraphics(item)
+                        end
+                        if scanIndex > 4000 then
+                            local rem = {}
+                            for i = scanIndex, #scanQueue do
+                                rem[#rem + 1] = scanQueue[i]
+                            end
+                            scanQueue = rem
+                            scanIndex = 1
+                        end
+                        task.wait()
+                    end
+                    table.clear(scanQueue)
+                    scanIndex = 1
+                    scanningBatch = false
+                end)
+            end
+        end
 
-		enqueueTreeScan(Workspace)
-		enqueueTreeScan(Lighting)
+        enqueueTreeScan(Workspace)
+        enqueueTreeScan(Lighting)
 
-		local watchFolders = {}
-		for _, folderName in ipairs({ "Items", "Characters", "Effects", "Debris", "Map" }) do
-			local f = Workspace:FindFirstChild(folderName)
-			if f then
-				watchFolders[#watchFolders + 1] = f
-			end
-		end
-		if #watchFolders == 0 then
-			watchFolders[1] = Workspace
-		end
+        local watchFolders = {}
+        for _, folderName in ipairs({ "Items", "Characters", "Effects", "Debris", "Map" }) do
+            local f = Workspace:FindFirstChild(folderName)
+            if f then
+                watchFolders[#watchFolders + 1] = f
+            end
+        end
+        if #watchFolders == 0 then
+            watchFolders[1] = Workspace
+        end
 
-		for _, wf in ipairs(watchFolders) do
-			m:Add(wf.DescendantAdded:Connect(function(desc)
-				if alive then
-					reduceObjectGraphics(desc)
-				end
-			end))
-		end
-		m:Add(Lighting.DescendantAdded:Connect(function(desc)
-			if alive then
-				reduceObjectGraphics(desc)
-			end
-		end))
+        for _, wf in ipairs(watchFolders) do
+            m:Add(wf.DescendantAdded:Connect(function(desc)
+                if alive then
+                    reduceObjectGraphics(desc)
+                end
+            end))
+        end
+        m:Add(Lighting.DescendantAdded:Connect(function(desc)
+            if alive then
+                reduceObjectGraphics(desc)
+            end
+        end))
 
-		local recheckAcc = 0
-		m:Add(RunService.Heartbeat:Connect(function(dt)
-			if not alive then return end
-			recheckAcc += dt
-			if recheckAcc >= 4 then
-				recheckAcc = 0
-				pcall(function()
-					settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
-					if Lighting.GlobalShadows then
-						Lighting.GlobalShadows = false
-					end
-				end)
-			end
-		end))
+        local recheckAcc = 0
+        m:Add(RunService.Heartbeat:Connect(function(dt)
+            if not alive then return end
+            recheckAcc += dt
+            if recheckAcc >= 4 then
+                recheckAcc = 0
+                pcall(function()
+                    settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+                    if Lighting.GlobalShadows then
+                        Lighting.GlobalShadows = false
+                    end
+                end)
+            end
+        end))
 
-		m:Add(function()
-			alive = false
-			table.clear(scanQueue)
-			table.clear(seenObjs)
-			for i = #log, 1, -1 do
-				local r = log[i]
-				if r[1] and r[1].Parent then
-					pcall(function() r[1][r[2]] = r[3] end)
-				end
-			end
-			table.clear(log)
-			if q then pcall(function() settings().Rendering.QualityLevel = q end) end
-			pcall(function()
-				local r = settings().Rendering
-				if snap.meshPartDetailLevel ~= nil then r.MeshPartDetailLevel = snap.meshPartDetailLevel end
-				if snap.maxParticles ~= nil then r.MaxParticles = snap.maxParticles end
-			end)
-			pcall(function()
-				if snap.physicsSteppingMethod ~= nil then
-					pcall(function() Workspace.PhysicsSteppingMethod = snap.physicsSteppingMethod end)
-				end
-			end)
-			pcall(function()
-				if snap.globalShadows ~= nil then Lighting.GlobalShadows = snap.globalShadows end
-				if snap.fogStart ~= nil then Lighting.FogStart = snap.fogStart end
-				if snap.fogEnd ~= nil then Lighting.FogEnd = snap.fogEnd end
-				if snap.brightness ~= nil then Lighting.Brightness = snap.brightness end
-				if snap.technology ~= nil then
-					pcall(function() Lighting.Technology = snap.technology end)
-				end
-			end)
-			pcall(function()
-				local terrain = Workspace:FindFirstChildOfClass("Terrain")
-				if terrain then
-					if snap.terrainWaterWaveSize ~= nil then terrain.WaterWaveSize = snap.terrainWaterWaveSize end
-					if snap.terrainWaterWaveSpeed ~= nil then terrain.WaterWaveSpeed = snap.terrainWaterWaveSpeed end
-					if snap.terrainWaterReflectance ~= nil then terrain.WaterReflectance = snap.terrainWaterReflectance end
-					if snap.terrainWaterTransparency ~= nil then terrain.WaterTransparency = snap.terrainWaterTransparency end
-					if snap.terrainDecoration ~= nil then pcall(function() terrain.Decoration = snap.terrainDecoration end) end
-				end
-			end)
-		end)
-	end)
+        m:Add(function()
+            alive = false
+            table.clear(scanQueue)
+            table.clear(seenObjs)
+            for i = #log, 1, -1 do
+                local r = log[i]
+                if r[1] and r[1].Parent then
+                    pcall(function() r[1][r[2]] = r[3] end)
+                end
+            end
+            table.clear(log)
+            if q then
+                pcall(function() settings().Rendering.QualityLevel = q end)
+            end
+            pcall(function()
+                local r = settings().Rendering
+                if snap.meshPartDetailLevel ~= nil then r.MeshPartDetailLevel = snap.meshPartDetailLevel end
+                if snap.maxParticles ~= nil then r.MaxParticles = snap.maxParticles end
+            end)
+            pcall(function()
+                if snap.physicsSteppingMethod ~= nil then
+                    pcall(function() Workspace.PhysicsSteppingMethod = snap.physicsSteppingMethod end)
+                end
+            end)
+            pcall(function()
+                if snap.globalShadows ~= nil then Lighting.GlobalShadows = snap.globalShadows end
+                if snap.fogStart ~= nil then Lighting.FogStart = snap.fogStart end
+                if snap.fogEnd ~= nil then Lighting.FogEnd = snap.fogEnd end
+                if snap.brightness ~= nil then Lighting.Brightness = snap.brightness end
+                if snap.technology ~= nil then pcall(function() Lighting.Technology = snap.technology end) end
+            end)
+            pcall(function()
+                local terrain = Workspace:FindFirstChildOfClass("Terrain")
+                if terrain then
+                    if snap.terrainWaterWaveSize ~= nil then terrain.WaterWaveSize = snap.terrainWaterWaveSize end
+                    if snap.terrainWaterWaveSpeed ~= nil then terrain.WaterWaveSpeed = snap.terrainWaterWaveSpeed end
+                    if snap.terrainWaterReflectance ~= nil then terrain.WaterReflectance = snap.terrainWaterReflectance end
+                    if snap.terrainWaterTransparency ~= nil then terrain.WaterTransparency = snap.terrainWaterTransparency end
+                    if snap.terrainDecoration ~= nil then pcall(function() terrain.Decoration = snap.terrainDecoration end) end
+                end
+            end)
+        end)
+    end)
 
-	khacFeature("PlayerBarrier", function(m)
-		local folder = m:Add(khacNew("Folder", { Name = "DbgBarrier" }, Workspace))
-		local walls = {}
-		for i = 1, 6 do
-			walls[i] = khacNew("Part", {
-				Anchored = true, CanCollide = true, CanQuery = false, CanTouch = false,
-				CastShadow = false, Transparency = 1, Size = Vector3.one,
-			}, folder)
-		end
-		local touchSnap = {}
-		local function restoreModel(model)
-			local sn = touchSnap[model]
-			if not sn then return end
-			touchSnap[model] = nil
-			for part, v in pairs(sn) do
-				if part.Parent then part.CanTouch = v end
-			end
-		end
-		local _, _, h0 = khacMe()
-		local last = h0 and h0.Health
+    khacFeature("PlayerBarrier", function(m)
+        local folder = m:Add(khacNew("Folder", { Name = "DbgBarrier" }, Workspace))
+        local walls = {}
+        for i = 1, 6 do
+            walls[i] = khacNew("Part", {
+                Anchored = true, CanCollide = true, CanQuery = false,
+                CanTouch = false, CastShadow = false, Transparency = 1, Size = Vector3.one,
+            }, folder)
+        end
+        local touchSnap = {}
+        local function restoreModel(model)
+            local sn = touchSnap[model]
+            if not sn then return end
+            touchSnap[model] = nil
+            for part, v in pairs(sn) do
+                if part.Parent then part.CanTouch = v end
+            end
+        end
+        local _, _, h0 = khacMe()
+        local last = h0 and h0.Health
 
-		m:Add(RunService.Heartbeat:Connect(function()
-			local _, hrp, h = khacMe()
-			if not hrp then return end
-			local sz, t, pos = KhacState.Cfg.BarrierSize, 1, hrp.Position
-			local o = sz / 2
-			local defs = {
-				{ Vector3.new(o, 0, 0), Vector3.new(t, sz, sz) }, { Vector3.new(-o, 0, 0), Vector3.new(t, sz, sz) },
-				{ Vector3.new(0, o, 0), Vector3.new(sz, t, sz) }, { Vector3.new(0, -o, 0), Vector3.new(sz, t, sz) },
-				{ Vector3.new(0, 0, o), Vector3.new(sz, sz, t) }, { Vector3.new(0, 0, -o), Vector3.new(sz, sz, t) },
-			}
-			for i, d in ipairs(defs) do
-				walls[i].Size = d[2]
-				walls[i].CFrame = CFrame.new(pos + d[1])
-			end
-			if h then
-				if last and h.Health < last then h.Health = last else last = h.Health end
-			end
-		end))
+        m:Add(RunService.Heartbeat:Connect(function()
+            local _, hrp, h = khacMe()
+            if not hrp then return end
+            local sz, t, pos = KhacState.Cfg.BarrierSize, 1, hrp.Position
+            local o = sz / 2
+            local defs = {
+                { Vector3.new(o, 0, 0), Vector3.new(t, sz, sz) },
+                { Vector3.new(-o, 0, 0), Vector3.new(t, sz, sz) },
+                { Vector3.new(0, o, 0), Vector3.new(sz, t, sz) },
+                { Vector3.new(0, -o, 0), Vector3.new(sz, t, sz) },
+                { Vector3.new(0, 0, o), Vector3.new(sz, sz, t) },
+                { Vector3.new(0, 0, -o), Vector3.new(sz, sz, t) },
+            }
+            for i, d in ipairs(defs) do
+                walls[i].Size = d[2]
+                walls[i].CFrame = CFrame.new(pos + d[1])
+            end
+            if h then
+                if last and h.Health < last then h.Health = last else last = h.Health end
+            end
+        end))
 
-		local acc = 0
-		m:Add(RunService.Heartbeat:Connect(function(dt)
-			acc += dt
-			if acc < 0.3 then return end
-			acc = 0
-			local near, mobs = {}, {}
-			local _, hrp = khacMe()
-			local charsFolder = Workspace:FindFirstChild("Characters")
-			if hrp and charsFolder then
-				for _, model in ipairs(charsFolder:GetChildren()) do
-					if model:IsA("Model") and model ~= LocalPlayer.Character then
-						local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
-						if root and root:IsA("BasePart") then
-							local dist = (root.Position - hrp.Position).Magnitude
-							if dist <= KhacState.Cfg.BarrierSize + 15 then
-								local entry = { model = model, dist = dist }
-								near[model] = true
-								mobs[#mobs + 1] = entry
-								if not touchSnap[model] then
-									local sn = {}
-									for _, part in ipairs(model:GetDescendants()) do
-										if part:IsA("BasePart") then
-											sn[part] = part.CanTouch
-											part.CanTouch = false
-										end
-									end
-									touchSnap[model] = sn
-								end
-							end
-						end
-					end
-				end
-			end
-			for model in pairs(touchSnap) do
-				if not near[model] then restoreModel(model) end
-			end
-			local _, _, h = khacMe()
-			pcall(KhacCombat.BlockDamageHook, h, mobs)
-		end))
-		m:Add(function()
-			for model in pairs(touchSnap) do restoreModel(model) end
-		end)
-	end)
+        local acc = 0
+        m:Add(RunService.Heartbeat:Connect(function(dt)
+            acc += dt
+            if acc < 0.3 then return end
+            acc = 0
+            local near, mobs = {}, {}
+            local _, hrp = khacMe()
+            local charsFolder = Workspace:FindFirstChild("Characters")
+            if hrp and charsFolder then
+                for _, model in ipairs(charsFolder:GetChildren()) do
+                    if model:IsA("Model") and model ~= LocalPlayer.Character then
+                        local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+                        if root and root:IsA("BasePart") then
+                            local dist = (root.Position - hrp.Position).Magnitude
+                            if dist <= KhacState.Cfg.BarrierSize + 15 then
+                                local entry = { model = model, dist = dist }
+                                near[model] = true
+                                mobs[#mobs + 1] = entry
+                                if not touchSnap[model] then
+                                    local sn = {}
+                                    for _, part in ipairs(model:GetDescendants()) do
+                                        if part:IsA("BasePart") then
+                                            sn[part] = part.CanTouch
+                                            part.CanTouch = false
+                                        end
+                                    end
+                                    touchSnap[model] = sn
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            for model in pairs(touchSnap) do
+                if not near[model] then restoreModel(model) end
+            end
+            local _, _, h = khacMe()
+            pcall(KhacCombat.BlockDamageHook, h, mobs)
+        end))
+        m:Add(function()
+            for model in pairs(touchSnap) do restoreModel(model) end
+        end)
+    end)
 
-	local khacCharFlags = { "Speed", "FlyAir", "FlyDron", "FlyDown", "NoClip", "JumpingAir", "PlayerBarrier" }
-	root:Add(LocalPlayer.CharacterAdded:Connect(function(char)
-		KhacNoClip.snap = {}
-		KhacState.Snap.fly_ps_FlyAir = nil
-		KhacState.Snap.fly_ps_FlyDron = nil
-		KhacState.Snap.fly_ps_FlyDown = nil
-		char:WaitForChild("HumanoidRootPart", 10)
-		char:WaitForChild("Humanoid", 10)
-		task.wait(0.3)
-		for _, f in ipairs(khacCharFlags) do
-			if KhacState:Get(f) then
-				KhacState:Set(f, false)
-				KhacState:Set(f, true)
-			end
-		end
-	end))
+    local khacCharFlags = { "Speed", "FlyAir", "FlyDron", "FlyDown", "NoClip", "JumpingAir", "PlayerBarrier" }
+    root:Add(LocalPlayer.CharacterAdded:Connect(function(char)
+        KhacNoClip.snap = {}
+        KhacState.Snap.fly_ps_FlyAir = nil
+        KhacState.Snap.fly_ps_FlyDron = nil
+        KhacState.Snap.fly_ps_FlyDown = nil
+        char:WaitForChild("HumanoidRootPart", 10)
+        char:WaitForChild("Humanoid", 10)
+        task.wait(0.3)
+        for _, f in ipairs(khacCharFlags) do
+            if KhacState:Get(f) then
+                KhacState:Set(f, false)
+                KhacState:Set(f, true)
+            end
+        end
+    end))
 end
 
 KhacTab.PageDef = {
-	"Khác",
-	{
-		{ "t", "Player Barrier", "PlayerBarrier" },
-		{ "s", "Barrier - Kích thước", "BarrierSize" },
-		{ "t", "Fly Down", "FlyDown" },
-		{ "s", "Fly Down - Độ sâu", "DownDepth" },
-		{ "t", "Fly Dron", "FlyDron" },
-		{ "s", "Fly Dron - Độ cao", "DroneHeight" },
-		{ "t", "No Clip", "NoClip" },
-		{ "t", "Fly Air", "FlyAir" },
-		{ "s", "Fly Speed", "FlySpeed" },
-		{ "t", "Speed", "Speed" },
-		{ "s", "Speed - WalkSpeed", "WalkSpeed" },
-		{ "t", "Jumping Air", "JumpingAir" },
-		{ "t", "Night Vision", "NightVision" },
-		{ "t", "Fix Lag", "FixLag" },
-	},
+    "Khác",
+    {
+        { "t", "Player Barrier", "PlayerBarrier" },
+        { "s", "Barrier - Kích thước", "BarrierSize" },
+        { "t", "Fly Down", "FlyDown" },
+        { "s", "Fly Down - Độ sâu", "DownDepth" },
+        { "t", "Fly Dron", "FlyDron" },
+        { "s", "Fly Dron - Độ cao", "DroneHeight" },
+        { "t", "No Clip", "NoClip" },
+        { "t", "Fly Air", "FlyAir" },
+        { "s", "Fly Speed", "FlySpeed" },
+        { "t", "Speed", "Speed" },
+        { "s", "Speed - WalkSpeed", "WalkSpeed" },
+        { "t", "Jumping Air", "JumpingAir" },
+        { "t", "Night Vision", "NightVision" },
+        { "t", "Fix Lag", "FixLag" },
+    },
 }
 
 local khacRootMaid = KhacMaid.new()
@@ -3861,288 +4080,146 @@ KhacTab:Init(khacRootMaid)
 safeCall(Tabs.Khac, "Section", { Title = "Tiện Ích & Di Chuyển (Độc Lập)" })
 
 for _, item in ipairs(KhacTab.PageDef[2]) do
-	local kind = item[1]
-	local label = item[2]
-	local key = item[3]
-	if kind == "t" then
-		safeCall(Tabs.Khac, "Toggle", {
-			Title = label,
-			Default = KhacState:Get(key),
-			Callback = function(state)
-				KhacState:Set(key, state); refreshAllFloatingButtons()
-			end
-		})
-	elseif kind == "s" then
-		local rng = KhacState.Range[key]
-		local minVal = rng and rng[1] or 1
-		local maxVal = rng and rng[2] or 300
-		local stepVal = rng and rng[3] or 1
-		local defVal = KhacState.Cfg[key] or minVal
-		safeCall(Tabs.Khac, "Slider", {
-			Title = label,
-			Value = { Min = minVal, Max = maxVal, Default = defVal },
-			Step = stepVal,
-			Callback = function(val)
-				KhacState:SetCfg(key, tonumber(val) or defVal)
-			end
-		})
-	end
+    local kind = item[1]
+    local label = item[2]
+    local key = item[3]
+    if kind == "t" then
+        safeCall(Tabs.Khac, "Toggle", {
+            Title = label,
+            Default = KhacState:Get(key),
+            Callback = function(state) KhacState:Set(key, state); refreshAllFloatingButtons() end
+        })
+    elseif kind == "s" then
+        local rng = KhacState.Range[key]
+        local minVal = rng and rng[1] or 1
+        local maxVal = rng and rng[2] or 300
+        local stepVal = rng and rng[3] or 1
+        local defVal = KhacState.Cfg[key] or minVal
+        safeCall(Tabs.Khac, "Slider", {
+            Title = label,
+            Value = { Min = minVal, Max = maxVal, Default = defVal },
+            Step = stepVal,
+            Callback = function(val) KhacState:SetCfg(key, tonumber(val) or defVal) end
+        })
+    end
 end
 
 -- =========================================================
 -- ĐĂNG KÝ NÚT NỔI & TAB ON/OFF CHO CÁC CHỨC NĂNG CÒN LẠI
 -- =========================================================
 local floatDefinitions = {
-    {
-        id = "KillAura",
-        label = "Kill Aura",
-        defaultPos = UDim2.fromOffset(215, 20),
-        getState = function() return getgenv().KillAuraActive == true end,
-        setState = function(state) setKillAura(state == true) end
-    },
-    {
-        id = "TreeKillAura",
-        label = "Kill Aura Cây",
-        defaultPos = UDim2.fromOffset(215, 370),
-        getState = function() return getgenv().TreeKillAuraActive == true end,
-        setState = function(state) setTreeKillAura(state == true) end
-    },
-    {
-        id = "NpcGodMode",
-        label = "Godmode NPC",
-        defaultPos = UDim2.fromOffset(350, 20),
-        getState = isNpcGodModeActive,
-        setState = function(st) setNpcGodMode(st, true) end
-    },
-    {
-        id = "AllModIm",
-        label = "All Mod Im",
-        defaultPos = UDim2.fromOffset(485, 420),
-        getState = function() return getgenv().AllModImActive == true end,
-        setState = function(state) setAllModImState(state == true) end
-    },
-    {
-        id = "AutoPlantSaplings",
-        label = "Trồng Cây Non",
-        defaultPos = UDim2.fromOffset(485, 20),
-        getState = function() return getgenv().AutoPlantSaplings == true end,
-        setState = function(state) getgenv().AutoPlantSaplings = (state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "AutoFuelCampfire",
-        label = "Châm Lửa Trại",
-        defaultPos = UDim2.fromOffset(215, 70),
-        getState = function() return getgenv().AutoFuelCampfireOn == true end,
-        setState = function(state) getgenv().AutoFuelCampfireOn = (state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "AutoWoodCompress",
-        label = "Nén Vật Phẩm",
-        defaultPos = UDim2.fromOffset(350, 70),
-        getState = function() return getgenv().AutoWoodCompressOn == true end,
-        setState = function(state) getgenv().AutoWoodCompressOn = (state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "AutoConsume",
-        label = "Ăn Uống",
-        defaultPos = UDim2.fromOffset(350, 270),
-        getState = function() return AUTO_CONSUME_ENABLED end,
-        setState = function(state) AUTO_CONSUME_ENABLED = (state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "AutoCollect",
-        label = "Nhặt Đồ",
-        defaultPos = UDim2.fromOffset(485, 270),
-        getState = function() return AUTO_COLLECT_ENABLED end,
-        setState = function(state) if state then startAutoCollect() else stopAutoCollect() end; refreshAllFloatingButtons() end
-    },
-    {
-        id = "AutoRevivePlayers",
-        label = "Cứu Người Khác",
-        defaultPos = UDim2.fromOffset(350, 370),
-        getState = function() return getgenv().AutoRevivePlayersActive == true end,
-        setState = function(state) setAutoRevivePlayers(state == true) end
-    },
-    {
-        id = "AutoOpenChests",
-        label = "Mở Rương",
-        defaultPos = UDim2.fromOffset(215, 220),
-        getState = function() return getgenv().AutoOpenChests == true end,
-        setState = function(state)
-            getgenv().AutoOpenChests = (state == true)
-            refreshAllFloatingButtons()
-        end
-    },
-    {
-        id = "AutoClearFog",
-        label = "Xoá Sương Mù",
-        defaultPos = UDim2.fromOffset(485, 520),
-        getState = function() return getgenv().AutoClearFogFullMap == true end,
-        setState = function(state) setAutoClearFogFullMap(state == true) end
-    },
-    {
-        id = "AutoTakeDiamonds",
-        label = "Lấy Kim Cương",
-        defaultPos = UDim2.fromOffset(485, 470),
-        getState = function() return getgenv().AutoTakeDiamondsActive == true end,
-        setState = function(state) setAutoTakeDiamonds(state == true) end
-    },
-    {
-        id = "AutoDays",
-        label = "Cày Ngày",
-        defaultPos = UDim2.fromOffset(485, 120),
-        getState = function() return autoDaysActive end,
-        setState = function(state)
-            setAutoDaysState(state == true)
-        end
-    },
-    {
-        id = "AutoCook",
-        label = "Nướng Đồ",
-        defaultPos = UDim2.fromOffset(485, 170),
-        getState = function() return getgenv().AutoDaysAutoCookEnabled == true end,
-        setState = function(state) getgenv().AutoDaysAutoCookEnabled = (state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "HitboxWolf",
-        label = "Hitbox Sói",
-        defaultPos = UDim2.fromOffset(215, 120),
-        getState = function() return hitboxSettings.Wolf == true end,
-        setState = function(state) hitboxSettings.Wolf = (state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "HitboxBunny",
-        label = "Hitbox Thỏ",
-        defaultPos = UDim2.fromOffset(350, 120),
-        getState = function() return hitboxSettings.Bunny == true end,
-        setState = function(state) hitboxSettings.Bunny = (state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "HitboxCultist",
-        label = "Hitbox Giáo Đồ",
-        defaultPos = UDim2.fromOffset(215, 170),
-        getState = function() return hitboxSettings.Cultist == true end,
-        setState = function(state) hitboxSettings.Cultist = (state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "HitboxCrossbowCultist",
-        label = "Hitbox Giáo Đồ Nỏ",
-        defaultPos = UDim2.fromOffset(485, 370),
-        getState = function() return hitboxSettings.CrossbowCultist == true end,
-        setState = function(state) hitboxSettings.CrossbowCultist = (state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "HitboxBear",
-        label = "Hitbox Gấu",
-        defaultPos = UDim2.fromOffset(350, 170),
-        getState = function() return hitboxSettings.Bear == true end,
-        setState = function(state) hitboxSettings.Bear = (state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "HitboxPolarBear",
-        label = "Hitbox Gấu Bắc Cực",
-        defaultPos = UDim2.fromOffset(215, 220),
-        getState = function() return hitboxSettings.PolarBear == true end,
-        setState = function(state) hitboxSettings.PolarBear = (state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "HitboxArcticFox",
-        label = "Hitbox Cáo Tuyết",
-        defaultPos = UDim2.fromOffset(350, 220),
-        getState = function() return hitboxSettings.ArcticFox == true end,
-        setState = function(state) hitboxSettings.ArcticFox = (state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "HitboxMammoth",
-        label = "Hitbox Ma Mút",
-        defaultPos = UDim2.fromOffset(215, 270),
-        getState = function() return hitboxSettings.Mammoth == true end,
-        setState = function(state) hitboxSettings.Mammoth = (state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "HitboxAlien",
-        label = "Hitbox Hành Tinh",
-        defaultPos = UDim2.fromOffset(215, 320),
-        getState = function() return hitboxSettings.Alien == true end,
-        setState = function(state) hitboxSettings.Alien = (state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "HitboxAlienElite",
-        label = "Hitbox Tinh Anh",
-        defaultPos = UDim2.fromOffset(350, 320),
-        getState = function() return hitboxSettings.AlienElite == true end,
-        setState = function(state) hitboxSettings.AlienElite = (state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "HitboxShow",
-        label = "Khung Hitbox",
-        defaultPos = UDim2.fromOffset(485, 320),
-        getState = function() return hitboxSettings.Show == true end,
-        setState = function(state) hitboxSettings.Show = (state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "PlayerBarrier",
-        label = "Player Barrier",
-        defaultPos = UDim2.fromOffset(620, 20),
-        getState = function() return KhacState:Get("PlayerBarrier") end,
-        setState = function(state) KhacState:Set("PlayerBarrier", state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "FlyDown",
-        label = "Fly Down",
-        defaultPos = UDim2.fromOffset(620, 70),
-        getState = function() return KhacState:Get("FlyDown") end,
-        setState = function(state) KhacState:Set("FlyDown", state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "FlyDron",
-        label = "Fly Dron",
-        defaultPos = UDim2.fromOffset(620, 120),
-        getState = function() return KhacState:Get("FlyDron") end,
-        setState = function(state) KhacState:Set("FlyDron", state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "NoClip",
-        label = "No Clip",
-        defaultPos = UDim2.fromOffset(620, 170),
-        getState = function() return KhacState:Get("NoClip") end,
-        setState = function(state) KhacState:Set("NoClip", state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "FlyAir",
-        label = "Fly Air",
-        defaultPos = UDim2.fromOffset(620, 220),
-        getState = function() return KhacState:Get("FlyAir") end,
-        setState = function(state) KhacState:Set("FlyAir", state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "Speed",
-        label = "Speed",
-        defaultPos = UDim2.fromOffset(620, 270),
-        getState = function() return KhacState:Get("Speed") end,
-        setState = function(state) KhacState:Set("Speed", state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "JumpingAir",
-        label = "Jumping Air",
-        defaultPos = UDim2.fromOffset(620, 320),
-        getState = function() return KhacState:Get("JumpingAir") end,
-        setState = function(state) KhacState:Set("JumpingAir", state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "NightVision",
-        label = "Night Vision",
-        defaultPos = UDim2.fromOffset(755, 20),
-        getState = function() return KhacState:Get("NightVision") end,
-        setState = function(state) KhacState:Set("NightVision", state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "FixLag",
-        label = "Fix Lag",
-        defaultPos = UDim2.fromOffset(755, 70),
-        getState = function() return KhacState:Get("FixLag") end,
-        setState = function(state) KhacState:Set("FixLag", state == true); refreshAllFloatingButtons() end
-    },
+    -- Main
+    { id = "KillAura", label = "Kill Aura", defaultPos = UDim2.fromOffset(215, 20),
+      getState = function() return getgenv().KillAuraActive == true end,
+      setState = function(state) setKillAura(state == true) end },
+    { id = "TreeKillAura", label = "Kill Aura Cây", defaultPos = UDim2.fromOffset(215, 370),
+      getState = function() return getgenv().TreeKillAuraActive == true end,
+      setState = function(state) setTreeKillAura(state == true) end },
+    { id = "NpcGodMode", label = "Godmode NPC", defaultPos = UDim2.fromOffset(350, 20),
+      getState = isNpcGodModeActive,
+      setState = function(st) setNpcGodMode(st, true) end },
+    { id = "AllModIm", label = "All Mod Im", defaultPos = UDim2.fromOffset(485, 420),
+      getState = function() return getgenv().AllModImActive == true end,
+      setState = function(state) setAllModImState(state == true) end },
+    { id = "AutoPlantSaplings", label = "Trồng Cây Non", defaultPos = UDim2.fromOffset(485, 20),
+      getState = function() return getgenv().AutoPlantSaplings == true end,
+      setState = function(state) getgenv().AutoPlantSaplings = (state == true); refreshAllFloatingButtons() end },
+    { id = "AutoFuelCampfire", label = "Châm Lửa Trại", defaultPos = UDim2.fromOffset(215, 70),
+      getState = function() return getgenv().AutoFuelCampfireOn == true end,
+      setState = function(state) getgenv().AutoFuelCampfireOn = (state == true); refreshAllFloatingButtons() end },
+    { id = "AutoWoodCompress", label = "Nén Vật Phẩm", defaultPos = UDim2.fromOffset(350, 70),
+      getState = function() return getgenv().AutoWoodCompressOn == true end,
+      setState = function(state) getgenv().AutoWoodCompressOn = (state == true); refreshAllFloatingButtons() end },
+    { id = "AutoConsume", label = "Ăn Uống", defaultPos = UDim2.fromOffset(350, 270),
+      getState = function() return AUTO_CONSUME_ENABLED end,
+      setState = function(state) AUTO_CONSUME_ENABLED = (state == true); refreshAllFloatingButtons() end },
+    { id = "AutoCollect", label = "Nhặt Đồ", defaultPos = UDim2.fromOffset(485, 270),
+      getState = function() return AUTO_COLLECT_ENABLED end,
+      setState = function(state) if state then startAutoCollect() else stopAutoCollect() end; refreshAllFloatingButtons() end },
+    { id = "AutoRevivePlayers", label = "Cứu Người Khác", defaultPos = UDim2.fromOffset(350, 370),
+      getState = function() return getgenv().AutoRevivePlayersActive == true end,
+      setState = function(state) setAutoRevivePlayers(state == true) end },
+    { id = "AutoOpenChests", label = "Mở Rương", defaultPos = UDim2.fromOffset(215, 220),
+      getState = function() return getgenv().AutoOpenChests == true end,
+      setState = function(state) getgenv().AutoOpenChests = (state == true) refreshAllFloatingButtons() end },
+    { id = "AutoClearFog", label = "Xoá Sương Mù", defaultPos = UDim2.fromOffset(485, 520),
+      getState = function() return getgenv().AutoClearFogFullMap == true end,
+      setState = function(state) setAutoClearFogFullMap(state == true) end },
+    { id = "AutoTakeDiamonds", label = "Lấy Kim Cương", defaultPos = UDim2.fromOffset(485, 470),
+      getState = function() return getgenv().AutoTakeDiamondsActive == true end,
+      setState = function(state) setAutoTakeDiamonds(state == true) end },
+
+    -- Auto Farm
+    { id = "AutoDays", label = "Cày Ngày", defaultPos = UDim2.fromOffset(485, 120),
+      getState = function() return autoDaysActive end,
+      setState = function(state) setAutoDaysState(state == true) end },
+    { id = "AutoCook", label = "Nướng Đồ", defaultPos = UDim2.fromOffset(485, 170),
+      getState = function() return getgenv().AutoDaysAutoCookEnabled == true end,
+      setState = function(state) getgenv().AutoDaysAutoCookEnabled = (state == true); refreshAllFloatingButtons() end },
+
+    -- Hitbox Model
+    { id = "HitboxWolf", label = "Hitbox Sói", defaultPos = UDim2.fromOffset(215, 120),
+      getState = function() return hitboxSettings.Wolf == true end,
+      setState = function(state) hitboxSettings.Wolf = (state == true); refreshAllFloatingButtons() end },
+    { id = "HitboxBunny", label = "Hitbox Thỏ", defaultPos = UDim2.fromOffset(350, 120),
+      getState = function() return hitboxSettings.Bunny == true end,
+      setState = function(state) hitboxSettings.Bunny = (state == true); refreshAllFloatingButtons() end },
+    { id = "HitboxCultist", label = "Hitbox Giáo Đồ", defaultPos = UDim2.fromOffset(215, 170),
+      getState = function() return hitboxSettings.Cultist == true end,
+      setState = function(state) hitboxSettings.Cultist = (state == true); refreshAllFloatingButtons() end },
+    { id = "HitboxCrossbowCultist", label = "Hitbox Giáo Đồ Nỏ", defaultPos = UDim2.fromOffset(485, 370),
+      getState = function() return hitboxSettings.CrossbowCultist == true end,
+      setState = function(state) hitboxSettings.CrossbowCultist = (state == true); refreshAllFloatingButtons() end },
+    { id = "HitboxBear", label = "Hitbox Gấu", defaultPos = UDim2.fromOffset(350, 170),
+      getState = function() return hitboxSettings.Bear == true end,
+      setState = function(state) hitboxSettings.Bear = (state == true); refreshAllFloatingButtons() end },
+    { id = "HitboxPolarBear", label = "Hitbox Gấu Bắc Cực", defaultPos = UDim2.fromOffset(215, 220),
+      getState = function() return hitboxSettings.PolarBear == true end,
+      setState = function(state) hitboxSettings.PolarBear = (state == true); refreshAllFloatingButtons() end },
+    { id = "HitboxArcticFox", label = "Hitbox Cáo Tuyết", defaultPos = UDim2.fromOffset(350, 220),
+      getState = function() return hitboxSettings.ArcticFox == true end,
+      setState = function(state) hitboxSettings.ArcticFox = (state == true); refreshAllFloatingButtons() end },
+    { id = "HitboxMammoth", label = "Hitbox Ma Mút", defaultPos = UDim2.fromOffset(215, 270),
+      getState = function() return hitboxSettings.Mammoth == true end,
+      setState = function(state) hitboxSettings.Mammoth = (state == true); refreshAllFloatingButtons() end },
+    { id = "HitboxAlien", label = "Hitbox Hành Tinh", defaultPos = UDim2.fromOffset(215, 320),
+      getState = function() return hitboxSettings.Alien == true end,
+      setState = function(state) hitboxSettings.Alien = (state == true); refreshAllFloatingButtons() end },
+    { id = "HitboxAlienElite", label = "Hitbox Tinh Anh", defaultPos = UDim2.fromOffset(350, 320),
+      getState = function() return hitboxSettings.AlienElite == true end,
+      setState = function(state) hitboxSettings.AlienElite = (state == true); refreshAllFloatingButtons() end },
+    { id = "HitboxShow", label = "Khung Hitbox", defaultPos = UDim2.fromOffset(485, 320),
+      getState = function() return hitboxSettings.Show == true end,
+      setState = function(state) hitboxSettings.Show = (state == true); refreshAllFloatingButtons() end },
+
+    -- Tab Khác
+    { id = "PlayerBarrier", label = "Player Barrier", defaultPos = UDim2.fromOffset(620, 20),
+      getState = function() return KhacState:Get("PlayerBarrier") end,
+      setState = function(state) KhacState:Set("PlayerBarrier", state == true); refreshAllFloatingButtons() end },
+    { id = "FlyDown", label = "Fly Down", defaultPos = UDim2.fromOffset(620, 70),
+      getState = function() return KhacState:Get("FlyDown") end,
+      setState = function(state) KhacState:Set("FlyDown", state == true); refreshAllFloatingButtons() end },
+    { id = "FlyDron", label = "Fly Dron", defaultPos = UDim2.fromOffset(620, 120),
+      getState = function() return KhacState:Get("FlyDron") end,
+      setState = function(state) KhacState:Set("FlyDron", state == true); refreshAllFloatingButtons() end },
+    { id = "NoClip", label = "No Clip", defaultPos = UDim2.fromOffset(620, 170),
+      getState = function() return KhacState:Get("NoClip") end,
+      setState = function(state) KhacState:Set("NoClip", state == true); refreshAllFloatingButtons() end },
+    { id = "FlyAir", label = "Fly Air", defaultPos = UDim2.fromOffset(620, 220),
+      getState = function() return KhacState:Get("FlyAir") end,
+      setState = function(state) KhacState:Set("FlyAir", state == true); refreshAllFloatingButtons() end },
+    { id = "Speed", label = "Speed", defaultPos = UDim2.fromOffset(620, 270),
+      getState = function() return KhacState:Get("Speed") end,
+      setState = function(state) KhacState:Set("Speed", state == true); refreshAllFloatingButtons() end },
+    { id = "JumpingAir", label = "Jumping Air", defaultPos = UDim2.fromOffset(620, 320),
+      getState = function() return KhacState:Get("JumpingAir") end,
+      setState = function(state) KhacState:Set("JumpingAir", state == true); refreshAllFloatingButtons() end },
+    { id = "NightVision", label = "Night Vision", defaultPos = UDim2.fromOffset(755, 20),
+      getState = function() return KhacState:Get("NightVision") end,
+      setState = function(state) KhacState:Set("NightVision", state == true); refreshAllFloatingButtons() end },
+    { id = "FixLag", label = "Fix Lag", defaultPos = UDim2.fromOffset(755, 70),
+      getState = function() return KhacState:Get("FixLag") end,
+      setState = function(state) KhacState:Set("FixLag", state == true); refreshAllFloatingButtons() end },
 }
 
 safeCall(Tabs.OnOff, "Section", { Title = "Quản Lý Nút Nổi Kéo Thả Tự Do" })
@@ -4212,7 +4289,8 @@ local function turnOffAllFeaturesOnExit()
     getgenv().AutoWoodCompressOn = false
     AUTO_CONSUME_ENABLED = false
     stopAutoCollect()
-    setAutoRevivePlayers(false)
+    getgenv().AutoRevivePlayersActive = false
+    disconnectAutoReviveWatchers()
     autoDaysActive = false
     getgenv().AutoDaysAutoCookEnabled = false
     getgenv().KillAuraActive = false
