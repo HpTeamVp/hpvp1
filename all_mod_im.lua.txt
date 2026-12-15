@@ -1,0 +1,318 @@
+-- Module độc lập: ALL MOD IM (Tắt hoạt động mod + đứng yên + bất động - tối ưu chống lag)
+-- Tải lên GitHub và kết nối với menu chính qua getgenv() / callback đồng bộ
+
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
+
+local env = (type(getgenv) == "function" and getgenv()) or _G
+
+env.AllModImActive = (env.AllModImActive == true)
+local allModImRunning = false
+local allModImGeneration = 0
+local allModImFrozenParts = setmetatable({}, { __mode = "k" })
+local allModImHumanoidSnap = setmetatable({}, { __mode = "k" })
+local allModImAddedConns = {}
+
+local ALL_MOD_IM_KEYWORDS = {
+	"wolf",
+	"alpha",
+	"bunny",
+	"cultist",
+	"crossbow",
+	"bear",
+	"polar",
+	"arctic",
+	"fox",
+	"mammoth",
+	"alien",
+	"elite",
+	"npc",
+	"mob",
+	"enemy",
+}
+
+local function notifySyncChange(state)
+	pcall(function()
+		if type(env.HKM_OnAllModImStateChanged) == "function" then
+			env.HKM_OnAllModImStateChanged(state == true)
+		end
+	end)
+	pcall(function()
+		if type(env.refreshAllFloatingButtons) == "function" then
+			env.refreshAllFloatingButtons()
+		end
+	end)
+end
+
+local function disconnectAllModImListeners()
+	for _, conn in ipairs(allModImAddedConns) do
+		pcall(function()
+			conn:Disconnect()
+		end)
+	end
+	table.clear(allModImAddedConns)
+end
+
+local function isMobOrNpcModel(model)
+	if not model or not model:IsA("Model") or model == LocalPlayer.Character then
+		return false
+	end
+	if Players:GetPlayerFromCharacter(model) then
+		return false
+	end
+	if model:FindFirstChildOfClass("Humanoid") then
+		return true
+	end
+	local n = tostring(model.Name or ""):lower()
+	for _, kw in ipairs(ALL_MOD_IM_KEYWORDS) do
+		if n:find(kw, 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function freezeMobPart(part)
+	if not part or not part:IsA("BasePart") or not part.Parent then
+		return
+	end
+	local wasAnchored = part.Anchored
+	if allModImFrozenParts[part] == nil then
+		if wasAnchored then
+			return
+		end
+		allModImFrozenParts[part] = {
+			Anchored = false,
+		}
+	end
+	if not part.Anchored then
+		part.Anchored = true
+	end
+	if part.AssemblyLinearVelocity ~= Vector3.zero then
+		part.AssemblyLinearVelocity = Vector3.zero
+	end
+	if part.AssemblyAngularVelocity ~= Vector3.zero then
+		part.AssemblyAngularVelocity = Vector3.zero
+	end
+end
+
+local function freezeSingleMobModel(model)
+	if not env.AllModImActive then
+		return
+	end
+	if not model or not model.Parent or not isMobOrNpcModel(model) then
+		return
+	end
+
+	local hum = model:FindFirstChildOfClass("Humanoid")
+	if hum then
+		if allModImHumanoidSnap[hum] == nil then
+			allModImHumanoidSnap[hum] = {
+				WalkSpeed = hum.WalkSpeed,
+				JumpPower = hum.JumpPower,
+				JumpHeight = hum.JumpHeight,
+				AutoRotate = hum.AutoRotate,
+			}
+		end
+		if hum.WalkSpeed ~= 0 then hum.WalkSpeed = 0 end
+		if hum.JumpPower ~= 0 then hum.JumpPower = 0 end
+		if hum.JumpHeight ~= 0 then hum.JumpHeight = 0 end
+		if hum.AutoRotate ~= false then hum.AutoRotate = false end
+	end
+
+	for _, desc in ipairs(model:GetDescendants()) do
+		if not env.AllModImActive then
+			break
+		end
+		if desc:IsA("BasePart") then
+			freezeMobPart(desc)
+		end
+	end
+end
+
+local function bindAllModImWatchers()
+	disconnectAllModImListeners()
+
+	local function watchContainer(container)
+		if not container then return end
+		table.insert(allModImAddedConns, container.ChildAdded:Connect(function(child)
+			if env.AllModImActive and child:IsA("Model") then
+				task.delay(0.05, function()
+					if env.AllModImActive and child.Parent then
+						freezeSingleMobModel(child)
+					end
+				end)
+			end
+		end))
+	end
+
+	local charsFolder = Workspace:FindFirstChild("Characters")
+	if charsFolder then
+		watchContainer(charsFolder)
+	else
+		table.insert(allModImAddedConns, Workspace.ChildAdded:Connect(function(child)
+			if env.AllModImActive then
+				if child.Name == "Characters" then
+					watchContainer(child)
+				elseif child:IsA("Model") and isMobOrNpcModel(child) then
+					task.delay(0.05, function()
+						if env.AllModImActive and child.Parent then
+							freezeSingleMobModel(child)
+						end
+					end)
+				end
+			end
+		end))
+	end
+
+	watchContainer(Workspace)
+end
+
+local function restoreAllFrozenMobsAsync(genId)
+	local partList = {}
+	for part, snap in pairs(allModImFrozenParts) do
+		if part and part.Parent and snap then
+			partList[#partList + 1] = { part = part, snap = snap }
+		end
+		allModImFrozenParts[part] = nil
+	end
+
+	local humList = {}
+	for hum, snap in pairs(allModImHumanoidSnap) do
+		if hum and hum.Parent and snap then
+			humList[#humList + 1] = { hum = hum, snap = snap }
+		end
+		allModImHumanoidSnap[hum] = nil
+	end
+
+	for i = 1, #humList do
+		if allModImGeneration ~= genId then
+			return
+		end
+		local item = humList[i]
+		pcall(function()
+			item.hum.WalkSpeed = item.snap.WalkSpeed
+			item.hum.JumpPower = item.snap.JumpPower
+			item.hum.JumpHeight = item.snap.JumpHeight
+			item.hum.AutoRotate = item.snap.AutoRotate
+		end)
+	end
+
+	local step = 0
+	for i = 1, #partList do
+		if allModImGeneration ~= genId then
+			return
+		end
+		local item = partList[i]
+		pcall(function()
+			item.part.Anchored = item.snap.Anchored
+			item.part.AssemblyLinearVelocity = Vector3.zero
+			item.part.AssemblyAngularVelocity = Vector3.zero
+		end)
+		step += 1
+		if step >= 80 then
+			step = 0
+			task.wait()
+		end
+	end
+end
+
+local function scanAllModImInChunks(genId)
+	local step = 0
+	local charsFolder = Workspace:FindFirstChild("Characters")
+	if charsFolder then
+		for _, model in ipairs(charsFolder:GetChildren()) do
+			if not env.AllModImActive or allModImGeneration ~= genId then
+				return
+			end
+			if model:IsA("Model") then
+				freezeSingleMobModel(model)
+				step += 1
+				if step >= 12 then
+					step = 0
+					task.wait()
+				end
+			end
+		end
+	end
+
+	for _, child in ipairs(Workspace:GetChildren()) do
+		if not env.AllModImActive or allModImGeneration ~= genId then
+			return
+		end
+		if child:IsA("Model") and isMobOrNpcModel(child) then
+			freezeSingleMobModel(child)
+			step += 1
+			if step >= 12 then
+				step = 0
+				task.wait()
+			end
+		end
+	end
+end
+
+local function setAllModImState(state)
+	local nextState = (state == true)
+	if env.AllModImActive == nextState and (nextState == allModImRunning) then
+		notifySyncChange(nextState)
+		return
+	end
+
+	allModImGeneration += 1
+	local currentGen = allModImGeneration
+	env.AllModImActive = nextState
+
+	if nextState then
+		pcall(function()
+			if type(env.BLOCKED_NPC_REMOTES) == "table" then
+				env.BLOCKED_NPC_REMOTES.ClientTriggerNPCAttack = true
+				env.BLOCKED_NPC_REMOTES.NPCProjectileDamagePlayer = true
+				env.BLOCKED_NPC_REMOTES.CheckLightningDamage = true
+			end
+		end)
+		pcall(function()
+			if type(env.HKM_EnsureNpcGodModeForAllModIm) == "function" then
+				env.HKM_EnsureNpcGodModeForAllModIm()
+			end
+		end)
+
+		bindAllModImWatchers()
+
+		if not allModImRunning then
+			allModImRunning = true
+			task.spawn(function()
+				while env.AllModImActive do
+					local loopGen = allModImGeneration
+					pcall(scanAllModImInChunks, loopGen)
+					local waitEnd = os.clock() + 0.5
+					while env.AllModImActive and allModImGeneration == loopGen and os.clock() < waitEnd do
+						task.wait(0.1)
+					end
+				end
+				disconnectAllModImListeners()
+				allModImRunning = false
+			end)
+		end
+	else
+		disconnectAllModImListeners()
+		task.spawn(function()
+			restoreAllFrozenMobsAsync(currentGen)
+		end)
+	end
+
+	notifySyncChange(nextState)
+end
+
+-- Xuất API ra môi trường toàn cục để menu chính & nút nổi gọi đồng bộ
+env.HKM_SetAllModImState = setAllModImState
+env.HKM_IsAllModImActive = function()
+	return env.AllModImActive == true
+end
+
+-- Nếu menu chính đã load trước, đồng bộ trạng thái hiện tại ngay lập tức
+if env.AllModImActive == true then
+	task.defer(function()
+		setAllModImState(true)
+	end)
+end
