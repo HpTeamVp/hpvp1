@@ -1189,8 +1189,113 @@ task.spawn(function()
     end
 end)
 
+safeCall(Tabs.Main, "Section", { Title = "Tự Động Chặt Cây Quanh Người (Tree Aura)" })
+
+getgenv().TreeAuraActive = false
+getgenv().TreeAuraRadius = 100
+
+local function getTreeAnchorPart(treeObj)
+    if not treeObj or not treeObj.Parent then return nil end
+    if treeObj:IsA("BasePart") then return treeObj end
+    if treeObj:IsA("Model") then
+        if treeObj.PrimaryPart and treeObj.PrimaryPart:IsA("BasePart") then
+            return treeObj.PrimaryPart
+        end
+        local trunk = treeObj:FindFirstChild("Trunk") or treeObj:FindFirstChild("Wood") or treeObj:FindFirstChild("Handle")
+        if trunk and trunk:IsA("BasePart") then
+            return trunk
+        end
+    end
+    return treeObj:FindFirstChildWhichIsA("BasePart", true)
+end
+
+local function collectNearbyTrees(hrpPos, maxRadius)
+    local trees = {}
+    local seen = {}
+
+    local function scanContainer(container)
+        if not container then return end
+        for _, desc in ipairs(container:GetDescendants()) do
+            if not seen[desc] then
+                local isTreeCandidate = false
+                if desc.Name:lower():find("tree") then
+                    isTreeCandidate = true
+                elseif desc.Parent and desc.Parent.Name == "Trees" then
+                    isTreeCandidate = true
+                end
+
+                if isTreeCandidate and (desc:IsA("Model") or desc:IsA("BasePart")) then
+                    local part = getTreeAnchorPart(desc)
+                    if part and part.Parent and (part.Position - hrpPos).Magnitude <= maxRadius then
+                        seen[desc] = true
+                        table.insert(trees, desc)
+                    end
+                end
+            end
+        end
+    end
+
+    local debris = Workspace:FindFirstChild("_Debris") or workspace:FindFirstChild("_Debris")
+    local islands = debris and debris:FindFirstChild("Islands")
+    if islands then
+        scanContainer(islands)
+    else
+        scanContainer(debris)
+    end
+
+    return trees
+end
+
+safeCall(Tabs.Main, "Toggle", {
+    Title = "Tự Động Chặt Cây Quanh Người (Tree Aura)",
+    Default = false,
+    Callback = function(state)
+        getgenv().TreeAuraActive = (state == true)
+        refreshAllFloatingButtons()
+    end
+})
+
+safeCall(Tabs.Main, "Slider", {
+    Title = "Phạm Vi Tree Aura",
+    Step = 1,
+    Value = {Min = 10, Max = 250, Default = 100},
+    Callback = function(val)
+        getgenv().TreeAuraRadius = tonumber(val) or 100
+    end
+})
+
+task.spawn(function()
+    local hitCount = 5
+    while true do
+        if getgenv().TreeAuraActive then
+            pcall(function()
+                local char = LocalPlayer.Character
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                local axeRemote = ReplicatedStorage:FindFirstChild("AxeHit")
+                if hrp and axeRemote then
+                    local radius = clampNum(tonumber(getgenv().TreeAuraRadius) or 100, 10, 250)
+                    local nearbyTrees = collectNearbyTrees(hrp.Position, radius)
+                    for _, treeObj in ipairs(nearbyTrees) do
+                        if not getgenv().TreeAuraActive then break end
+                        if treeObj and treeObj.Parent then
+                            local args = {
+                                [1] = treeObj,
+                                [2] = "tree",
+                                [3] = 7
+                            }
+                            axeRemote:FireServer(unpack(args))
+                            hitCount += 1
+                        end
+                    end
+                end
+            end)
+        end
+        task.wait(0.12)
+    end
+end)
+
 -- =========================================================
--- TAB AUTO FARM (TELE FARM LỬA - TỐC ĐỘ TELE NHANH)
+-- TAB AUTO FARM (TELE FARM LỬA - THÊM TỪ KHOÁ "Log")
 -- =========================================================
 safeCall(Tabs.AutoFarm, "Section", { Title = "Tele Farm Lửa" })
 
@@ -1199,12 +1304,14 @@ getgenv().TeleFarmLuaRange = 150
 getgenv().TeleFarmLuaSelectedItems = {
     ["Wooden Pallete"] = true,
     ["Wooden Plank"] = true,
+    ["Log"] = true,
 }
 getgenv().TeleFarmLuaDelay = 0.08
 
 local TELE_FARM_ITEMS = {
     "Wooden Pallete",
     "Wooden Plank",
+    "Log",
 }
 
 local function getSelectedItemsList()
@@ -1218,7 +1325,7 @@ local function getSelectedItemsList()
         end
     end
     if #list == 0 then
-        return { "Wooden Pallete", "Wooden Plank" }
+        return { "Wooden Pallete", "Wooden Plank", "Log" }
     end
     return list
 end
@@ -1251,6 +1358,7 @@ local function syncSelectedItemsFromDropdown(selected)
         getgenv().TeleFarmLuaSelectedItems = {
             ["Wooden Pallete"] = true,
             ["Wooden Plank"] = true,
+            ["Log"] = true,
         }
     end
 end
@@ -1502,7 +1610,7 @@ end
 safeCall(Tabs.AutoFarm, "Dropdown", {
     Title = "Chọn Vật Phẩm (Chọn Nhiều)",
     Values = TELE_FARM_ITEMS,
-    Value = { "Wooden Pallete", "Wooden Plank" },
+    Value = { "Wooden Pallete", "Wooden Plank", "Log" },
     Multi = true,
     AllowNone = true,
     Callback = function(selected)
@@ -1867,6 +1975,13 @@ local floatDefinitions = {
         setState = function(state) getgenv().KillAuraActive = (state == true); refreshAllFloatingButtons() end
     },
     {
+        id = "TreeAura",
+        label = "Tree Aura",
+        defaultPos = UDim2.fromOffset(485, 20),
+        getState = function() return getgenv().TreeAuraActive end,
+        setState = function(state) getgenv().TreeAuraActive = (state == true); refreshAllFloatingButtons() end
+    },
+    {
         id = "TeleFarmLua",
         label = "Tele Farm Lửa",
         defaultPos = UDim2.fromOffset(485, 120),
@@ -1940,6 +2055,7 @@ local function turnOffAllFeaturesOnExit()
 
     getgenv().TeleFarmLuaEnabled = false
     getgenv().KillAuraActive = false
+    getgenv().TreeAuraActive = false
 
     if fpsText then pcall(function() fpsText.Visible = false; fpsText:Remove() end); fpsText = nil end
     if msText then pcall(function() msText.Visible = false; msText:Remove() end); msText = nil end
