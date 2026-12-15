@@ -1196,13 +1196,64 @@ safeCall(Tabs.AutoFarm, "Section", { Title = "Tele Farm Lửa" })
 
 getgenv().TeleFarmLuaEnabled = false
 getgenv().TeleFarmLuaRange = 150
-getgenv().TeleFarmLuaItem = "Wooden Pallete"
-getgenv().TeleFarmLuaDelay = 0.25
+getgenv().TeleFarmLuaSelectedItems = {
+    ["Wooden Pallete"] = true,
+    ["Wooden Plank"] = true,
+}
+getgenv().TeleFarmLuaDelay = 0.65
 
 local TELE_FARM_ITEMS = {
     "Wooden Pallete",
     "Wooden Plank",
 }
+
+local function getSelectedItemsList()
+    local selectedMap = getgenv().TeleFarmLuaSelectedItems
+    local list = {}
+    if type(selectedMap) == "table" then
+        for _, name in ipairs(TELE_FARM_ITEMS) do
+            if selectedMap[name] == true then
+                table.insert(list, name)
+            end
+        end
+    end
+    if #list == 0 then
+        return { "Wooden Pallete", "Wooden Plank" }
+    end
+    return list
+end
+
+local function syncSelectedItemsFromDropdown(selected)
+    local newMap = {}
+    if type(selected) == "table" then
+        for k, v in pairs(selected) do
+            if type(k) == "string" and v == true then
+                newMap[k] = true
+            elseif type(v) == "string" and v ~= "" then
+                newMap[v] = true
+            end
+        end
+    elseif type(selected) == "string" and selected ~= "" then
+        newMap[selected] = true
+    end
+
+    local hasAny = false
+    for _, v in pairs(newMap) do
+        if v == true then
+            hasAny = true
+            break
+        end
+    end
+
+    if hasAny then
+        getgenv().TeleFarmLuaSelectedItems = newMap
+    else
+        getgenv().TeleFarmLuaSelectedItems = {
+            ["Wooden Pallete"] = true,
+            ["Wooden Plank"] = true,
+        }
+    end
+end
 
 local function getItemRootPart(obj)
     if not obj or not obj.Parent then return nil end
@@ -1236,24 +1287,17 @@ local function locateRaftDestination()
     return nil, nil, nil, nil
 end
 
--- Locate workspace._Carryables:FindFirstChild("Wooden Pallete" / "Wooden Plank")
-local function locateCarryableByChoice()
+-- Locate workspace._Carryables:FindFirstChild cho danh sách vật phẩm đã chọn
+local function locateNextCarryableItem()
     local carryables = workspace:FindFirstChild("_Carryables") or Workspace:FindFirstChild("_Carryables")
     if not carryables then return nil, nil end
 
-    local chosenItem = getgenv().TeleFarmLuaItem or "Wooden Pallete"
-    local order = { chosenItem }
-    for _, name in ipairs(TELE_FARM_ITEMS) do
-        if name ~= chosenItem then
-            table.insert(order, name)
-        end
-    end
-
+    local selectedList = getSelectedItemsList()
     local char = LocalPlayer.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     local maxRange = clampNum(tonumber(getgenv().TeleFarmLuaRange) or 150, 10, 2000)
 
-    for _, itemName in ipairs(order) do
+    for _, itemName in ipairs(selectedList) do
         local found = carryables:FindFirstChild(itemName)
         if found and found.Parent then
             local part = getItemRootPart(found)
@@ -1288,15 +1332,29 @@ local function teleportPlayerTo(targetCF, targetPos)
     return true
 end
 
+local function waitStepSlow(seconds)
+    local elapsed = 0
+    local step = 0.05
+    while elapsed < seconds do
+        if not getgenv().TeleFarmLuaEnabled then
+            return false
+        end
+        local dt = math.min(step, seconds - elapsed)
+        task.wait(dt)
+        elapsed += dt
+    end
+    return getgenv().TeleFarmLuaEnabled == true
+end
+
 local function runTeleFarmLuaAction()
-    local stepDelay = clampNum(tonumber(getgenv().TeleFarmLuaDelay) or 0.25, 0.08, 2.0)
+    local stepDelay = clampNum(tonumber(getgenv().TeleFarmLuaDelay) or 0.65, 0.2, 3.0)
 
     -- 1. Locate _Raft (đích mặc định)
     local destObj, destPart, destCF, destPos = locateRaftDestination()
     if not destObj or not destCF or not destPos then return end
 
-    -- 2. Locate workspace._Carryables:FindFirstChild("Wooden Pallete" / "Wooden Plank")
-    local item, part = locateCarryableByChoice()
+    -- 2. Locate workspace._Carryables:FindFirstChild theo danh sách vật phẩm đã chọn
+    local item, part = locateNextCarryableItem()
     if not item or not part or not part.Parent then return end
     local itemName = item.Name
 
@@ -1309,12 +1367,10 @@ local function runTeleFarmLuaAction()
     local itemPos = targetPart.Position + Vector3.new(0, 3, 0)
     local itemCF = CFrame.new(itemPos)
 
-    -- 4. Tele Player đến vật phẩm và chờ ổn định vị trí trước khi StartDrag
+    -- 4. Tele Player đến vật phẩm và chờ đủ lâu trước StartDrag
     teleportPlayerTo(itemCF, itemPos)
-    task.wait(stepDelay)
-    if not getgenv().TeleFarmLuaEnabled then return end
+    if not waitStepSlow(stepDelay) then return end
 
-    -- Cập nhật lại vật phẩm qua workspace._Carryables:FindFirstChild và gọi StartDrag
     targetItem = (carryables and carryables:FindFirstChild(itemName)) or targetItem
     if not targetItem or not targetItem.Parent then return end
 
@@ -1325,17 +1381,16 @@ local function runTeleFarmLuaAction()
         game:GetService("ReplicatedStorage").DragRemotes.StartDrag:FireServer(unpack(args))
     end)
 
-    -- Chờ server nhận StartDrag trước khi tele về _Raft
-    task.wait(stepDelay)
-    if not getgenv().TeleFarmLuaEnabled then return end
+    -- Chờ server xử lý StartDrag hoàn tất trước khi tele về _Raft
+    if not waitStepSlow(stepDelay) then return end
 
-    -- 5. Lấy vị trí CF và toạ độ _Raft, Tele Player về _Raft và gọi StopDrag
+    -- 5. Lấy vị trí CF và toạ độ _Raft, Tele Player đến _Raft và gọi StopDrag
     local _, _, latestDestCF, latestDestPos = locateRaftDestination()
     local finalCF = latestDestCF or destCF
     local finalPos = latestDestPos or destPos
 
     teleportPlayerTo(finalCF, finalPos)
-    task.wait(stepDelay)
+    if not waitStepSlow(stepDelay) then return end
 
     local latestItem = (carryables and carryables:FindFirstChild(itemName)) or targetItem
     local stopArgs = {
@@ -1345,19 +1400,17 @@ local function runTeleFarmLuaAction()
         game:GetService("ReplicatedStorage").DragRemotes.StopDrag:FireServer(unpack(stopArgs))
     end)
 
-    task.wait(stepDelay)
+    waitStepSlow(stepDelay)
 end
 
 safeCall(Tabs.AutoFarm, "Dropdown", {
-    Title = "Chọn Vật Phẩm (Wooden Pallete / Wooden Plank)",
+    Title = "Chọn Vật Phẩm (Chọn Nhiều)",
     Values = TELE_FARM_ITEMS,
-    Value = "Wooden Pallete",
-    Multi = false,
-    AllowNone = false,
+    Value = { "Wooden Pallete", "Wooden Plank" },
+    Multi = true,
+    AllowNone = true,
     Callback = function(selected)
-        if type(selected) == "string" and selected ~= "" then
-            getgenv().TeleFarmLuaItem = selected
-        end
+        syncSelectedItemsFromDropdown(selected)
     end
 })
 
@@ -1371,11 +1424,11 @@ safeCall(Tabs.AutoFarm, "Slider", {
 })
 
 safeCall(Tabs.AutoFarm, "Slider", {
-    Title = "Độ Trễ Nhặt & Tele (Giây)",
-    Value = {Min = 0.1, Max = 1.5, Default = 0.25},
+    Title = "Độ Trễ Từng Bước Tele / Nhặt (Giây)",
+    Value = {Min = 0.2, Max = 2.5, Default = 0.65},
     Step = 0.05,
     Callback = function(val)
-        getgenv().TeleFarmLuaDelay = clampNum(tonumber(val) or 0.25, 0.08, 2.0)
+        getgenv().TeleFarmLuaDelay = clampNum(tonumber(val) or 0.65, 0.2, 3.0)
     end
 })
 
@@ -1393,7 +1446,7 @@ task.spawn(function()
         if getgenv().TeleFarmLuaEnabled then
             pcall(runTeleFarmLuaAction)
         end
-        task.wait(0.35)
+        task.wait(0.6)
     end
 end)
 
