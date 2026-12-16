@@ -2462,7 +2462,6 @@ safeCall(Tabs.AutoEquip, "Toggle", {
 
 local AUTO_EQUIP_BUTTONS = {
     { Title = "Lấy Strong Axe Về Túi", Item = "Strong Axe" },
-    { Title = "Lấy Corrupted Axe Về Túi", Item = "Corrupted Axe" },
     { Title = "Lấy Túi Khổng Lồ Về Túi", Item = "Giant Sack" },
     { Title = "Lấy Giáo Về Túi", Item = "Spear" },
     { Title = "Lấy Giáo Độc Về Túi", Item = "Poison Spear" },
@@ -2594,7 +2593,7 @@ task.spawn(function()
 						if not getgenv().AutoOpenChests then
 							break
 						end
-						if chest:IsA("Model") and (chest.Name:match("^Item Chest%d*$") or chest.Name:match("^Jungle Chest%d*$") or chest.Name:match("^Volcanic Chest%d*$") or chest.Name:match("^Corrupted Chest%d*$")) then
+						if chest:IsA("Model") and (chest.Name:match("^Item Chest%d*$") or chest.Name:match("^Jungle Chest%d*$") or chest.Name:match("^Volcanic Chest%d*$")) then
 							local prompt = chest:FindFirstChildWhichIsA("ProximityPrompt", true)
 							if prompt and fireproximityprompt then
 								fireproximityprompt(prompt, TRIGGER_HOLD)
