@@ -1374,9 +1374,57 @@ local function setModFlag(flag, value)
     modUpdateConn()
 end
 
+-- =========================================================
+-- KILL AURA (100 DAYS AT SEA: quét workspace._Debris.NPCs, đánh bằng ReplicatedStorage.AxeHit)
+-- =========================================================
+local KILL_AURA_LOOP_DELAY = 0.1
+local killAuraRadius = 100
+local killAuraOn = false
+local killAuraRunning = false
+local killAuraHitCounter = 1
+
+local function killAuraStep()
+    local character = LocalPlayer.Character
+    local hrp = character and character:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    local remote = ReplicatedStorage:FindFirstChild("AxeHit")
+    local debris = Workspace:FindFirstChild("_Debris")
+    local npcs = debris and debris:FindFirstChild("NPCs")
+    if not (remote and remote:IsA("RemoteEvent") and npcs) then return end
+    for _, mob in ipairs(npcs:GetChildren()) do
+        if not killAuraOn then break end
+        if mob:IsA("Model") then
+            local hum = mob:FindFirstChildOfClass("Humanoid")
+            local part = mob:FindFirstChild("HumanoidRootPart") or mob:FindFirstChildWhichIsA("BasePart")
+            if part and (not hum or hum.Health > 0) and (part.Position - hrp.Position).Magnitude <= killAuraRadius then
+                local counter = killAuraHitCounter
+                killAuraHitCounter += 1
+                pcall(function()
+                    remote:FireServer(mob, "npc_humanoid", counter)
+                end)
+            end
+        end
+    end
+end
+
+local function setKillAura(state)
+    killAuraOn = (state == true)
+    if killAuraOn and not killAuraRunning then
+        killAuraRunning = true
+        task.spawn(function()
+            while killAuraOn do
+                pcall(killAuraStep)
+                task.wait(KILL_AURA_LOOP_DELAY)
+            end
+            killAuraRunning = false
+        end)
+    end
+end
+
 local function modFeatureStopAll()
     setModFlag("HitboxAll", false)
     setModFlag("AllModIm", false)
+    setKillAura(false)
 end
 
 safeCall(Tabs.Main, "Section", { Title = "Hitbox & All Mod Im" })
@@ -1400,6 +1448,23 @@ safeCall(Tabs.Main, "Toggle", {
     Default = false,
     Callback = function(state)
         setModFlag("AllModIm", state == true)
+    end
+})
+
+safeCall(Tabs.Main, "Section", { Title = "Kill Aura (100 Days At Sea)" })
+safeCall(Tabs.Main, "Toggle", {
+    Title = "Kill Aura",
+    Default = false,
+    Callback = function(state)
+        setKillAura(state == true)
+    end
+})
+safeCall(Tabs.Main, "Slider", {
+    Title = "Phạm vi Kill Aura",
+    Value = { Min = 0, Max = 150, Default = killAuraRadius },
+    Step = 1,
+    Callback = function(val)
+        killAuraRadius = math.clamp(tonumber(val) or killAuraRadius, 0, 150)
     end
 })
 
