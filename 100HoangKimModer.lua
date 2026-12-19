@@ -234,6 +234,12 @@ local function restoreMob(hum)
 	imOrig[hum] = nil
 end
 
+local function inNPCFolder(model)
+	local debris = Workspace:FindFirstChild("_Debris")
+	local npcs = debris and debris:FindFirstChild("NPCs")
+	return npcs ~= nil and model:IsDescendantOf(npcs)
+end
+
 local modAcc = 0
 local function modStep(dt)
 	modAcc += dt
@@ -241,6 +247,7 @@ local function modStep(dt)
 	modAcc = 0
 	local inRange = {}
 	for _, t in Scanner.get() do
+		if not inNPCFolder(t.model) then continue end
 		inRange[t.root], inRange[t.hum] = true, true
 		if F.HitboxAll then
 			if not hbOrig[t.root] then
