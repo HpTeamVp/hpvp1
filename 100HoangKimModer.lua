@@ -95,7 +95,7 @@ local function clampNum(v, a, b)
 end
 
 -- =========================================================
--- MODULE: AUTO FARM LỬA (TAB MAIN) - KHÔNG TELE NGƯỜI CHƠI
+-- MODULE: AUTO FARM LỬA (TAB MAIN)
 -- =========================================================
 local autoFarmFireEnabled = false
 local autoFarmFireRange = 200
@@ -205,7 +205,13 @@ local function startAutoFarmFire()
                 local raftCF = getRaftCFrame()
 
                 if targetItem and targetCF and raftCF and pickUpEvent and dropEvent then
-                    -- Nhặt vật phẩm trực tiếp từ xa (không tele người chơi)
+                    -- Dịch chuyển đến vật phẩm thực tế
+                    hrp.CFrame = targetCF + Vector3.new(0, 3, 0)
+                    task.wait(0.2)
+
+                    if not autoFarmFireEnabled then break end
+
+                    -- Nhặt vật phẩm
                     local args = { targetItem }
                     pcall(function()
                         pickUpEvent:FireServer(unpack(args))
@@ -214,20 +220,14 @@ local function startAutoFarmFire()
 
                     if not autoFarmFireEnabled then break end
 
-                    -- Đưa vật phẩm về toạ độ thực tế của _Raft (nếu client có thể thao tác CFrame)
+                    -- Lấy lại toạ độ thực tế của _Raft trước khi dịch chuyển về
                     local currentRaftCF = getRaftCFrame() or raftCF
-                    pcall(function()
-                        if targetItem:IsA("BasePart") then
-                            targetItem.CFrame = currentRaftCF + Vector3.new(0, 3, 0)
-                        elseif targetItem:IsA("Model") then
-                            targetItem:PivotTo(currentRaftCF + Vector3.new(0, 3, 0))
-                        end
-                    end)
+                    hrp.CFrame = currentRaftCF + Vector3.new(0, 4, 0)
                     task.wait(0.25)
 
                     if not autoFarmFireEnabled then break end
 
-                    -- Thả vật phẩm tại _Raft (không tele người chơi)
+                    -- Thả vật phẩm
                     pcall(function()
                         dropEvent:FireServer()
                     end)
