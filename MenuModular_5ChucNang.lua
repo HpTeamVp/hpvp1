@@ -1129,7 +1129,78 @@ local function setAutoRevivePlayers(state)
 end
 
 -- =========================================================
--- GIAO DIỆN TAB MAIN (CHỈ 5 CHỨC NĂNG)
+-- MODULE 6: SPEED (TÙY CHỈNH, MẶC ĐỊNH 50)
+-- =========================================================
+local SPEED_DEFAULT_VALUE = 50
+local SPEED_MIN_VALUE = 16
+local SPEED_MAX_VALUE = 200
+local SPEED_FALLBACK_WALK = 16
+
+getgenv().SpeedActive = false
+getgenv().SpeedValue = SPEED_DEFAULT_VALUE
+
+local speedRunning = false
+
+local function normalizeSpeedValue(val)
+    local num = tonumber(val)
+    if not num or num ~= num then
+        return SPEED_DEFAULT_VALUE
+    end
+    return math.clamp(num, SPEED_MIN_VALUE, SPEED_MAX_VALUE)
+end
+
+local function applyWalkSpeed(speedVal)
+    pcall(function()
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum then
+            hum.WalkSpeed = speedVal
+        end
+    end)
+end
+
+local function setSpeed(state)
+    local nextState = (state == true)
+    getgenv().SpeedActive = nextState
+
+    if nextState then
+        applyWalkSpeed(normalizeSpeedValue(getgenv().SpeedValue))
+        if not speedRunning then
+            speedRunning = true
+            task.spawn(function()
+                while getgenv().SpeedActive do
+                    applyWalkSpeed(normalizeSpeedValue(getgenv().SpeedValue))
+                    task.wait(0.15)
+                end
+                speedRunning = false
+            end)
+        end
+    else
+        applyWalkSpeed(SPEED_FALLBACK_WALK)
+    end
+
+    if type(refreshAllFloatingButtons) == "function" then
+        refreshAllFloatingButtons()
+    end
+end
+
+local function setSpeedValue(val)
+    local nextVal = normalizeSpeedValue(val)
+    getgenv().SpeedValue = nextVal
+    if getgenv().SpeedActive then
+        applyWalkSpeed(nextVal)
+    end
+end
+
+LocalPlayer.CharacterAdded:Connect(function()
+    if getgenv().SpeedActive then
+        task.wait(0.25)
+        applyWalkSpeed(normalizeSpeedValue(getgenv().SpeedValue))
+    end
+end)
+
+-- =========================================================
+-- GIAO DIỆN TAB MAIN (CHỈ 5 CHỨC NĂNG + SPEED)
 -- =========================================================
 safeCall(Tabs.Main, "Section", { Title = "Kill Aura (Tối Đa 150)" })
 
@@ -1187,8 +1258,27 @@ safeCall(Tabs.Main, "Toggle", {
     end
 })
 
+safeCall(Tabs.Main, "Section", { Title = "Speed" })
+
+safeCall(Tabs.Main, "Toggle", {
+    Title = "Bật Speed",
+    Default = false,
+    Callback = function(state)
+        setSpeed(state)
+    end
+})
+
+safeCall(Tabs.Main, "Slider", {
+    Title = "Tốc Độ (Speed)",
+    Value = { Min = 16, Max = 200, Default = 50 },
+    Step = 1,
+    Callback = function(val)
+        setSpeedValue(val)
+    end
+})
+
 -- =========================================================
--- ĐĂNG KÝ NÚT NỔI & TAB ON/OFF CHO 5 CHỨC NĂNG
+-- ĐĂNG KÝ NÚT NỔI & TAB ON/OFF CHO CÁC CHỨC NĂNG
 -- =========================================================
 local floatDefinitions = {
     {
@@ -1225,6 +1315,13 @@ local floatDefinitions = {
         defaultPos = UDim2.fromOffset(215, 120),
         getState = function() return getgenv().AutoRevivePlayersActive == true end,
         setState = function(state) setAutoRevivePlayers(state == true) end
+    },
+    {
+        id = "Speed",
+        label = "Speed",
+        defaultPos = UDim2.fromOffset(350, 120),
+        getState = function() return getgenv().SpeedActive == true end,
+        setState = function(state) setSpeed(state == true) end
     },
 }
 
@@ -1289,6 +1386,7 @@ local function turnOffAllFeaturesOnExit()
     setAutoRevivePlayers(false)
     getgenv().KillAuraActive = false
     getgenv().TreeKillAuraActive = false
+    setSpeed(false)
 
     if FloatingGui then
         pcall(function() FloatingGui:Destroy() end)
