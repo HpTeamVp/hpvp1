@@ -200,7 +200,8 @@ end
 local Tabs = {
     Main = safeCreateTab("Main", "star"),
     Khac = safeCreateTab("Khác", "sliders"),
-    OnOff = safeCreateTab("floating", "toggle-right")
+    OnOff = safeCreateTab("floating", "toggle-right"),
+    TeleFarm = safeCreateTab("Tele Farm", "map-pin")
 }
 
 local function safeCall(obj, method, opts)
@@ -1423,10 +1424,106 @@ local function setKillAura(state)
     end
 end
 
+-- =========================================================
+-- TELE FARM LỬA (workspace._Carryables: "Wooden Pallete" / "Wooden Plank" -> tele về _Raft)
+-- =========================================================
+local TeleFarmCfg = {
+    Range = 200,
+    Delay = 0.3,
+    OffsetY = 3,
+}
+local TELE_FARM_ITEMS = {
+    ["Wooden Pallete"] = true,
+    ["Wooden Plank"] = true,
+}
+local teleFarmOn = false
+local teleFarmRunning = false
+
+local function teleFarmGetCFrame(inst)
+    if not inst then return nil end
+    if inst:IsA("Model") then
+        local ok, cf = pcall(function() return inst:GetPivot() end)
+        if ok then return cf end
+    elseif inst:IsA("BasePart") then
+        return inst.CFrame
+    end
+    return nil
+end
+
+local function teleFarmGetHrp()
+    local character = LocalPlayer.Character
+    return character and character:FindFirstChild("HumanoidRootPart")
+end
+
+local function teleFarmTo(cf)
+    local hrp = teleFarmGetHrp()
+    if hrp and cf then
+        pcall(function()
+            hrp.CFrame = cf + Vector3.new(0, TeleFarmCfg.OffsetY, 0)
+        end)
+    end
+end
+
+local function teleFarmGetRemote(name)
+    local events = ReplicatedStorage:FindFirstChild("Events")
+    local gameplay = events and events:FindFirstChild("Gameplay")
+    return gameplay and gameplay:FindFirstChild(name)
+end
+
+local function teleFarmStep()
+    local hrp = teleFarmGetHrp()
+    if not hrp then return end
+    local carryables = Workspace:FindFirstChild("_Carryables")
+    local raft = Workspace:FindFirstChild("_Raft")
+    if not (carryables and raft) then return end
+    local pickRemote = teleFarmGetRemote("PickUpCarryable")
+    local dropRemote = teleFarmGetRemote("DropCarryable")
+    if not (pickRemote and dropRemote) then return end
+
+    local origin = hrp.Position
+    for _, item in ipairs(carryables:GetChildren()) do
+        if not teleFarmOn then break end
+        if TELE_FARM_ITEMS[item.Name] then
+            local itemCF = teleFarmGetCFrame(item)
+            if itemCF and (itemCF.Position - origin).Magnitude <= TeleFarmCfg.Range then
+                teleFarmTo(itemCF)
+                task.wait(TeleFarmCfg.Delay)
+                local args = { item }
+                pcall(function()
+                    pickRemote:FireServer(table.unpack(args))
+                end)
+                task.wait(TeleFarmCfg.Delay)
+
+                teleFarmTo(teleFarmGetCFrame(raft))
+                task.wait(TeleFarmCfg.Delay)
+                pcall(function()
+                    dropRemote:FireServer()
+                end)
+                task.wait(TeleFarmCfg.Delay)
+            end
+        end
+    end
+end
+
+local function setTeleFarm(state)
+    teleFarmOn = (state == true)
+    if teleFarmOn and not teleFarmRunning then
+        teleFarmRunning = true
+        task.spawn(function()
+            while teleFarmOn do
+                pcall(teleFarmStep)
+                task.wait(0.1)
+            end
+            teleFarmRunning = false
+        end)
+    end
+end
+
 local function modFeatureStopAll()
     setModFlag("HitboxAll", false)
     setModFlag("AllModIm", false)
     setKillAura(false)
+    setTeleFarm(false)
 end
 
 safeCall(Tabs.Main, "Section", { Title = "Hitbox & All Mod Im" })
@@ -1467,6 +1564,23 @@ safeCall(Tabs.Main, "Slider", {
     Step = 1,
     Callback = function(val)
         killAuraRadius = math.clamp(tonumber(val) or killAuraRadius, 0, 150)
+    end
+})
+
+safeCall(Tabs.TeleFarm, "Section", { Title = "Tele Farm Lửa" })
+safeCall(Tabs.TeleFarm, "Toggle", {
+    Title = "Tele Farm Lửa",
+    Default = false,
+    Callback = function(state)
+        setTeleFarm(state == true)
+    end
+})
+safeCall(Tabs.TeleFarm, "Slider", {
+    Title = "Tốc độ Tele (ms, càng thấp càng nhanh)",
+    Value = { Min = 50, Max = 1000, Default = 300 },
+    Step = 10,
+    Callback = function(val)
+        TeleFarmCfg.Delay = math.clamp(tonumber(val) or 300, 50, 1000) / 1000
     end
 })
 
