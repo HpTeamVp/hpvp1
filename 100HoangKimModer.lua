@@ -1,869 +1,1579 @@
---[[
-	DebugConsole.client.lua  (LocalScript)
-	Đặt trong StarterPlayer > StarterPlayerScripts. Dành cho debug / test trong game của bạn.
+local function fetchRawUrl(url)
+    if type(game.HttpGet) == "function" then
+        local ok, res = pcall(function()
+            return game:HttpGet(url)
+        end)
+        if ok and type(res) == "string" and #res > 500 then
+            return res
+        end
+    end
+    if type(httpget) == "function" then
+        local ok, res = pcall(function()
+            return httpget(url)
+        end)
+        if ok and type(res) == "string" and #res > 500 then
+            return res
+        end
+    end
+    local reqFn = (type(request) == "function" and request)
+        or (type(http_request) == "function" and http_request)
+        or (type(syn) == "table" and type(syn.request) == "function" and syn.request)
+        or nil
+    if reqFn then
+        local ok, resp = pcall(function()
+            return reqFn({ Url = url, Method = "GET" })
+        end)
+        if ok and type(resp) == "table" and type(resp.Body) == "string" and #resp.Body > 500 then
+            return resp.Body
+        end
+    end
+    return nil
+end
 
-	Cấu trúc module (đều nằm trong 1 file cho dễ dán, có thể tách thành ModuleScript):
-	  Conn / Util -> StateManager -> TargetScanner -> CombatEngine -> EspEngine -> MovementAndWorld -> UIController
+local env = (type(getgenv) == "function" and getgenv()) or _G
+if not env.__HKM_CuuRawLoaded then
+    env.__HKM_CuuRawLoaded = true
+    pcall(function()
+        local src = fetchRawUrl("https://raw.githubusercontent.com/HpTeamVp/hpvp1/refs/heads/main/cuu.lua")
+        if not src and type(game.HttpGet) == "function" then
+            src = game:HttpGet("https://raw.githubusercontent.com/HpTeamVp/hpvp1/refs/heads/main/cuu.lua")
+        end
+        if type(src) == "string" and #src > 0 then
+            local fn = loadstring(src)
+            if type(fn) == "function" then
+                fn()
+            end
+        end
+    end)
+end
 
-	CÁCH CẮM TẤN CÔNG CỦA GAME: sửa hàm Combat.AttackHook(target, mode) (tìm "ATTACK HOOK" bên dưới).
-	Ví dụ: tool:Activate(), hoặc FireServer vào RemoteEvent đánh/skill của game bạn.
-]]
+-- Script Việt Hoá bởi Hoàng Kim Moder
+local function loadWindUI()
+    local urls = {
+        "https://github.com/Footagesus/WindUI/releases/latest/download/main.lua",
+        "https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua",
+        "https://raw.githubusercontent.com/Footagesus/WindUI/main/main.lua",
+    }
+    for _, url in ipairs(urls) do
+        local raw = fetchRawUrl(url)
+        if raw then
+            local fn, loadErr = loadstring(raw)
+            if type(fn) == "function" then
+                local runOk, lib = pcall(fn)
+                if runOk and type(lib) == "table" and type(lib.CreateWindow) == "function" then
+                    return lib
+                else
+                    warn("[WindUI] runtime err:", tostring(lib))
+                end
+            else
+                warn("[WindUI] loadstring err:", tostring(loadErr))
+            end
+        else
+            warn("[WindUI] fetch failed:", url)
+        end
+    end
+    return nil
+end
 
+local WindUI = loadWindUI()
 local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
+local PlayerGui = LocalPlayer:FindFirstChild("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 15)
+local StarterGui = game:GetService("StarterGui")
+local CoreGui = game:GetService("CoreGui")
+local Camera = workspace.CurrentCamera
 local RunService = game:GetService("RunService")
-local UIS = game:GetService("UserInputService")
-local Lighting = game:GetService("Lighting")
 local Workspace = game:GetService("Workspace")
-local LP = Players.LocalPlayer
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UIS = game:GetService("UserInputService")
 
---------------------------------------------------------------------------------
--- Conn: quản lý kết nối sự kiện theo key, chống rò rỉ khi bật/tắt nhiều lần
---------------------------------------------------------------------------------
-local Conn, _store = {}, {}
-function Conn.drop(key)
-	local c = _store[key]
-	if c then c:Disconnect() _store[key] = nil end
-end
-function Conn.set(key, signal, fn) -- luôn ngắt kết nối cũ cùng key trước khi nối mới
-	Conn.drop(key)
-	_store[key] = signal:Connect(fn)
-end
-function Conn.has(key) return _store[key] ~= nil end
-function Conn.dropAll() for k in pairs(_store) do Conn.drop(k) end end
-
---------------------------------------------------------------------------------
--- Util
---------------------------------------------------------------------------------
-local Util = {}
-function Util.hum()
-	local c = LP.Character
-	local h = c and c:FindFirstChildOfClass("Humanoid")
-	if h and h.Health > 0 then return h end
-end
-function Util.hrp()
-	local c = LP.Character
-	return c and c:FindFirstChild("HumanoidRootPart")
-end
-function Util.dist(pos)
-	local r = Util.hrp()
-	return r and (r.Position - pos).Magnitude or math.huge
-end
-function Util.safe(fn, ...)
-	local ok, err = pcall(fn, ...)
-	if not ok then warn("[DebugConsole] " .. tostring(err)) end
+local function notifyMenuStatus(title, text)
+    pcall(function()
+        StarterGui:SetCore("SendNotification", {
+            Title = title,
+            Text = text,
+            Duration = 4,
+        })
+    end)
 end
 
---------------------------------------------------------------------------------
--- StateManager: cờ bật/tắt, cấu hình, snapshot giá trị gốc
---------------------------------------------------------------------------------
-local State = {
-	Flags = {},
-	Config = {
-		ScanRange = 150, ScanInterval = 0.15,
-		SafeHeight = 12,      -- khoảng cách an toàn phía trên mục tiêu (Tele Dron)
-		KillDistance = 4,     -- đứng sau lưng mục tiêu (Tele Kill)
-		DroneHeight = 6,      -- Fly Dron mặc định 6
-		FlyDownDepth = 6,     -- độ sâu dưới mặt đất (Fly Down)
-		FlySpeed = 60, WalkSpeed = 40,
-		HitboxSize = 25, AttackInterval = 0.12, HoverRate = 15,
-	},
-	Runtime = { Vertical = 0 }, -- -1 / 0 / 1: nút giữ để tăng/giảm độ cao
-	_snap = {}, _listeners = {},
+local function getSafeGuiParents()
+    local parents = { PlayerGui }
+    pcall(function()
+        if type(gethui) == "function" then
+            local hui = gethui()
+            if hui and hui ~= PlayerGui then
+                table.insert(parents, hui)
+            end
+        end
+    end)
+    pcall(function()
+        if CoreGui and CoreGui ~= PlayerGui then
+            table.insert(parents, CoreGui)
+        end
+    end)
+    return parents
+end
+
+local Window = nil
+if WindUI then
+    local okWin, winRes = pcall(function()
+        return WindUI:CreateWindow({
+            Folder = "HoangKimModer",
+            Title = "HOÀNG KIM MODER",
+            Icon = "star",
+            Author = "Hoàng Kim Moder",
+            Theme = "Dark",
+            Size = UDim2.fromOffset(500, 350),
+            HasOutline = true,
+        })
+    end)
+    if okWin and winRes then
+        Window = winRes
+    else
+        warn("[WindUI] CreateWindow err:", tostring(winRes))
+        notifyMenuStatus("HOÀNG KIM MODER", "Tạo cửa sổ WindUI thất bại. Kiểm tra Console.")
+    end
+else
+    warn("[WindUI] Không tải được thư viện WindUI từ mọi nguồn.")
+    notifyMenuStatus("HOÀNG KIM MODER", "Không tải được WindUI. Kiểm tra mạng/HttpGet.")
+end
+
+local function applyBlackBorderRecursively(rootInstance)
+    if not rootInstance then return end
+    for _, obj in ipairs(rootInstance:GetDescendants()) do
+        if obj:IsA("UIStroke") then
+            pcall(function()
+                obj.Color = Color3.fromRGB(0, 0, 0)
+            end)
+        end
+    end
+end
+
+task.spawn(function()
+    task.wait(0.25)
+    for _, guiParent in ipairs(getSafeGuiParents()) do
+        pcall(function()
+            for _, g in ipairs(guiParent:GetChildren()) do
+                local gName = g.Name:lower()
+                if gName:find("windui") or gName:find("hoangkim") or g:FindFirstChild("Window", true) then
+                    applyBlackBorderRecursively(g)
+                    g.DescendantAdded:Connect(function(desc)
+                        if desc:IsA("UIStroke") then
+                            pcall(function()
+                                desc.Color = Color3.fromRGB(0, 0, 0)
+                            end)
+                        end
+                    end)
+                end
+            end
+        end)
+    end
+end)
+
+local dummyTab = {}
+setmetatable(dummyTab, {
+    __index = function(_, k)
+        return function() return dummyTab end
+    end
+})
+
+local function safeCreateTab(title, icon)
+    if not Window or type(Window.Tab) ~= "function" then
+        return dummyTab
+    end
+    local ok, tab = pcall(function()
+        return Window:Tab({ Title = title, Icon = icon })
+    end)
+    if ok and tab then
+        return tab
+    end
+    local ok2, tab2 = pcall(function()
+        return Window:Tab({ Title = title })
+    end)
+    if ok2 and tab2 then
+        return tab2
+    end
+    return dummyTab
+end
+
+local Tabs = {
+    Khac = safeCreateTab("Khác", "sliders"),
+    OnOff = safeCreateTab("floating", "toggle-right")
 }
--- Các nhóm loại trừ: bật cái này thì tắt các cái còn lại trong nhóm
-local EXCLUSIVE = { { "FlyAir", "FlyDron", "FlyDown" }, { "TeleDron", "TeleKill" } }
-local F, Cfg, RT = State.Flags, State.Config, State.Runtime
 
-function State.listen(flag, fn)
-	State._listeners[flag] = State._listeners[flag] or {}
-	table.insert(State._listeners[flag], fn)
-end
-function State.set(flag, value)
-	value = value and true or false
-	if F[flag] == value then return end
-	if value then
-		for _, group in EXCLUSIVE do
-			if table.find(group, flag) then
-				for _, other in group do
-					if other ~= flag then State.set(other, false) end
-				end
-			end
-		end
-	end
-	F[flag] = value
-	for _, fn in State._listeners[flag] or {} do Util.safe(fn, value) end
-end
-function State.save(key, getter) -- chỉ lưu lần đầu, không ghi đè bản gốc
-	if State._snap[key] == nil then State._snap[key] = { v = getter() } end
-end
-function State.take(key) -- lấy và xóa snapshot
-	local s = State._snap[key]
-	State._snap[key] = nil
-	return s and s.v
+local function safeCall(obj, method, opts)
+    if not obj then return nil end
+    local ok, res = pcall(function()
+        return obj[method](obj, opts)
+    end)
+    if ok then
+        return res
+    end
+    return nil
 end
 
---------------------------------------------------------------------------------
--- TargetScanner: quét bằng GetPartBoundsInRadius + cache theo ScanInterval
---------------------------------------------------------------------------------
-local Scanner = { cache = {}, last = 0 }
-local overlap = OverlapParams.new()
-overlap.FilterType = Enum.RaycastFilterType.Exclude
-local losParams = RaycastParams.new()
-losParams.FilterType = Enum.RaycastFilterType.Exclude
+local traderPos = Vector3.new(-37.08, 6.98, -16.33)
 
--- Trả về humanoid, root nếu Model hợp lệ (NPC/Mob còn sống, không phải người chơi)
-function Scanner.validate(model)
-	if not model or not model.Parent or not model:IsA("Model") then return nil end
-	if model == LP.Character or Players:GetPlayerFromCharacter(model) then return nil end
-	local hum = model:FindFirstChildOfClass("Humanoid")
-	if not hum or hum.Health <= 0 then return nil end
-	local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
-	if not root then return nil end
-	return hum, root
+-- =========================================================
+-- HỆ THỐNG ĐỒNG BỘ TRẠNG THÁI & NÚT NỔI KÉO THẢ TỰ DO
+-- =========================================================
+local FeatureControllers = {}
+local FloatingRegistry = {}
+
+local existingFloatGui = PlayerGui:FindFirstChild("HoangKimFloatingButtonsGui")
+if existingFloatGui then
+    existingFloatGui:Destroy()
 end
 
-function Scanner.get(force)
-	local now = os.clock()
-	if not force and now - Scanner.last < Cfg.ScanInterval then return Scanner.cache end
-	Scanner.last = now
-	local myRoot = Util.hrp()
-	local list = {}
-	if myRoot then
-		overlap.FilterDescendantsInstances = { LP.Character }
-		local seen = {}
-		for _, part in Workspace:GetPartBoundsInRadius(myRoot.Position, Cfg.ScanRange, overlap) do
-			local m = part
-			while m and m ~= Workspace do -- đi lên tới Model có Humanoid
-				if m:IsA("Model") and m:FindFirstChildOfClass("Humanoid") then break end
-				m = m.Parent
-			end
-			if m and m ~= Workspace and not seen[m] then
-				seen[m] = true
-				local hum, root = Scanner.validate(m)
-				if hum then
-					local d = (root.Position - myRoot.Position).Magnitude
-					if d <= Cfg.ScanRange then
-						-- khả năng tiếp cận: bị che thì cộng phạt khoảng cách để ưu tiên mục tiêu thấy được
-						losParams.FilterDescendantsInstances = { LP.Character, m }
-						local blocked = Workspace:Raycast(myRoot.Position, root.Position - myRoot.Position, losParams)
-						table.insert(list, { model = m, root = root, hum = hum, dist = d, score = d + (blocked and 25 or 0) })
-					end
-				end
-			end
-		end
-		table.sort(list, function(a, b) return a.score < b.score end)
-	end
-	Scanner.cache = list
-	return list
+local FloatingGui = Instance.new("ScreenGui")
+FloatingGui.Name = "HoangKimFloatingButtonsGui"
+FloatingGui.ResetOnSpawn = false
+FloatingGui.IgnoreGuiInset = true
+FloatingGui.DisplayOrder = 9999
+FloatingGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+FloatingGui.Parent = PlayerGui
+
+local function makeFreeDraggable(guiObject, onFinishDrag)
+    local dragging = false
+    local moved = false
+    local activeInput = nil
+    local dragStart = Vector2.zero
+    local startPos = UDim2.new()
+
+    guiObject.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            moved = false
+            activeInput = input
+            dragStart = input.Position
+            startPos = guiObject.Position
+
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    local wasMoved = moved
+                    dragging = false
+                    moved = false
+                    if activeInput == input then
+                        activeInput = nil
+                    end
+                    if onFinishDrag then
+                        onFinishDrag(wasMoved)
+                    end
+                end
+            end)
+        end
+    end)
+
+    guiObject.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            if dragging and (activeInput == nil or activeInput == input) then
+                activeInput = input
+            end
+        end
+    end)
+
+    UIS.InputChanged:Connect(function(input)
+        if dragging and input == activeInput then
+            local delta = input.Position - dragStart
+            if delta.Magnitude > 5 then
+                moved = true
+            end
+            guiObject.Position = UDim2.new(
+                startPos.X.Scale,
+                startPos.X.Offset + delta.X,
+                startPos.Y.Scale,
+                startPos.Y.Offset + delta.Y
+            )
+        end
+    end)
 end
 
---------------------------------------------------------------------------------
--- CombatEngine
---------------------------------------------------------------------------------
-local Combat = { lock = nil, lastAtk = 0, lastSwitch = 0 }
+local function registerFloatingFeature(opts)
+    local id = opts.id
+    local label = opts.label or id
+    local defaultPos = opts.defaultPos or UDim2.fromOffset(380, 90)
+    local getState = opts.getState
+    local setState = opts.setState
 
--- ===== ATTACK HOOK: cắm cơ chế đánh/bắn của game vào đây =====
--- target: Model mục tiêu; mode: "TeleDron" | "TeleKill"
--- Mặc định: kích hoạt Tool đang cầm. Nếu game dùng RemoteEvent, ví dụ:
---   game.ReplicatedStorage.Remotes.Attack:FireServer(target)
-Combat.AttackHook = function(target, mode)
-	local tool = LP.Character and LP.Character:FindFirstChildOfClass("Tool")
-	if tool then tool:Activate() end
+    local btn = Instance.new("TextButton")
+    btn.Name = "HKM_Float_" .. id
+    btn.Size = UDim2.fromOffset(124, 42)
+    btn.Position = defaultPos
+    btn.BackgroundColor3 = Color3.fromRGB(32, 35, 48)
+    btn.BackgroundTransparency = 0.08
+    btn.Font = Enum.Font.GothamBold
+    btn.TextSize = 11
+    btn.TextColor3 = Color3.fromRGB(245, 247, 255)
+    btn.TextWrapped = true
+    btn.Visible = false
+    btn.Active = true
+    btn.Parent = FloatingGui
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 10)
+    corner.Parent = btn
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Thickness = 1.6
+    stroke.Color = Color3.fromRGB(0, 0, 0)
+    stroke.Parent = btn
+
+    local function refreshBtn()
+        local active = false
+        if getState then
+            local ok, res = pcall(getState)
+            if ok then active = (res == true) end
+        end
+        btn.Text = label .. "\n" .. (active and "[ ON ]" or "[ OFF ]")
+        btn.BackgroundColor3 = active and Color3.fromRGB(34, 132, 78) or Color3.fromRGB(36, 39, 52)
+        stroke.Color = Color3.fromRGB(0, 0, 0)
+    end
+
+    local blockClick = false
+    makeFreeDraggable(btn, function(wasMoved)
+        if wasMoved then
+            blockClick = true
+            task.delay(0.06, function()
+                blockClick = false
+            end)
+        end
+    end)
+
+    btn.MouseButton1Click:Connect(function()
+        if blockClick then return end
+        local current = false
+        if getState then
+            local ok, res = pcall(getState)
+            if ok then current = (res == true) end
+        end
+        if setState then
+            pcall(setState, not current)
+        end
+        refreshBtn()
+    end)
+
+    local function clampBtnInsideViewport()
+        local vp = Camera and Camera.ViewportSize
+        if vp and vp.X > 0 and vp.Y > 0 then
+            local maxX = math.max(8, vp.X - btn.Size.X.Offset - 8)
+            local maxY = math.max(8, vp.Y - btn.Size.Y.Offset - 8)
+            local curX = btn.Position.X.Offset
+            local curY = btn.Position.Y.Offset
+            if curX < 8 or curX > maxX or curY < 8 or curY > maxY then
+                btn.Position = UDim2.fromOffset(
+                    math.clamp(curX, 8, maxX),
+                    math.clamp(curY, 8, maxY)
+                )
+            end
+        end
+    end
+
+    local entry = {
+        id = id,
+        label = label,
+        button = btn,
+        defaultPos = defaultPos,
+        refreshBtn = refreshBtn,
+        setFloatingVisible = function(vis)
+            local show = (vis == true)
+            btn.Visible = show
+            if show then
+                btn.ZIndex = 50
+                clampBtnInsideViewport()
+            end
+            refreshBtn()
+        end,
+        isFloatingVisible = function()
+            return btn.Visible
+        end,
+        resetPos = function()
+            btn.Position = defaultPos
+            if btn.Visible then
+                clampBtnInsideViewport()
+            end
+        end,
+    }
+
+    FloatingRegistry[id] = entry
+    FeatureControllers[id] = {
+        getState = getState,
+        setState = setState,
+        refreshBtn = refreshBtn,
+    }
+
+    return entry
 end
 
-function Combat.attack(target, mode)
-	local now = os.clock()
-	if now - Combat.lastAtk < Cfg.AttackInterval then return end
-	Combat.lastAtk = now
-	Util.safe(Combat.AttackHook, target, mode)
+local function refreshAllFloatingButtons()
+    for _, entry in pairs(FloatingRegistry) do
+        entry.refreshBtn()
+    end
 end
 
--- Khóa mục tiêu tạm thời: giữ nếu còn sống & trong tầm, ngược lại tự chuyển sang mục tiêu gần nhất
-function Combat.pick()
-	local lock = Combat.lock
-	if lock then
-		local hum, root = Scanner.validate(lock)
-		if hum and Util.dist(root.Position) <= Cfg.ScanRange then return lock, root end
-		Combat.lock = nil
-	end
-	local best = Scanner.get(true)[1]
-	if best then
-		Combat.lock = best.model
-		Combat.lastSwitch = os.clock()
-		return best.model, best.root
-	end
+-- =========================================================
+-- TAB KHÁC (ĐỘC LẬP TỪNG FLAG & GIỮ NGUYÊN LOGIC)
+-- =========================================================
+local KhacRayIgnore = {}
+
+local function khacClamp(v, a, b)
+	return math.max(a, math.min(b, v))
 end
 
-local function combatStep()
-	if not (F.TeleDron or F.TeleKill) then return end
-	local hrp = Util.hrp()
-	if not hrp then return end
-	local model, root = Combat.pick()
-	if not model then return end
-	local pos, mode
-	if F.TeleDron then
-		pos = root.Position + Vector3.new(0, Cfg.SafeHeight, 0) -- lơ lửng trên đầu mob, né cận chiến
-		mode = "TeleDron"
-	else
-		pos = root.Position - root.CFrame.LookVector * Cfg.KillDistance
-		mode = "TeleKill"
-	end
-	-- upVector tùy chọn tránh lỗi suy biến khi nhìn thẳng xuống
-	hrp.CFrame = CFrame.lookAt(pos, root.Position, Vector3.new(0, 0, -1))
-	hrp.AssemblyLinearVelocity = Vector3.zero -- triệt tiêu lực rơi / đẩy lùi
-	hrp.AssemblyAngularVelocity = Vector3.zero
-	Combat.attack(model, mode)
-end
-
--- Hitbox All Mod + All Mod Im: chạy theo nhịp ScanInterval, lưu/khôi phục giá trị gốc
-local hbOrig = setmetatable({}, { __mode = "k" })   -- root -> {Size, CanCollide, Transparency, Massless}
-local imOrig = setmetatable({}, { __mode = "k" })   -- humanoid -> {WalkSpeed, JumpPower, JumpHeight, AutoRotate}
-
-local function restoreHitbox(root)
-	local o = hbOrig[root]
-	if o and root.Parent then
-		root.Size, root.CanCollide, root.Transparency, root.Massless = o.Size, o.CanCollide, o.Transparency, o.Massless
-	end
-	hbOrig[root] = nil
-end
-local function restoreMob(hum)
-	local o = imOrig[hum]
-	if o and hum.Parent then
-		hum.WalkSpeed, hum.JumpPower, hum.JumpHeight, hum.AutoRotate = o.WalkSpeed, o.JumpPower, o.JumpHeight, o.AutoRotate
-	end
-	imOrig[hum] = nil
-end
-
-local function inNPCFolder(model)
-	local debris = Workspace:FindFirstChild("_Debris")
-	local npcs = debris and debris:FindFirstChild("NPCs")
-	return npcs ~= nil and model:IsDescendantOf(npcs)
-end
-
-local modAcc = 0
-local function modStep(dt)
-	modAcc += dt
-	if modAcc < 0.2 then return end
-	modAcc = 0
-	local inRange = {}
-	for _, t in Scanner.get() do
-		if not inNPCFolder(t.model) then continue end
-		inRange[t.root], inRange[t.hum] = true, true
-		if F.HitboxAll then
-			if not hbOrig[t.root] then
-				hbOrig[t.root] = { Size = t.root.Size, CanCollide = t.root.CanCollide, Transparency = t.root.Transparency, Massless = t.root.Massless }
-			end
-			-- phóng to HRP: phủ cả vùng dưới đất / sau tường để đòn đánh vẫn trúng
-			t.root.Size = Vector3.one * Cfg.HitboxSize
-			t.root.CanCollide = false
-			t.root.Transparency = 0.8
-			t.root.Massless = true
-		end
-		if F.AllModIm then
-			if not imOrig[t.hum] then
-				imOrig[t.hum] = { WalkSpeed = t.hum.WalkSpeed, JumpPower = t.hum.JumpPower, JumpHeight = t.hum.JumpHeight, AutoRotate = t.hum.AutoRotate }
-			end
-			-- Giữ mob đứng yên (không di chuyển / không đuổi được người chơi)
-			t.hum.WalkSpeed, t.hum.JumpPower, t.hum.JumpHeight, t.hum.AutoRotate = 0, 0, 0, false
-		end
-	end
-	-- trả lại mục tiêu đã ra ngoài tầm / chết / tắt tính năng
-	for root in pairs(hbOrig) do if not F.HitboxAll or not inRange[root] then restoreHitbox(root) end end
-	for hum in pairs(imOrig) do if not F.AllModIm or not inRange[hum] then restoreMob(hum) end end
-end
-
-local function updateCombatConns()
-	if F.TeleDron or F.TeleKill then Conn.set("combat", RunService.Heartbeat, combatStep) else Conn.drop("combat") end
-	if F.HitboxAll or F.AllModIm then
-		Conn.set("mods", RunService.Heartbeat, modStep)
-	else
-		Conn.drop("mods")
-		for r in pairs(hbOrig) do restoreHitbox(r) end
-		for h in pairs(imOrig) do restoreMob(h) end
-	end
-end
-for _, f in { "TeleDron", "TeleKill", "HitboxAll", "AllModIm" } do
-	State.listen(f, function()
-		if not (F.TeleDron or F.TeleKill) then Combat.lock = nil end
-		updateCombatConns()
-	end)
-end
-
---------------------------------------------------------------------------------
--- EspEngine (dựng bằng GUI + Highlight, không phụ thuộc Drawing API)
---------------------------------------------------------------------------------
-local Esp = { entries = {}, items = {} }
-local espGui, hlFolder
-
-local function ensureEspLayer()
-	if espGui and espGui.Parent then return end
-	espGui = Instance.new("ScreenGui")
-	espGui.Name, espGui.ResetOnSpawn, espGui.IgnoreGuiInset, espGui.DisplayOrder = "EspLayer", false, true, 50
-	espGui.Parent = LP:WaitForChild("PlayerGui")
-	hlFolder = Instance.new("Folder")
-	hlFolder.Name = "EspHighlights"
-	hlFolder.Parent = Workspace.CurrentCamera
-end
-
-local function mkLabel(color)
-	local l = Instance.new("TextLabel")
-	l.BackgroundTransparency, l.TextColor3, l.TextStrokeTransparency = 1, color, 0.3
-	l.Font, l.TextSize, l.Size, l.AnchorPoint = Enum.Font.GothamBold, 13, UDim2.fromOffset(160, 14), Vector2.new(0.5, 1)
-	l.Parent = espGui
-	return l
-end
-
-local function newEntry()
-	return {}
-end
-local function dropField(e, k)
-	if e[k] then e[k]:Destroy() e[k] = nil end
-end
-local function dropEntry(model)
-	local e = Esp.entries[model]
-	if e then
-		for k in pairs(e) do dropField(e, k) end
-		Esp.entries[model] = nil
-	end
-end
-function Esp.clearAll()
-	for m in pairs(Esp.entries) do dropEntry(m) end
-	for inst, hl in pairs(Esp.items) do hl:Destroy() Esp.items[inst] = nil end
-end
-
--- 3D bounding box -> hình chữ nhật 2D (World-to-Screen), nil nếu một góc nằm sau camera
-local SIGN = { -1, 1 }
-local function screenRect(model, cam)
-	local cf, size = model:GetBoundingBox()
-	local hx, hy, hz = size.X / 2, size.Y / 2, size.Z / 2
-	local minX, minY, maxX, maxY = math.huge, math.huge, -math.huge, -math.huge
-	for _, sx in SIGN do for _, sy in SIGN do for _, sz in SIGN do
-		local v = cam:WorldToViewportPoint(cf:PointToWorldSpace(Vector3.new(sx * hx, sy * hy, sz * hz)))
-		if v.Z <= 0 then return nil end
-		minX, maxX = math.min(minX, v.X), math.max(maxX, v.X)
-		minY, maxY = math.min(minY, v.Y), math.max(maxY, v.Y)
-	end end end
-	return minX, minY, maxX, maxY
-end
-
-local function espTargetStep(cam)
-	local seen = {}
-	local vp = cam.ViewportSize
-	for _, t in Scanner.get() do
-		local model = t.model
-		local hum, root = Scanner.validate(model) -- chết/biến mất -> bị loại ngay, entry bị xóa bên dưới
-		if hum then
-			local dist = Util.dist(root.Position)
-			if dist <= Cfg.ScanRange then
-				seen[model] = true
-				local e = Esp.entries[model] or newEntry()
-				Esp.entries[model] = e
-				local sp = cam:WorldToViewportPoint(root.Position)
-				local onScreen = sp.Z > 0
-
-				-- Line: từ cạnh trên giữa màn hình tới mục tiêu
-				if F.EspLine and onScreen then
-					if not e.line then
-						e.line = Instance.new("Frame")
-						e.line.AnchorPoint, e.line.BorderSizePixel = Vector2.new(0.5, 0.5), 0
-						e.line.BackgroundColor3 = Color3.fromRGB(255, 80, 80)
-						e.line.Parent = espGui
-					end
-					local a, b = Vector2.new(vp.X / 2, 0), Vector2.new(sp.X, sp.Y)
-					local d = b - a
-					e.line.Size = UDim2.fromOffset(d.Magnitude, 1.5)
-					e.line.Position = UDim2.fromOffset((a.X + b.X) / 2, (a.Y + b.Y) / 2)
-					e.line.Rotation = math.deg(math.atan2(d.Y, d.X))
-				else
-					dropField(e, "line")
-				end
-
-				-- Box / Name / Distance dùng chung hình chữ nhật 2D
-				local needRect = F.EspBox or F.EspName or F.EspDistance
-				local x1, y1, x2, y2
-				if needRect then x1, y1, x2, y2 = screenRect(model, cam) end
-				if x1 and F.EspBox then
-					if not e.box then
-						e.box = Instance.new("Frame")
-						e.box.BackgroundTransparency, e.box.BorderSizePixel = 1, 0
-						local s = Instance.new("UIStroke")
-						s.Color, s.Thickness = Color3.fromRGB(255, 255, 0), 1.5
-						s.Parent = e.box
-						e.box.Parent = espGui
-					end
-					e.box.Position = UDim2.fromOffset(x1, y1)
-					e.box.Size = UDim2.fromOffset(x2 - x1, y2 - y1)
-				else
-					dropField(e, "box")
-				end
-				if x1 and F.EspName then
-					e.name = e.name or mkLabel(Color3.new(1, 1, 1))
-					e.name.Text = model.Name
-					e.name.Position = UDim2.fromOffset((x1 + x2) / 2, y1 - 2)
-				else
-					dropField(e, "name")
-				end
-				if x1 and F.EspDistance then
-					e.dist = e.dist or mkLabel(Color3.fromRGB(120, 220, 255))
-					e.dist.AnchorPoint = Vector2.new(0.5, 0)
-					e.dist.Text = string.format("%.0f studs (%.0f m)", dist, dist * 0.28)
-					e.dist.Position = UDim2.fromOffset((x1 + x2) / 2, y2 + 2)
-				else
-					dropField(e, "dist")
-				end
-
-				-- Hologram: Highlight xuyên vật cản
-				if F.EspHologram then
-					if not e.hl then
-						local h = Instance.new("Highlight")
-						h.FillColor, h.OutlineColor = Color3.fromRGB(255, 60, 60), Color3.new(1, 1, 1)
-						h.FillTransparency, h.DepthMode = 0.6, Enum.HighlightDepthMode.AlwaysOnTop
-						h.Adornee, h.Parent = model, hlFolder
-						e.hl = h
-					end
-				else
-					dropField(e, "hl")
-				end
-			end
-		end
-	end
-	for m in pairs(Esp.entries) do if not seen[m] then dropEntry(m) end end
-end
-
-local function espStep(dt)
-	local cam = Workspace.CurrentCamera
-	if not cam then return end
-	ensureEspLayer()
-	if F.EspLine or F.EspBox or F.EspName or F.EspDistance or F.EspHologram then
-		espTargetStep(cam)
-	else
-		for m in pairs(Esp.entries) do dropEntry(m) end
-	end
-end
-local ESP_FLAGS = { "EspLine", "EspBox", "EspName", "EspDistance", "EspHologram" }
-for _, f in ESP_FLAGS do
-	State.listen(f, function()
-		local any = false
-		for _, k in ESP_FLAGS do any = any or F[k] end
-		if any then
-			ensureEspLayer()
-			Conn.set("esp", RunService.RenderStepped, espStep)
-		else
-			Conn.drop("esp")
-			Esp.clearAll() -- dọn sạch mọi thứ khi tắt hết
-		end
-	end)
-end
-
---------------------------------------------------------------------------------
--- MovementAndWorld
---------------------------------------------------------------------------------
-local Move = { yaw = 0, groundY = 0, noclipReasons = {}, noclipOrig = setmetatable({}, { __mode = "k" }) }
-
--- NoClip (đếm tham chiếu: Fly Down cũng cần noclip để chui xuống đất)
-local function noclipStep()
-	local c = LP.Character
+local function khacMe()
+	local c = LocalPlayer.Character
 	if not c then return end
-	for _, p in c:GetDescendants() do
-		if p:IsA("BasePart") then
-			if Move.noclipOrig[p] == nil then Move.noclipOrig[p] = p.CanCollide end
-			p.CanCollide = false
-		end
-	end
-end
-local function refreshNoclip()
-	if next(Move.noclipReasons) then
-		Conn.set("noclip", RunService.Stepped, noclipStep)
-	else
-		Conn.drop("noclip")
-		for p, orig in pairs(Move.noclipOrig) do
-			if p.Parent then p.CanCollide = orig end -- khôi phục chính xác trạng thái ban đầu
-			Move.noclipOrig[p] = nil
-		end
-	end
-end
-function Move.setNoclip(reason, on)
-	Move.noclipReasons[reason] = on or nil
-	refreshNoclip()
-end
-State.listen("NoClip", function(on) Move.setNoclip("user", on) end)
-
--- Fly Air / Fly Dron / Fly Down dùng chung 1 vòng Heartbeat
-local rayP = RaycastParams.new()
-rayP.FilterType = Enum.RaycastFilterType.Exclude
-local function flyStep(dt)
-	local hum, hrp = Util.hum(), Util.hrp()
-	if not (hum and hrp) then return end
-	hum.PlatformStand = true -- tránh Humanoid tự đứng/rơi làm lệch vị trí
-	local move, v = hum.MoveDirection, RT.Vertical
-
-	if F.FlyAir then
-		-- Trọng lực vẫn kéo xuống 1 chút mỗi bước vật lý, nên không chỉ đặt vận tốc:
-		-- ta giữ độ cao mục tiêu Move.airY, chỉ đổi khi bấm lên/xuống, và ghim lại Y mỗi khung hình.
-		local pos0 = hrp.Position
-		if not Move.airY or Move.airHrp ~= hrp then Move.airY, Move.airHrp = pos0.Y, hrp end
-		Move.airY += v * Cfg.FlySpeed * dt
-		local look = move.Magnitude > 0.1 and Vector3.new(move.X, 0, move.Z) or nil
-		local base = look and CFrame.lookAt(Vector3.new(pos0.X, Move.airY, pos0.Z), Vector3.new(pos0.X + look.X, Move.airY, pos0.Z + look.Z))
-			or (hrp.CFrame.Rotation + Vector3.new(pos0.X, Move.airY, pos0.Z))
-		hrp.CFrame = base
-		-- Y = 0 hoàn toàn: đứng yên giữa trời, không rơi / không trôi
-		hrp.AssemblyLinearVelocity = Vector3.new(move.X * Cfg.FlySpeed, 0, move.Z * Cfg.FlySpeed)
-		hrp.AssemblyAngularVelocity = Vector3.zero
-		return
-	end
-
-	-- Dron (úp mặt, cách đất DroneHeight) / Down (ngửa mặt, chìm dưới đất FlyDownDepth)
-	local pos = hrp.Position
-	rayP.FilterDescendantsInstances = { LP.Character }
-	local originY = pos.Y + (F.FlyDown and Cfg.FlyDownDepth or 0) + 3
-	local hit = Workspace:Raycast(Vector3.new(pos.X, originY, pos.Z), Vector3.new(0, -600, 0), rayP)
-	if hit then Move.groundY = hit.Position.Y end -- không thấy đất thì giữ giá trị cũ => không rơi
-	local wantY
-	if F.FlyDron then
-		Cfg.DroneHeight = math.clamp(Cfg.DroneHeight + v * Cfg.HoverRate * dt, 1, 300)
-		wantY = Move.groundY + Cfg.DroneHeight
-	else
-		-- depth > 0: dưới đất; depth <= 0: ngang/trên mặt đất (▲ giảm depth để đi lên, không bị chặn ở mặt đất)
-		Cfg.FlyDownDepth = math.clamp(Cfg.FlyDownDepth - v * math.max(Cfg.HoverRate, Cfg.FlySpeed * 0.5) * dt, -150, 150)
-		wantY = Move.groundY - Cfg.FlyDownDepth
-	end
-	if move.Magnitude > 0.1 then Move.yaw = math.atan2(-move.X, -move.Z) end
-	local newPos = Vector3.new(
-		pos.X + move.X * Cfg.FlySpeed * dt,
-		pos.Y + (wantY - pos.Y) * math.min(1, dt * 10),
-		pos.Z + move.Z * Cfg.FlySpeed * dt)
-	local pitch = F.FlyDron and -math.pi / 2 or math.pi / 2
-	hrp.CFrame = CFrame.new(newPos) * CFrame.Angles(0, Move.yaw, 0) * CFrame.Angles(pitch, 0, 0)
-	hrp.AssemblyLinearVelocity = Vector3.zero
-	hrp.AssemblyAngularVelocity = Vector3.zero
-	-- Camera không bị chỉnh => giữ nguyên góc camera gốc
+	return c, c:FindFirstChild("HumanoidRootPart"), c:FindFirstChildOfClass("Humanoid")
 end
 
-local function refreshFly()
-	Move.airY = nil -- lấy lại độ cao hiện tại mỗi lần bật/tắt chế độ bay
-	if F.FlyAir or F.FlyDron or F.FlyDown then
-		local cam = Workspace.CurrentCamera
-		if cam then local l = cam.CFrame.LookVector Move.yaw = math.atan2(-l.X, -l.Z) end
-		State.save("PlatformStand", function() local h = Util.hum() return h and h.PlatformStand or false end)
-		Conn.set("fly", RunService.Heartbeat, flyStep)
-	else
-		Conn.drop("fly")
-		RT.Vertical = 0
-		local h, r = Util.hum(), Util.hrp()
-		if h then h.PlatformStand = State.take("PlatformStand") or false end
-		if r then -- đứng thẳng lại
-			r.CFrame = CFrame.new(r.Position) * CFrame.Angles(0, Move.yaw, 0)
-			r.AssemblyLinearVelocity = Vector3.zero
-		end
-	end
-end
-for _, f in { "FlyAir", "FlyDron", "FlyDown" } do
-	State.listen(f, function()
-		Move.setNoclip("FlyDown", F.FlyDown)
-		refreshFly()
-	end)
-end
-
--- Speed
-local spd = {}
-State.listen("Speed", function(on)
-	if on then
-		Conn.set("speed", RunService.Heartbeat, function()
-			local h = Util.hum()
-			if not h then return end
-			if spd.hum ~= h then spd.hum, spd.orig = h, h.WalkSpeed end -- snapshot theo từng nhân vật
-			h.WalkSpeed = Cfg.WalkSpeed
-		end)
-	else
-		Conn.drop("speed")
-		if spd.hum and spd.hum.Parent then spd.hum.WalkSpeed = spd.orig or 16 end
-		spd.hum = nil
-	end
-end)
-
--- Jumping Air
-local lastJump = 0
-State.listen("JumpAir", function(on)
-	if on then
-		Conn.set("jump", UIS.JumpRequest, function()
-			local h = Util.hum()
-			if h and os.clock() - lastJump > 0.15 then
-				lastJump = os.clock()
-				h.PlatformStand = false
-				h:ChangeState(Enum.HumanoidStateType.Jumping) -- không khóa trạng thái => vẫn di chuyển được
-			end
-		end)
-	else
-		Conn.drop("jump")
-	end
-end)
-
--- Night Vision
-State.listen("NightVision", function(on)
-	if on then
-		State.save("Night", function()
-			local s = {}
-			for _, k in { "Brightness", "ClockTime", "FogStart", "FogEnd", "GlobalShadows", "Ambient", "OutdoorAmbient", "ExposureCompensation" } do s[k] = Lighting[k] end
-			s.atmo = {}
-			for _, a in Lighting:GetChildren() do
-				if a:IsA("Atmosphere") then s.atmo[a] = { a.Density, a.Haze } end
-			end
-			return s
-		end)
-		Lighting.Brightness, Lighting.ClockTime, Lighting.FogStart, Lighting.FogEnd = 2, 14, 1e5, 1e6
-		Lighting.GlobalShadows, Lighting.Ambient, Lighting.OutdoorAmbient = false, Color3.new(1, 1, 1), Color3.new(1, 1, 1)
-		for _, a in Lighting:GetChildren() do
-			if a:IsA("Atmosphere") then a.Density, a.Haze = 0, 0 end
-		end
-	else
-		local s = State.take("Night")
-		if s then
-			for k, v in pairs(s) do if k ~= "atmo" then Lighting[k] = v end end
-			for a, vals in pairs(s.atmo) do if a.Parent then a.Density, a.Haze = vals[1], vals[2] end end
-		end
-	end
-end)
-
--- Fix Lag (disable có snapshot, không xóa => khôi phục được)
-local lagOrig = setmetatable({}, { __mode = "k" })
-local LAG_CLASSES = { "ParticleEmitter", "Trail", "Beam", "Smoke", "Fire", "Sparkles", "BloomEffect", "BlurEffect", "SunRaysEffect", "DepthOfFieldEffect" }
-local lagToken = 0
-local function lagHandle(inst)
-	for _, cls in LAG_CLASSES do
-		if inst:IsA(cls) then
-			if lagOrig[inst] == nil then lagOrig[inst] = inst.Enabled end
-			inst.Enabled = false
-			return
-		end
-	end
-end
-State.listen("FixLag", function(on)
-	lagToken += 1
-	local token = lagToken
-	if on then
-		State.save("Lag", function()
-			local ok, q = pcall(function() return settings().Rendering.QualityLevel end)
-			return { shadows = Lighting.GlobalShadows, quality = ok and q or nil }
-		end)
-		Lighting.GlobalShadows = false
-		pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
-		for _, c in Lighting:GetChildren() do lagHandle(c) end
-		Conn.set("lagAdded", Workspace.DescendantAdded, lagHandle)
-		task.spawn(function() -- quét theo lô, có yield để không đơ khung hình
-			local n = 0
-			for _, d in Workspace:GetDescendants() do
-				if token ~= lagToken then return end
-				lagHandle(d)
-				n += 1
-				if n % 400 == 0 then task.wait() end
-			end
-		end)
-	else
-		Conn.drop("lagAdded")
-		for inst, prev in pairs(lagOrig) do
-			if inst.Parent then inst.Enabled = prev end
-			lagOrig[inst] = nil
-		end
-		local s = State.take("Lag")
-		if s then
-			Lighting.GlobalShadows = s.shadows
-			if s.quality then pcall(function() settings().Rendering.QualityLevel = s.quality end) end
-		end
-	end
-end)
-
--- Hồi sinh: bỏ snapshot nhân vật cũ, noclip áp lại ở nhân vật mới
-LP.CharacterAdded:Connect(function()
-	table.clear(Move.noclipOrig)
-	RT.Vertical = 0
-end)
-
---------------------------------------------------------------------------------
--- UIController
---------------------------------------------------------------------------------
-local UI = { refreshers = {} }
-local C = {
-	bg = Color3.fromRGB(22, 22, 28), bar = Color3.fromRGB(34, 34, 44), row = Color3.fromRGB(32, 32, 40),
-	on = Color3.fromRGB(60, 180, 100), off = Color3.fromRGB(150, 60, 60), text = Color3.fromRGB(235, 235, 240),
-	accent = Color3.fromRGB(90, 120, 255),
-}
-local function new(class, props, parent)
-	local o = Instance.new(class)
+local function khacNew(cls, props, parent)
+	local o = Instance.new(cls)
 	for k, v in pairs(props) do o[k] = v end
 	o.Parent = parent
 	return o
 end
-local function round(o, r) new("UICorner", { CornerRadius = UDim.new(0, r or 6) }, o) end
 
-local gui = new("ScreenGui", { Name = "DebugConsole", ResetOnSpawn = false, DisplayOrder = 100, IgnoreGuiInset = true }, LP:WaitForChild("PlayerGui"))
-local main = new("Frame", { Size = UDim2.fromOffset(300, 410), Position = UDim2.fromOffset(20, 80), BackgroundColor3 = C.bg, BorderSizePixel = 0 }, gui)
-round(main, 10)
-local top = new("Frame", { Size = UDim2.new(1, 0, 0, 32), BackgroundColor3 = C.bar, BorderSizePixel = 0 }, main)
-round(top, 10)
-new("TextLabel", { Size = UDim2.new(1, -80, 1, 0), Position = UDim2.fromOffset(10, 0), BackgroundTransparency = 1, Text = "Debug Console", TextColor3 = C.text, Font = Enum.Font.GothamBold, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left }, top)
-local btnCollapse = new("TextButton", { Size = UDim2.fromOffset(28, 24), Position = UDim2.new(1, -66, 0, 4), BackgroundColor3 = C.row, Text = "—", TextColor3 = C.text, Font = Enum.Font.GothamBold, TextSize = 14 }, top)
-local btnClose = new("TextButton", { Size = UDim2.fromOffset(28, 24), Position = UDim2.new(1, -34, 0, 4), BackgroundColor3 = C.off, Text = "X", TextColor3 = C.text, Font = Enum.Font.GothamBold, TextSize = 14 }, top)
-round(btnCollapse, 5) round(btnClose, 5)
-local content = new("Frame", { Size = UDim2.new(1, 0, 1, -32), Position = UDim2.fromOffset(0, 32), BackgroundTransparency = 1 }, main)
+local KhacMaid = {}
+KhacMaid.__index = KhacMaid
+function KhacMaid.new() return setmetatable({ _t = {} }, KhacMaid) end
+function KhacMaid:Add(x)
+	table.insert(self._t, x)
+	return x
+end
+function KhacMaid:Clean()
+	for _, x in ipairs(self._t) do
+		local ty = typeof(x)
+		if ty == "RBXScriptConnection" then
+			x:Disconnect()
+		elseif ty == "Instance" then
+			x:Destroy()
+		elseif ty == "function" then
+			pcall(x)
+		end
+	end
+	table.clear(self._t)
+end
 
--- Kéo thả menu bằng thanh tiêu đề (chuột + cảm ứng)
-top.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		local startPos, origin = input.Position, main.Position
-		Conn.set("uiDrag", UIS.InputChanged, function(i)
-			if i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch then
-				local d = i.Position - startPos
-				main.Position = UDim2.new(origin.X.Scale, origin.X.Offset + d.X, origin.Y.Scale, origin.Y.Offset + d.Y)
+local KhacState = {
+	Flags = {},
+	Snap = {},
+	_l = {},
+	Cfg = {
+		BarrierSize = 14,
+		DownDepth = 8,
+		DroneHeight = 6,
+		FlySpeed = 50,
+		WalkSpeed = 50,
+	},
+	Range = {
+		BarrierSize = { 6, 60, 1 },
+		DownDepth = { 2, 100, 1 },
+		DroneHeight = { 1, 100, 1 },
+		FlySpeed = { 5, 300, 1 },
+		WalkSpeed = { 1, 300, 1 },
+	},
+}
+
+function KhacState:Get(f) return self.Flags[f] == true end
+function KhacState:_fire(key, ...)
+	for _, fn in ipairs(self._l[key] or {}) do
+		local ok, err = pcall(fn, ...)
+		if not ok then warn("[KhacTab]", key, err) end
+	end
+end
+function KhacState:Bind(key, fn)
+	self._l[key] = self._l[key] or {}
+	table.insert(self._l[key], fn)
+end
+function KhacState:Set(flag, on)
+	on = on == true
+	if self:Get(flag) == on then return end
+	self.Flags[flag] = on
+	self:_fire(flag, on)
+	self:_fire("*", flag, on)
+end
+function KhacState:SetCfg(k, v)
+	if type(v) ~= "number" or v ~= v then return false end
+	local r = self.Range[k]
+	if r then v = khacClamp(v, r[1], r[2]) end
+	self.Cfg[k] = v
+	self:_fire("cfg", k, v)
+	return true
+end
+function KhacState:Save(k, v)
+	if self.Snap[k] == nil then self.Snap[k] = { v = v } end
+end
+function KhacState:Take(k)
+	local s = self.Snap[k]
+	self.Snap[k] = nil
+	if s then return s.v end
+end
+
+local KhacFeatures = {}
+local function khacFeature(flag, enable)
+	KhacState:Bind(flag, function(on)
+		local old = KhacFeatures[flag]
+		if old then
+			old:Clean()
+			KhacFeatures[flag] = nil
+		end
+		if on then
+			local m = KhacMaid.new()
+			KhacFeatures[flag] = m
+			local ok, err = pcall(enable, m)
+			if not ok then
+				warn("[KhacTab] Lỗi bật " .. flag .. ": " .. tostring(err))
+				m:Clean()
+				KhacFeatures[flag] = nil
+				task.defer(KhacState.Set, KhacState, flag, false)
 			end
-		end)
-		input.Changed:Connect(function()
-			if input.UserInputState == Enum.UserInputState.End then Conn.drop("uiDrag") end
-		end)
-	end
-end)
-
-local collapsed = false
-btnCollapse.MouseButton1Click:Connect(function()
-	collapsed = not collapsed
-	content.Visible = not collapsed
-	main.Size = collapsed and UDim2.fromOffset(300, 32) or UDim2.fromOffset(300, 410)
-end)
-
--- Tab
-local tabBar = new("Frame", { Size = UDim2.new(1, -16, 0, 28), Position = UDim2.fromOffset(8, 4), BackgroundTransparency = 1 }, content)
-new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6) }, tabBar)
-local pages, tabBtns = {}, {}
-local function selectTab(name)
-	for n, p in pairs(pages) do p.Visible = (n == name) end
-	for n, b in pairs(tabBtns) do b.BackgroundColor3 = (n == name) and C.accent or C.row end
-end
-for _, name in { "Main", "Esp", "Khác" } do
-	local b = new("TextButton", { Size = UDim2.new(1 / 3, -4, 1, 0), BackgroundColor3 = C.row, Text = name, TextColor3 = C.text, Font = Enum.Font.GothamBold, TextSize = 13 }, tabBar)
-	round(b, 6)
-	tabBtns[name] = b
-	local p = new("ScrollingFrame", {
-		Size = UDim2.new(1, -16, 1, -42), Position = UDim2.fromOffset(8, 38), BackgroundTransparency = 1,
-		BorderSizePixel = 0, ScrollBarThickness = 4, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(), Visible = false,
-	}, content)
-	new("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, p)
-	pages[name] = p
-	b.MouseButton1Click:Connect(function() selectTab(name) end)
-end
-
--- Hàng chức năng + nút ▲▼ để sắp xếp lại thứ tự tự do
-local function reorder(page, row, dir)
-	local rows = {}
-	for _, r in page:GetChildren() do if r:IsA("Frame") then rows[#rows + 1] = r end end
-	table.sort(rows, function(a, b) return a.LayoutOrder < b.LayoutOrder end)
-	local i = table.find(rows, row)
-	local j = i and i + dir
-	if i and rows[j] then row.LayoutOrder, rows[j].LayoutOrder = rows[j].LayoutOrder, row.LayoutOrder end
-end
-local orderCounter = 0
-local function addRow(page, label)
-	orderCounter += 10
-	local row = new("Frame", { Size = UDim2.new(1, -6, 0, 32), BackgroundColor3 = C.row, LayoutOrder = orderCounter, BorderSizePixel = 0 }, page)
-	round(row)
-	new("TextLabel", { Size = UDim2.new(1, -110, 1, 0), Position = UDim2.fromOffset(8, 0), BackgroundTransparency = 1, Text = label, TextColor3 = C.text, Font = Enum.Font.Gotham, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left }, row)
-	for k, dir in ipairs({ -1, 1 }) do
-		local b = new("TextButton", { Size = UDim2.fromOffset(18, 24), Position = UDim2.new(1, -44 + (k - 1) * 20, 0, 4), BackgroundColor3 = C.bar, Text = dir < 0 and "▲" or "▼", TextColor3 = C.text, TextSize = 9, Font = Enum.Font.GothamBold }, row)
-		round(b, 4)
-		b.MouseButton1Click:Connect(function() reorder(page, row, dir) end)
-	end
-	return row
-end
-local function toggleRow(tab, label, flag)
-	local row = addRow(pages[tab], label)
-	local btn = new("TextButton", { Size = UDim2.fromOffset(50, 24), Position = UDim2.new(1, -98, 0, 4), Text = "OFF", TextColor3 = C.text, BackgroundColor3 = C.off, Font = Enum.Font.GothamBold, TextSize = 12 }, row)
-	round(btn, 5)
-	local function paint(on) btn.Text, btn.BackgroundColor3 = on and "ON" or "OFF", on and C.on or C.off end
-	State.listen(flag, paint) -- giữ UI đồng bộ cả khi bị tắt do loại trừ lẫn nhau
-	btn.MouseButton1Click:Connect(function() State.set(flag, not F[flag]) end)
-end
-local function numberRow(tab, label, key, min, max)
-	local row = addRow(pages[tab], label)
-	local box = new("TextBox", { Size = UDim2.fromOffset(50, 24), Position = UDim2.new(1, -98, 0, 4), Text = tostring(Cfg[key]), TextColor3 = C.text, BackgroundColor3 = C.bar, Font = Enum.Font.Gotham, TextSize = 12, ClearTextOnFocus = false }, row)
-	round(box, 5)
-	box.FocusLost:Connect(function()
-		local n = tonumber(box.Text)
-		if n then Cfg[key] = math.clamp(n, min, max) end -- chỉ nhận số hợp lệ
-		box.Text = tostring(math.floor(Cfg[key] * 10) / 10)
-	end)
-	table.insert(UI.refreshers, function() if not box:IsFocused() then box.Text = tostring(math.floor(Cfg[key] * 10) / 10) end end)
-end
-
-toggleRow("Main", "Tele Dron", "TeleDron")
-numberRow("Main", "  An toàn Tele Dron", "SafeHeight", 3, 100)
-toggleRow("Main", "Hitbox All Mod", "HitboxAll")
-numberRow("Main", "  Cỡ Hitbox", "HitboxSize", 2, 200)
-toggleRow("Main", "All Mod Im", "AllModIm")
-toggleRow("Main", "Tele Kill", "TeleKill")
-numberRow("Main", "  Phạm vi quét", "ScanRange", 10, 500)
-
-toggleRow("Esp", "Esp Line", "EspLine")
-toggleRow("Esp", "Esp Box", "EspBox")
-toggleRow("Esp", "Esp Name", "EspName")
-toggleRow("Esp", "Esp Distance", "EspDistance")
-toggleRow("Esp", "Esp Hologram", "EspHologram")
-
-toggleRow("Khác", "Fly Down", "FlyDown")
-numberRow("Khác", "  Độ sâu Fly Down", "FlyDownDepth", -150, 150)
-toggleRow("Khác", "Fly Dron", "FlyDron")
-numberRow("Khác", "  Độ cao Fly Dron", "DroneHeight", 1, 300)
-toggleRow("Khác", "No Clip", "NoClip")
-toggleRow("Khác", "Fly Air", "FlyAir")
-numberRow("Khác", "Fly Speed", "FlySpeed", 1, 500)
-toggleRow("Khác", "Speed", "Speed")
-numberRow("Khác", "  WalkSpeed", "WalkSpeed", 1, 500)
-toggleRow("Khác", "Jumping Air", "JumpAir")
-toggleRow("Khác", "Night Vision", "NightVision")
-toggleRow("Khác", "Fix Lag", "FixLag")
-selectTab("Main")
-
--- Cụm nút tăng/giảm độ cao trên màn hình (hiện khi bật Fly Air / Dron / Down)
-local pad = new("Frame", { Size = UDim2.fromOffset(60, 124), Position = UDim2.new(1, -80, 0.5, -62), BackgroundTransparency = 1, Visible = false }, gui)
-local function padBtn(text, y, val)
-	local b = new("TextButton", { Size = UDim2.fromOffset(60, 56), Position = UDim2.fromOffset(0, y), BackgroundColor3 = C.accent, BackgroundTransparency = 0.25, Text = text, TextColor3 = C.text, TextSize = 24, Font = Enum.Font.GothamBold }, pad)
-	round(b, 10)
-	b.InputBegan:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then RT.Vertical = val end
-	end)
-	b.InputEnded:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-			if RT.Vertical == val then RT.Vertical = 0 end -- thả nút => dừng hẳn, không tự tăng/giảm
 		end
 	end)
 end
-padBtn("▲", 0, 1)
-padBtn("▼", 68, -1)
-for _, f in { "FlyAir", "FlyDron", "FlyDown" } do
-	State.listen(f, function() pad.Visible = F.FlyAir or F.FlyDron or F.FlyDown or false end)
+
+local KhacMove = { keyUp = false, keyDown = false, btnUp = false, btnDown = false }
+function KhacMove:Vert()
+	local v = 0
+	if self.keyUp or self.btnUp then v += 1 end
+	if self.keyDown or self.btnDown then v -= 1 end
+	return v
 end
--- Phím tắt: Space lên, LeftControl xuống
-Conn.set("keysDown", UIS.InputBegan, function(i, gp)
-	if gp then return end
-	if i.KeyCode == Enum.KeyCode.Space then RT.Vertical = 1 elseif i.KeyCode == Enum.KeyCode.LeftControl then RT.Vertical = -1 end
+
+local KhacNoClip = { reasons = {}, snap = {}, conn = nil }
+function KhacNoClip:Set(reason, on)
+	self.reasons[reason] = on or nil
+	if next(self.reasons) then
+		if not self.conn then
+			self.conn = RunService.Stepped:Connect(function()
+				local c = LocalPlayer.Character
+				if not c then return end
+				for _, p in ipairs(c:GetDescendants()) do
+					if p:IsA("BasePart") then
+						if self.snap[p] == nil then self.snap[p] = p.CanCollide end
+						if p.CanCollide then p.CanCollide = false end
+					end
+				end
+			end)
+		end
+	elseif self.conn then
+		self.conn:Disconnect()
+		self.conn = nil
+		for p, v in pairs(self.snap) do
+			if p.Parent then p.CanCollide = v end
+		end
+		table.clear(self.snap)
+	end
+end
+
+local function khacGroundY(hrp)
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	local fl = { LocalPlayer.Character }
+	for _, x in ipairs(KhacRayIgnore) do fl[#fl + 1] = x end
+	rp.FilterDescendantsInstances = fl
+	local r = Workspace:Raycast(hrp.Position, Vector3.new(0, -1000, 0), rp)
+	return r and r.Position.Y
+end
+
+local function khacFlight(flag, mode)
+	khacFeature(flag, function(m)
+		local _, hrp, hum = khacMe()
+		if not hrp or not hum then error("Chưa có nhân vật") end
+
+		local bv = khacNew("BodyVelocity", { MaxForce = Vector3.one * 1e9, Velocity = Vector3.zero }, hrp)
+		local bg = khacNew("BodyGyro", { MaxTorque = Vector3.one * 1e9, P = 20000, D = 1000, CFrame = hrp.CFrame }, hrp)
+		m:Add(bv)
+		m:Add(bg)
+
+		KhacState:Save("fly_ps_" .. flag, hum.PlatformStand)
+		hum.PlatformStand = true
+		m:Add(function()
+			local _, _, h = khacMe()
+			local v = KhacState:Take("fly_ps_" .. flag)
+			if h and v ~= nil then h.PlatformStand = v end
+		end)
+
+		local holdY = hrp.Position.Y
+		if mode == "down" then
+			KhacNoClip:Set("FlyDown", true)
+			m:Add(function() KhacNoClip:Set("FlyDown", false) end)
+			holdY = (khacGroundY(hrp) or holdY) - KhacState.Cfg.DownDepth
+		end
+		local tilt = (mode == "dron" and -math.pi / 2) or (mode == "down" and math.pi / 2) or 0
+
+		m:Add(RunService.Heartbeat:Connect(function(dt)
+			local _, r, h = khacMe()
+			local c = Workspace.CurrentCamera
+			if not r or not h or not c or h.Health <= 0 then return end
+			local look = c.CFrame.LookVector
+			bg.CFrame = CFrame.Angles(0, math.atan2(-look.X, -look.Z), 0) * CFrame.Angles(tilt, 0, 0)
+
+			local sp = KhacState.Cfg.FlySpeed
+			local inp = KhacMove:Vert()
+			local dir = h.MoveDirection
+			local vy = 0
+			if mode == "air" then
+				vy = inp * sp
+			elseif mode == "dron" then
+				if inp ~= 0 then KhacState:SetCfg("DroneHeight", KhacState.Cfg.DroneHeight + inp * 6 * dt) end
+				local g = khacGroundY(r)
+				local ty
+				if g then
+					ty = g + KhacState.Cfg.DroneHeight
+					holdY = ty
+				else
+					holdY += inp * 6 * dt
+					ty = holdY
+				end
+				vy = khacClamp((ty - r.Position.Y) * 5, -sp, sp)
+			else
+				holdY += inp * math.min(sp, 40) * dt
+				vy = khacClamp((holdY - r.Position.Y) * 5, -sp, sp)
+			end
+			bv.Velocity = Vector3.new(dir.X * sp, vy, dir.Z * sp)
+		end))
+	end)
+end
+
+local KhacCombat = {}
+KhacCombat.BlockDamageHook = function(hum, mobs) end
+
+local KHAC_NV_PROPS = { "Brightness", "ClockTime", "FogStart", "FogEnd", "Ambient", "OutdoorAmbient", "GlobalShadows", "ExposureCompensation" }
+local Lighting = game:GetService("Lighting")
+
+local KhacTab = {}
+
+function KhacTab:Init(root)
+	root:Add(UIS.InputBegan:Connect(function(i, gp)
+		if gp then return end
+		if i.KeyCode == Enum.KeyCode.E then KhacMove.keyUp = true end
+		if i.KeyCode == Enum.KeyCode.Q then KhacMove.keyDown = true end
+	end))
+	root:Add(UIS.InputEnded:Connect(function(i)
+		if i.KeyCode == Enum.KeyCode.E then KhacMove.keyUp = false end
+		if i.KeyCode == Enum.KeyCode.Q then KhacMove.keyDown = false end
+	end))
+
+	khacFlight("FlyAir", "air")
+	khacFlight("FlyDron", "dron")
+	khacFlight("FlyDown", "down")
+
+	khacFeature("NoClip", function(m)
+		KhacNoClip:Set("User", true)
+		m:Add(function() KhacNoClip:Set("User", false) end)
+	end)
+
+	khacFeature("Speed", function(m)
+		local _, _, hum = khacMe()
+		if hum then KhacState:Save("WalkSpeed", hum.WalkSpeed) end
+		m:Add(RunService.Heartbeat:Connect(function()
+			local _, _, h = khacMe()
+			if h and h.WalkSpeed ~= KhacState.Cfg.WalkSpeed then h.WalkSpeed = KhacState.Cfg.WalkSpeed end
+		end))
+		m:Add(function()
+			local _, _, h = khacMe()
+			local v = KhacState:Take("WalkSpeed")
+			if h and v ~= nil then h.WalkSpeed = v end
+		end)
+	end)
+
+	khacFeature("JumpingAir", function(m)
+		local last = 0
+		m:Add(UIS.JumpRequest:Connect(function()
+			local _, r, h = khacMe()
+			if not h or not r or h.Health <= 0 then return end
+			if os.clock() - last < 0.12 then return end
+			last = os.clock()
+			local st = h:GetState()
+			if st == Enum.HumanoidStateType.Freefall or st == Enum.HumanoidStateType.Jumping then
+				local power = h.UseJumpPower and h.JumpPower or math.sqrt(2 * Workspace.Gravity * h.JumpHeight)
+				h:ChangeState(Enum.HumanoidStateType.Jumping)
+				local v = r.AssemblyLinearVelocity
+				r.AssemblyLinearVelocity = Vector3.new(v.X, math.max(power, 30), v.Z)
+			end
+		end))
+	end)
+
+	khacFeature("NightVision", function(m)
+		local orig, atm = {}, {}
+		for _, k in ipairs(KHAC_NV_PROPS) do orig[k] = Lighting[k] end
+		local function apply()
+			Lighting.Brightness = 2
+			Lighting.ClockTime = 14
+			Lighting.FogStart = 1e5
+			Lighting.FogEnd = 1e6
+			Lighting.Ambient = Color3.fromRGB(200, 200, 200)
+			Lighting.OutdoorAmbient = Color3.fromRGB(200, 200, 200)
+			Lighting.GlobalShadows = false
+			Lighting.ExposureCompensation = 0.5
+			for _, a in ipairs(Lighting:GetChildren()) do
+				if a:IsA("Atmosphere") then
+					if not atm[a] then atm[a] = { a.Density, a.Haze } end
+					a.Density, a.Haze = 0, 0
+				end
+			end
+		end
+		apply()
+		local acc = 0
+		m:Add(RunService.Heartbeat:Connect(function(dt)
+			acc += dt
+			if acc >= 0.5 then
+				acc = 0
+				apply()
+			end
+		end))
+		m:Add(function()
+			for k, v in pairs(orig) do Lighting[k] = v end
+			for a, v in pairs(atm) do
+				if a.Parent then a.Density, a.Haze = v[1], v[2] end
+			end
+		end)
+	end)
+
+	khacFeature("FixLag", function(m)
+		local log, alive = {}, true
+		local seenObjs = setmetatable({}, { __mode = "k" })
+		local snap = {
+			terrainWaterWaveSize = nil,
+			terrainWaterWaveSpeed = nil,
+			terrainWaterReflectance = nil,
+			terrainWaterTransparency = nil,
+			terrainDecoration = nil,
+			meshPartDetailLevel = nil,
+			fogStart = nil,
+			fogEnd = nil,
+			brightness = nil,
+			globalShadows = nil,
+			technology = nil,
+			physicsSteppingMethod = nil,
+			maxParticles = nil,
+		}
+
+		local function recordProp(obj, prop, oldVal)
+			log[#log + 1] = { obj, prop, oldVal }
+		end
+
+		local function applyGraphicsReductionConfig()
+			pcall(function()
+				local r = settings().Rendering
+				if snap.meshPartDetailLevel == nil and Enum.MeshPartDetailLevel then
+					snap.meshPartDetailLevel = r.MeshPartDetailLevel
+				end
+				if Enum.MeshPartDetailLevel then
+					if Enum.MeshPartDetailLevel.Disabled then
+						r.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Disabled
+					elseif Enum.MeshPartDetailLevel.Level01 then
+						r.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
+					end
+				end
+				pcall(function()
+					if snap.maxParticles == nil and r.MaxParticles ~= nil then
+						snap.maxParticles = r.MaxParticles
+						r.MaxParticles = 0
+					end
+				end)
+			end)
+
+			pcall(function()
+				if snap.physicsSteppingMethod == nil and Enum.PhysicsSteppingMethod then
+					snap.physicsSteppingMethod = Workspace.PhysicsSteppingMethod
+					pcall(function()
+						Workspace.PhysicsSteppingMethod = Enum.PhysicsSteppingMethod.Fixed
+					end)
+				end
+			end)
+
+			pcall(function()
+				local terrain = Workspace:FindFirstChildOfClass("Terrain")
+				if terrain then
+					if snap.terrainWaterWaveSize == nil then snap.terrainWaterWaveSize = terrain.WaterWaveSize end
+					if snap.terrainWaterWaveSpeed == nil then snap.terrainWaterWaveSpeed = terrain.WaterWaveSpeed end
+					if snap.terrainWaterReflectance == nil then snap.terrainWaterReflectance = terrain.WaterReflectance end
+					if snap.terrainWaterTransparency == nil then snap.terrainWaterTransparency = terrain.WaterTransparency end
+					if snap.terrainDecoration == nil then snap.terrainDecoration = terrain.Decoration end
+					terrain.WaterWaveSize = 0
+					terrain.WaterWaveSpeed = 0
+					terrain.WaterReflectance = 0
+					terrain.WaterTransparency = 1
+					pcall(function() terrain.Decoration = false end)
+				end
+			end)
+
+			pcall(function()
+				if snap.globalShadows == nil then snap.globalShadows = Lighting.GlobalShadows end
+				if snap.fogStart == nil then snap.fogStart = Lighting.FogStart end
+				if snap.fogEnd == nil then snap.fogEnd = Lighting.FogEnd end
+				if snap.brightness == nil then snap.brightness = Lighting.Brightness end
+				if snap.technology == nil then
+					pcall(function() snap.technology = Lighting.Technology end)
+				end
+				Lighting.GlobalShadows = false
+				Lighting.FogStart = 1e6
+				Lighting.FogEnd = 1e7
+				Lighting.Brightness = 1
+				pcall(function()
+					if Enum.Technology and Enum.Technology.Compatibility then
+						Lighting.Technology = Enum.Technology.Compatibility
+					end
+				end)
+				for _, child in ipairs(Lighting:GetChildren()) do
+					if child:IsA("PostEffect") or child:IsA("Atmosphere") or child:IsA("Sky") then
+						if child:IsA("PostEffect") and child.Enabled then
+							recordProp(child, "Enabled", true)
+							child.Enabled = false
+						elseif child:IsA("Atmosphere") then
+							recordProp(child, "Density", child.Density)
+							recordProp(child, "Haze", child.Haze)
+							child.Density = 0
+							child.Haze = 0
+						end
+					end
+				end
+				for _, desc in ipairs(Lighting:GetDescendants()) do
+					if desc:IsA("PostEffect") and desc.Enabled then
+						recordProp(desc, "Enabled", true)
+						desc.Enabled = false
+					end
+				end
+			end)
+		end
+
+		local function reduceObjectGraphics(o)
+			if not alive or not o or not o.Parent then return end
+			if seenObjs[o] then return end
+			seenObjs[o] = true
+
+			if o:IsA("ParticleEmitter") or o:IsA("Trail") or o:IsA("Beam") or o:IsA("Smoke")
+				or o:IsA("Fire") or o:IsA("Sparkles") or o:IsA("PostEffect")
+				or o:IsA("Explosion") or o:IsA("Highlight") then
+				if o.Enabled then
+					recordProp(o, "Enabled", true)
+					o.Enabled = false
+				end
+				pcall(function()
+					if o:IsA("ParticleEmitter") then
+						if o.Rate > 0 then
+							recordProp(o, "Rate", o.Rate)
+							o.Rate = 0
+						end
+						o.Lifetime = NumberRange.new(0.01, 0.01)
+					elseif o:IsA("Trail") or o:IsA("Beam") then
+						o.Lifetime = NumberRange.new(0.01, 0.01)
+					end
+				end)
+			elseif o:IsA("PointLight") or o:IsA("SpotLight") or o:IsA("SurfaceLight") then
+				if o.Enabled then
+					recordProp(o, "Enabled", true)
+					o.Enabled = false
+				end
+				pcall(function()
+					o.Shadows = false
+				end)
+			elseif o:IsA("Decal") or o:IsA("Texture") then
+				if o.Transparency ~= 1 then
+					recordProp(o, "Transparency", o.Transparency)
+					o.Transparency = 1
+				end
+			elseif o:IsA("SurfaceAppearance") then
+				pcall(function()
+					o:Destroy()
+				end)
+			elseif o:IsA("BillboardGui") or o:IsA("SurfaceGui") then
+				if o.Enabled then
+					recordProp(o, "Enabled", true)
+					o.Enabled = false
+				end
+			elseif o:IsA("MeshPart") then
+				pcall(function()
+					if o.TextureID ~= "" then
+						recordProp(o, "TextureID", o.TextureID)
+						o.TextureID = ""
+					end
+				end)
+				pcall(function()
+					if Enum.RenderFidelity and Enum.RenderFidelity.Performance and o.RenderFidelity ~= Enum.RenderFidelity.Performance then
+						recordProp(o, "RenderFidelity", o.RenderFidelity)
+						o.RenderFidelity = Enum.RenderFidelity.Performance
+					end
+				end)
+				if o.CastShadow then
+					recordProp(o, "CastShadow", true)
+					o.CastShadow = false
+				end
+				pcall(function()
+					if o.Material ~= Enum.Material.SmoothPlastic and o.Material ~= Enum.Material.Plastic then
+						recordProp(o, "Material", o.Material)
+						o.Material = Enum.Material.SmoothPlastic
+					end
+				end)
+			elseif o:IsA("UnionOperation") then
+				pcall(function()
+					if o.UsePartColor == false then
+						recordProp(o, "UsePartColor", false)
+						o.UsePartColor = true
+					end
+				end)
+				pcall(function()
+					if Enum.RenderFidelity and Enum.RenderFidelity.Performance and o.RenderFidelity ~= Enum.RenderFidelity.Performance then
+						recordProp(o, "RenderFidelity", o.RenderFidelity)
+						o.RenderFidelity = Enum.RenderFidelity.Performance
+					end
+				end)
+				if o.CastShadow then
+					recordProp(o, "CastShadow", true)
+					o.CastShadow = false
+				end
+				pcall(function()
+					if o.Material ~= Enum.Material.SmoothPlastic and o.Material ~= Enum.Material.Plastic then
+						recordProp(o, "Material", o.Material)
+						o.Material = Enum.Material.SmoothPlastic
+					end
+				end)
+			elseif o:IsA("BasePart") then
+				if o.CastShadow then
+					recordProp(o, "CastShadow", true)
+					o.CastShadow = false
+				end
+				pcall(function()
+					if o.Material ~= Enum.Material.SmoothPlastic and o.Material ~= Enum.Material.Plastic then
+						recordProp(o, "Material", o.Material)
+						o.Material = Enum.Material.SmoothPlastic
+					end
+				end)
+			end
+		end
+
+		local q
+		pcall(function()
+			q = settings().Rendering.QualityLevel
+			settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+		end)
+		applyGraphicsReductionConfig()
+
+		local scanQueue = {}
+		local scanIndex = 1
+		local scanningBatch = false
+
+		local function enqueueTreeScan(root)
+			if not alive or not root or not root.Parent then return end
+			for _, o in ipairs(root:GetDescendants()) do
+				if not alive then return end
+				if not seenObjs[o] then
+					scanQueue[#scanQueue + 1] = o
+				end
+			end
+			if not scanningBatch then
+				scanningBatch = true
+				task.spawn(function()
+					while alive and scanIndex <= #scanQueue do
+						local stepCount = 0
+						while alive and scanIndex <= #scanQueue and stepCount < 250 do
+							local item = scanQueue[scanIndex]
+							scanIndex += 1
+							stepCount += 1
+							reduceObjectGraphics(item)
+						end
+						if scanIndex > 4000 then
+							local rem = {}
+							for i = scanIndex, #scanQueue do
+								rem[#rem + 1] = scanQueue[i]
+							end
+							scanQueue = rem
+							scanIndex = 1
+						end
+						task.wait()
+					end
+					table.clear(scanQueue)
+					scanIndex = 1
+					scanningBatch = false
+				end)
+			end
+		end
+
+		enqueueTreeScan(Workspace)
+		enqueueTreeScan(Lighting)
+
+		local watchFolders = {}
+		for _, folderName in ipairs({ "Items", "Characters", "Effects", "Debris", "Map" }) do
+			local f = Workspace:FindFirstChild(folderName)
+			if f then
+				watchFolders[#watchFolders + 1] = f
+			end
+		end
+		if #watchFolders == 0 then
+			watchFolders[1] = Workspace
+		end
+
+		for _, wf in ipairs(watchFolders) do
+			m:Add(wf.DescendantAdded:Connect(function(desc)
+				if alive then
+					reduceObjectGraphics(desc)
+				end
+			end))
+		end
+		m:Add(Lighting.DescendantAdded:Connect(function(desc)
+			if alive then
+				reduceObjectGraphics(desc)
+			end
+		end))
+
+		local recheckAcc = 0
+		m:Add(RunService.Heartbeat:Connect(function(dt)
+			if not alive then return end
+			recheckAcc += dt
+			if recheckAcc >= 4 then
+				recheckAcc = 0
+				pcall(function()
+					settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+					if Lighting.GlobalShadows then
+						Lighting.GlobalShadows = false
+					end
+				end)
+			end
+		end))
+
+		m:Add(function()
+			alive = false
+			table.clear(scanQueue)
+			table.clear(seenObjs)
+			for i = #log, 1, -1 do
+				local r = log[i]
+				if r[1] and r[1].Parent then
+					pcall(function() r[1][r[2]] = r[3] end)
+				end
+			end
+			table.clear(log)
+			if q then pcall(function() settings().Rendering.QualityLevel = q end) end
+			pcall(function()
+				local r = settings().Rendering
+				if snap.meshPartDetailLevel ~= nil then r.MeshPartDetailLevel = snap.meshPartDetailLevel end
+				if snap.maxParticles ~= nil then r.MaxParticles = snap.maxParticles end
+			end)
+			pcall(function()
+				if snap.physicsSteppingMethod ~= nil then
+					pcall(function() Workspace.PhysicsSteppingMethod = snap.physicsSteppingMethod end)
+				end
+			end)
+			pcall(function()
+				if snap.globalShadows ~= nil then Lighting.GlobalShadows = snap.globalShadows end
+				if snap.fogStart ~= nil then Lighting.FogStart = snap.fogStart end
+				if snap.fogEnd ~= nil then Lighting.FogEnd = snap.fogEnd end
+				if snap.brightness ~= nil then Lighting.Brightness = snap.brightness end
+				if snap.technology ~= nil then
+					pcall(function() Lighting.Technology = snap.technology end)
+				end
+			end)
+			pcall(function()
+				local terrain = Workspace:FindFirstChildOfClass("Terrain")
+				if terrain then
+					if snap.terrainWaterWaveSize ~= nil then terrain.WaterWaveSize = snap.terrainWaterWaveSize end
+					if snap.terrainWaterWaveSpeed ~= nil then terrain.WaterWaveSpeed = snap.terrainWaterWaveSpeed end
+					if snap.terrainWaterReflectance ~= nil then terrain.WaterReflectance = snap.terrainWaterReflectance end
+					if snap.terrainWaterTransparency ~= nil then terrain.WaterTransparency = snap.terrainWaterTransparency end
+					if snap.terrainDecoration ~= nil then pcall(function() terrain.Decoration = snap.terrainDecoration end) end
+				end
+			end)
+		end)
+	end)
+
+	khacFeature("PlayerBarrier", function(m)
+		local folder = m:Add(khacNew("Folder", { Name = "DbgBarrier" }, Workspace))
+		local walls = {}
+		for i = 1, 6 do
+			walls[i] = khacNew("Part", {
+				Anchored = true, CanCollide = true, CanQuery = false, CanTouch = false,
+				CastShadow = false, Transparency = 1, Size = Vector3.one,
+			}, folder)
+		end
+		local touchSnap = {}
+		local function restoreModel(model)
+			local sn = touchSnap[model]
+			if not sn then return end
+			touchSnap[model] = nil
+			for part, v in pairs(sn) do
+				if part.Parent then part.CanTouch = v end
+			end
+		end
+		local _, _, h0 = khacMe()
+		local last = h0 and h0.Health
+
+		m:Add(RunService.Heartbeat:Connect(function()
+			local _, hrp, h = khacMe()
+			if not hrp then return end
+			local sz, t, pos = KhacState.Cfg.BarrierSize, 1, hrp.Position
+			local o = sz / 2
+			local defs = {
+				{ Vector3.new(o, 0, 0), Vector3.new(t, sz, sz) }, { Vector3.new(-o, 0, 0), Vector3.new(t, sz, sz) },
+				{ Vector3.new(0, o, 0), Vector3.new(sz, t, sz) }, { Vector3.new(0, -o, 0), Vector3.new(sz, t, sz) },
+				{ Vector3.new(0, 0, o), Vector3.new(sz, sz, t) }, { Vector3.new(0, 0, -o), Vector3.new(sz, sz, t) },
+			}
+			for i, d in ipairs(defs) do
+				walls[i].Size = d[2]
+				walls[i].CFrame = CFrame.new(pos + d[1])
+			end
+			if h then
+				if last and h.Health < last then h.Health = last else last = h.Health end
+			end
+		end))
+
+		local acc = 0
+		m:Add(RunService.Heartbeat:Connect(function(dt)
+			acc += dt
+			if acc < 0.3 then return end
+			acc = 0
+			local near, mobs = {}, {}
+			local _, hrp = khacMe()
+			local charsFolder = Workspace:FindFirstChild("Characters")
+			if hrp and charsFolder then
+				for _, model in ipairs(charsFolder:GetChildren()) do
+					if model:IsA("Model") and model ~= LocalPlayer.Character then
+						local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+						if root and root:IsA("BasePart") then
+							local dist = (root.Position - hrp.Position).Magnitude
+							if dist <= KhacState.Cfg.BarrierSize + 15 then
+								local entry = { model = model, dist = dist }
+								near[model] = true
+								mobs[#mobs + 1] = entry
+								if not touchSnap[model] then
+									local sn = {}
+									for _, part in ipairs(model:GetDescendants()) do
+										if part:IsA("BasePart") then
+											sn[part] = part.CanTouch
+											part.CanTouch = false
+										end
+									end
+									touchSnap[model] = sn
+								end
+							end
+						end
+					end
+				end
+			end
+			for model in pairs(touchSnap) do
+				if not near[model] then restoreModel(model) end
+			end
+			local _, _, h = khacMe()
+			pcall(KhacCombat.BlockDamageHook, h, mobs)
+		end))
+		m:Add(function()
+			for model in pairs(touchSnap) do restoreModel(model) end
+		end)
+	end)
+
+	local khacCharFlags = { "Speed", "FlyAir", "FlyDron", "FlyDown", "NoClip", "JumpingAir", "PlayerBarrier" }
+	root:Add(LocalPlayer.CharacterAdded:Connect(function(char)
+		KhacNoClip.snap = {}
+		KhacState.Snap.fly_ps_FlyAir = nil
+		KhacState.Snap.fly_ps_FlyDron = nil
+		KhacState.Snap.fly_ps_FlyDown = nil
+		char:WaitForChild("HumanoidRootPart", 10)
+		char:WaitForChild("Humanoid", 10)
+		task.wait(0.3)
+		for _, f in ipairs(khacCharFlags) do
+			if KhacState:Get(f) then
+				KhacState:Set(f, false)
+				KhacState:Set(f, true)
+			end
+		end
+	end))
+end
+
+KhacTab.PageDef = {
+	"Khác",
+	{
+		{ "t", "Player Barrier", "PlayerBarrier" },
+		{ "s", "Barrier - Kích thước", "BarrierSize" },
+		{ "t", "Fly Down", "FlyDown" },
+		{ "s", "Fly Down - Độ sâu", "DownDepth" },
+		{ "t", "Fly Dron", "FlyDron" },
+		{ "s", "Fly Dron - Độ cao", "DroneHeight" },
+		{ "t", "No Clip", "NoClip" },
+		{ "t", "Fly Air", "FlyAir" },
+		{ "s", "Fly Speed", "FlySpeed" },
+		{ "t", "Speed", "Speed" },
+		{ "s", "Speed - WalkSpeed", "WalkSpeed" },
+		{ "t", "Jumping Air", "JumpingAir" },
+		{ "t", "Night Vision", "NightVision" },
+		{ "t", "Fix Lag", "FixLag" },
+	},
+}
+
+local khacRootMaid = KhacMaid.new()
+KhacTab:Init(khacRootMaid)
+
+safeCall(Tabs.Khac, "Section", { Title = "Tiện Ích & Di Chuyển (Độc Lập)" })
+
+for _, item in ipairs(KhacTab.PageDef[2]) do
+	local kind = item[1]
+	local label = item[2]
+	local key = item[3]
+	if kind == "t" then
+		safeCall(Tabs.Khac, "Toggle", {
+			Title = label,
+			Default = KhacState:Get(key),
+			Callback = function(state)
+				KhacState:Set(key, state); refreshAllFloatingButtons()
+			end
+		})
+	elseif kind == "s" then
+		local rng = KhacState.Range[key]
+		local minVal = rng and rng[1] or 1
+		local maxVal = rng and rng[2] or 300
+		local stepVal = rng and rng[3] or 1
+		local defVal = KhacState.Cfg[key] or minVal
+		safeCall(Tabs.Khac, "Slider", {
+			Title = label,
+			Value = { Min = minVal, Max = maxVal, Default = defVal },
+			Step = stepVal,
+			Callback = function(val)
+				KhacState:SetCfg(key, tonumber(val) or defVal)
+			end
+		})
+	end
+end
+
+-- =========================================================
+-- ĐĂNG KÝ NÚT NỔI & TAB ON/OFF CHO CÁC CHỨC NĂNG CÒN LẠI
+-- =========================================================
+local floatDefinitions = {
+    {
+        id = "PlayerBarrier",
+        label = "Player Barrier",
+        defaultPos = UDim2.fromOffset(620, 20),
+        getState = function() return KhacState:Get("PlayerBarrier") end,
+        setState = function(state) KhacState:Set("PlayerBarrier", state == true); refreshAllFloatingButtons() end
+    },
+    {
+        id = "FlyDown",
+        label = "Fly Down",
+        defaultPos = UDim2.fromOffset(620, 70),
+        getState = function() return KhacState:Get("FlyDown") end,
+        setState = function(state) KhacState:Set("FlyDown", state == true); refreshAllFloatingButtons() end
+    },
+    {
+        id = "FlyDron",
+        label = "Fly Dron",
+        defaultPos = UDim2.fromOffset(620, 120),
+        getState = function() return KhacState:Get("FlyDron") end,
+        setState = function(state) KhacState:Set("FlyDron", state == true); refreshAllFloatingButtons() end
+    },
+    {
+        id = "NoClip",
+        label = "No Clip",
+        defaultPos = UDim2.fromOffset(620, 170),
+        getState = function() return KhacState:Get("NoClip") end,
+        setState = function(state) KhacState:Set("NoClip", state == true); refreshAllFloatingButtons() end
+    },
+    {
+        id = "FlyAir",
+        label = "Fly Air",
+        defaultPos = UDim2.fromOffset(620, 220),
+        getState = function() return KhacState:Get("FlyAir") end,
+        setState = function(state) KhacState:Set("FlyAir", state == true); refreshAllFloatingButtons() end
+    },
+    {
+        id = "Speed",
+        label = "Speed",
+        defaultPos = UDim2.fromOffset(620, 270),
+        getState = function() return KhacState:Get("Speed") end,
+        setState = function(state) KhacState:Set("Speed", state == true); refreshAllFloatingButtons() end
+    },
+    {
+        id = "JumpingAir",
+        label = "Jumping Air",
+        defaultPos = UDim2.fromOffset(620, 320),
+        getState = function() return KhacState:Get("JumpingAir") end,
+        setState = function(state) KhacState:Set("JumpingAir", state == true); refreshAllFloatingButtons() end
+    },
+    {
+        id = "NightVision",
+        label = "Night Vision",
+        defaultPos = UDim2.fromOffset(755, 20),
+        getState = function() return KhacState:Get("NightVision") end,
+        setState = function(state) KhacState:Set("NightVision", state == true); refreshAllFloatingButtons() end
+    },
+    {
+        id = "FixLag",
+        label = "Fix Lag",
+        defaultPos = UDim2.fromOffset(755, 70),
+        getState = function() return KhacState:Get("FixLag") end,
+        setState = function(state) KhacState:Set("FixLag", state == true); refreshAllFloatingButtons() end
+    },
+}
+
+safeCall(Tabs.OnOff, "Section", { Title = "Quản Lý Nút Nổi Kéo Thả Tự Do" })
+
+safeCall(Tabs.OnOff, "Button", {
+    Title = "Hiện Tất Cả Nút Nổi",
+    Callback = function()
+        for _, item in pairs(FloatingRegistry) do
+            item.setFloatingVisible(true)
+        end
+    end
+})
+
+safeCall(Tabs.OnOff, "Button", {
+    Title = "Ẩn Tất Cả Nút Nổi",
+    Callback = function()
+        for _, item in pairs(FloatingRegistry) do
+            item.setFloatingVisible(false)
+        end
+    end
+})
+
+safeCall(Tabs.OnOff, "Button", {
+    Title = "Đặt Lại Vị Trí Mặc Định Tất Cả Nút Nổi",
+    Callback = function()
+        for _, item in pairs(FloatingRegistry) do
+            item.resetPos()
+        end
+    end
+})
+
+safeCall(Tabs.OnOff, "Section", { Title = "Bật / Tắt Nút Nổi Từng Chức Năng" })
+
+for _, def in ipairs(floatDefinitions) do
+    registerFloatingFeature(def)
+    safeCall(Tabs.OnOff, "Toggle", {
+        Title = "Nút Nổi: " .. def.label,
+        Default = false,
+        Callback = function(vis)
+            local entry = FloatingRegistry[def.id]
+            if entry then
+                entry.setFloatingVisible(vis == true)
+            end
+        end
+    })
+end
+
+refreshAllFloatingButtons()
+
+-- =========================================================
+-- TỰ ĐỘNG TẮT TẤT CẢ CHỨC NĂNG KHI ẤN THOÁT MENU (KHÔNG BÁO KHI THU NHỎ -)
+-- =========================================================
+local isShuttingDownMenu = false
+
+local function turnOffAllFeaturesOnExit()
+    if isShuttingDownMenu then return end
+    isShuttingDownMenu = true
+
+    for flagName, _ in pairs(KhacState.Flags) do
+        if KhacState.Flags[flagName] then
+            KhacState:Set(flagName, false)
+        end
+    end
+    khacRootMaid:Clean()
+
+    if FloatingGui then
+        pcall(function() FloatingGui:Destroy() end)
+    end
+end
+
+local exitHooked = false
+local function hookMenuExitSignal()
+    if exitHooked or not Window then return end
+    exitHooked = true
+
+    pcall(function()
+        if Window.OnDestroy and type(Window.OnDestroy.Connect) == "function" then
+            Window.OnDestroy:Connect(turnOffAllFeaturesOnExit)
+        end
+    end)
+
+    pcall(function()
+        if Window.Destroyed and type(Window.Destroyed.Connect) == "function" then
+            Window.Destroyed:Connect(turnOffAllFeaturesOnExit)
+        end
+    end)
+
+    pcall(function()
+        if type(Window.Destroy) == "function" then
+            local origDestroy = Window.Destroy
+            Window.Destroy = function(self, ...)
+                turnOffAllFeaturesOnExit()
+                return origDestroy(self, ...)
+            end
+        end
+    end)
+end
+
+hookMenuExitSignal()
+
+-- =========================================================
+-- 2 NÚT MŨI TÊN LÊN/XUỐNG ĐỘC LẬP BÊN PHẢI (CHỈ HIỆN KHI FLY AIR ON)
+-- =========================================================
+local existingAltGui = PlayerGui:FindFirstChild("HoangKimFlyAirButtonsGui")
+if existingAltGui then
+    existingAltGui:Destroy()
+end
+
+local FlyAirButtonsGui = Instance.new("ScreenGui")
+FlyAirButtonsGui.Name = "HoangKimFlyAirButtonsGui"
+FlyAirButtonsGui.ResetOnSpawn = false
+FlyAirButtonsGui.IgnoreGuiInset = true
+FlyAirButtonsGui.DisplayOrder = 300
+FlyAirButtonsGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+FlyAirButtonsGui.Parent = PlayerGui
+
+local BtnUpAlt = Instance.new("TextButton")
+BtnUpAlt.Name = "HKM_FlyAir_Up"
+BtnUpAlt.Size = UDim2.fromOffset(46, 46)
+BtnUpAlt.AnchorPoint = Vector2.new(1, 0.5)
+BtnUpAlt.Position = UDim2.new(1, -18, 0.5, -26)
+BtnUpAlt.BackgroundColor3 = Color3.fromRGB(24, 27, 38)
+BtnUpAlt.BackgroundTransparency = 0.05
+BtnUpAlt.Font = Enum.Font.GothamBold
+BtnUpAlt.TextSize = 16
+BtnUpAlt.TextColor3 = Color3.fromRGB(245, 247, 255)
+BtnUpAlt.Text = "▲"
+BtnUpAlt.Visible = false
+BtnUpAlt.Active = true
+BtnUpAlt.Parent = FlyAirButtonsGui
+
+local upCorner = Instance.new("UICorner")
+upCorner.CornerRadius = UDim.new(0, 10)
+upCorner.Parent = BtnUpAlt
+
+local upStroke = Instance.new("UIStroke")
+upStroke.Thickness = 1.6
+upStroke.Color = Color3.fromRGB(0, 0, 0)
+upStroke.Parent = BtnUpAlt
+
+local BtnDownAlt = Instance.new("TextButton")
+BtnDownAlt.Name = "HKM_FlyAir_Down"
+BtnDownAlt.Size = UDim2.fromOffset(46, 46)
+BtnDownAlt.AnchorPoint = Vector2.new(1, 0.5)
+BtnDownAlt.Position = UDim2.new(1, -18, 0.5, 26)
+BtnDownAlt.BackgroundColor3 = Color3.fromRGB(24, 27, 38)
+BtnDownAlt.BackgroundTransparency = 0.05
+BtnDownAlt.Font = Enum.Font.GothamBold
+BtnDownAlt.TextSize = 16
+BtnDownAlt.TextColor3 = Color3.fromRGB(245, 247, 255)
+BtnDownAlt.Text = "▼"
+BtnDownAlt.Visible = false
+BtnDownAlt.Active = true
+BtnDownAlt.Parent = FlyAirButtonsGui
+
+local downCorner = Instance.new("UICorner")
+downCorner.CornerRadius = UDim.new(0, 10)
+downCorner.Parent = BtnDownAlt
+
+local downStroke = Instance.new("UIStroke")
+downStroke.Thickness = 1.6
+downStroke.Color = Color3.fromRGB(0, 0, 0)
+downStroke.Parent = BtnDownAlt
+
+local function refreshFlyAirHud()
+    local active = (not isShuttingDownMenu) and (KhacState:Get("FlyAir") == true)
+    if not active then
+        KhacMove.btnUp = false
+        KhacMove.btnDown = false
+    end
+    BtnUpAlt.Visible = active
+    BtnDownAlt.Visible = active
+end
+
+local flyStepSpeed = 32
+local function applyInstantFlyVertical(dir)
+    if not KhacState:Get("FlyAir") then
+        KhacMove.btnUp = false
+        KhacMove.btnDown = false
+        refreshFlyAirHud()
+        return
+    end
+    if dir == 0 then
+        KhacMove.btnUp = false
+        KhacMove.btnDown = false
+        return
+    end
+    KhacMove.btnUp = (dir > 0)
+    KhacMove.btnDown = (dir < 0)
+    local _, hrp, hum = khacMe()
+    if hrp and hum and hum.Health > 0 then
+        local sp = math.min(KhacState.Cfg.FlySpeed or 32, flyStepSpeed)
+        local bv = hrp:FindFirstChildOfClass("BodyVelocity")
+        if bv then
+            bv.Velocity = Vector3.new(bv.Velocity.X, dir * sp, bv.Velocity.Z)
+        end
+        pcall(function()
+            hrp.CFrame = hrp.CFrame + Vector3.new(0, dir * 0.65, 0)
+        end)
+    end
+    refreshFlyAirHud()
+end
+
+BtnUpAlt.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        applyInstantFlyVertical(1)
+    end
 end)
-Conn.set("keysUp", UIS.InputEnded, function(i)
-	if i.KeyCode == Enum.KeyCode.Space or i.KeyCode == Enum.KeyCode.LeftControl then RT.Vertical = 0 end
+BtnUpAlt.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        KhacMove.btnUp = false
+    end
+end)
+BtnUpAlt.MouseButton1Click:Connect(function()
+    if not KhacState:Get("FlyAir") then return end
+    local _, hrp = khacMe()
+    if hrp then
+        pcall(function()
+            hrp.CFrame = hrp.CFrame + Vector3.new(0, 1.8, 0)
+        end)
+    end
+    refreshFlyAirHud()
 end)
 
--- Đồng bộ ô số với giá trị thay đổi tự động (độ cao Dron / độ sâu Down)
-local refreshAcc = 0
-Conn.set("uiRefresh", RunService.Heartbeat, function(dt)
-	refreshAcc += dt
-	if refreshAcc < 0.25 then return end
-	refreshAcc = 0
-	for _, fn in UI.refreshers do fn() end
+BtnDownAlt.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        applyInstantFlyVertical(-1)
+    end
+end)
+BtnDownAlt.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        KhacMove.btnDown = false
+    end
+end)
+BtnDownAlt.MouseButton1Click:Connect(function()
+    if not KhacState:Get("FlyAir") then return end
+    local _, hrp = khacMe()
+    if hrp then
+        pcall(function()
+            hrp.CFrame = hrp.CFrame - Vector3.new(0, 1.8, 0)
+        end)
+    end
+    refreshFlyAirHud()
 end)
 
--- Nút X: tắt toàn bộ tính năng, khôi phục mọi thứ, ngắt mọi kết nối rồi hủy giao diện
-btnClose.MouseButton1Click:Connect(function()
-	for flag in pairs(F) do State.set(flag, false) end
-	Esp.clearAll()
-	Conn.dropAll()
-	if espGui then espGui:Destroy() end
-	if hlFolder then hlFolder:Destroy() end
-	gui:Destroy()
+KhacState:Bind("FlyAir", function()
+    refreshFlyAirHud()
 end)
+refreshFlyAirHud()
+
+RunService.Heartbeat:Connect(function(dt)
+    if isShuttingDownMenu then return end
+    refreshFlyAirHud()
+    local v = KhacMove:Vert()
+    if v ~= 0 and KhacState:Get("FlyAir") then
+        local _, hrp, hum = khacMe()
+        if hrp and hum and hum.Health > 0 then
+            local sp = math.min(KhacState.Cfg.FlySpeed or 32, flyStepSpeed)
+            local bv = hrp:FindFirstChildOfClass("BodyVelocity")
+            if bv then
+                bv.Velocity = Vector3.new(bv.Velocity.X, v * sp, bv.Velocity.Z)
+            end
+            pcall(function()
+                hrp.CFrame = hrp.CFrame + Vector3.new(0, v * sp * dt * 0.25, 0)
+            end)
+        end
+    end
+end)
+
+local oldTurnOff = turnOffAllFeaturesOnExit
+turnOffAllFeaturesOnExit = function()
+    KhacMove.btnUp = false
+    KhacMove.btnDown = false
+    if FlyAirButtonsGui then
+        pcall(function() FlyAirButtonsGui:Destroy() end)
+    end
+    oldTurnOff()
+end
