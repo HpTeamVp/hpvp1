@@ -95,7 +95,7 @@ local function clampNum(v, a, b)
 end
 
 -- =========================================================
--- MODULE: AUTO FARM LỬA (TAB MAIN)
+-- MODULE: AUTO FARM LỬA (TAB MAIN) - KHÔNG TELE NGƯỜI CHƠI
 -- =========================================================
 local autoFarmFireEnabled = false
 local autoFarmFireRange = 200
@@ -205,13 +205,7 @@ local function startAutoFarmFire()
                 local raftCF = getRaftCFrame()
 
                 if targetItem and targetCF and raftCF and pickUpEvent and dropEvent then
-                    -- Dịch chuyển đến vật phẩm thực tế
-                    hrp.CFrame = targetCF + Vector3.new(0, 3, 0)
-                    task.wait(0.2)
-
-                    if not autoFarmFireEnabled then break end
-
-                    -- Nhặt vật phẩm
+                    -- Nhặt vật phẩm trực tiếp từ xa (không tele người chơi)
                     local args = { targetItem }
                     pcall(function()
                         pickUpEvent:FireServer(unpack(args))
@@ -220,14 +214,20 @@ local function startAutoFarmFire()
 
                     if not autoFarmFireEnabled then break end
 
-                    -- Lấy lại toạ độ thực tế của _Raft trước khi dịch chuyển về
+                    -- Đưa vật phẩm về toạ độ thực tế của _Raft (nếu client có thể thao tác CFrame)
                     local currentRaftCF = getRaftCFrame() or raftCF
-                    hrp.CFrame = currentRaftCF + Vector3.new(0, 4, 0)
+                    pcall(function()
+                        if targetItem:IsA("BasePart") then
+                            targetItem.CFrame = currentRaftCF + Vector3.new(0, 3, 0)
+                        elseif targetItem:IsA("Model") then
+                            targetItem:PivotTo(currentRaftCF + Vector3.new(0, 3, 0))
+                        end
+                    end)
                     task.wait(0.25)
 
                     if not autoFarmFireEnabled then break end
 
-                    -- Thả vật phẩm
+                    -- Thả vật phẩm tại _Raft (không tele người chơi)
                     pcall(function()
                         dropEvent:FireServer()
                     end)
