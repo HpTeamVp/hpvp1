@@ -1429,7 +1429,7 @@ end
 -- =========================================================
 local TeleFarmCfg = {
     Range = 200,
-    Delay = 0.3,
+    Delay = 0.17,
     OffsetY = 3,
 }
 local TELE_FARM_ITEMS = {
@@ -1577,10 +1577,10 @@ safeCall(Tabs.TeleFarm, "Toggle", {
 })
 safeCall(Tabs.TeleFarm, "Slider", {
     Title = "Tốc độ Tele (ms, càng thấp càng nhanh)",
-    Value = { Min = 50, Max = 1000, Default = 300 },
+    Value = { Min = 50, Max = 1000, Default = 170 },
     Step = 10,
     Callback = function(val)
-        TeleFarmCfg.Delay = math.clamp(tonumber(val) or 300, 50, 1000) / 1000
+        TeleFarmCfg.Delay = math.clamp(tonumber(val) or 170, 50, 1000) / 1000
     end
 })
 
