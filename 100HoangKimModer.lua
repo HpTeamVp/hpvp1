@@ -1399,8 +1399,10 @@ local function killAuraStep()
             if part and (not hum or hum.Health > 0) and (part.Position - hrp.Position).Magnitude <= killAuraRadius then
                 local counter = killAuraHitCounter
                 killAuraHitCounter += 1
+                -- Mob có Humanoid dùng "npc_humanoid", mob còn lại dùng "npc_attribute" (quy tắc tạm, cần kiểm tra)
+                local attackKind = hum and "npc_humanoid" or "npc_attribute"
                 pcall(function()
-                    remote:FireServer(mob, "npc_humanoid", counter)
+                    remote:FireServer(mob, attackKind, counter)
                 end)
             end
         end
