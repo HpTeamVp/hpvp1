@@ -6,6 +6,7 @@ local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 local CoreGui = game:GetService("CoreGui")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UIS = game:GetService("UserInputService")
 
 local Window = WindUI:CreateWindow({
@@ -40,6 +41,7 @@ local function applyBlackBorderRecursively(rootInstance)
     end
 end
 
+local strokeConns = {}
 task.spawn(function()
     task.wait(0.25)
     for _, guiParent in ipairs({PlayerGui, CoreGui}) do
@@ -48,13 +50,14 @@ task.spawn(function()
                 local gName = g.Name:lower()
                 if gName:find("windui") or gName:find("hoangkim") or g:FindFirstChild("Window", true) then
                     applyBlackBorderRecursively(g)
-                    g.DescendantAdded:Connect(function(desc)
+                    local conn = g.DescendantAdded:Connect(function(desc)
                         if desc:IsA("UIStroke") then
                             pcall(function()
                                 desc.Color = Color3.fromRGB(0, 0, 0)
                             end)
                         end
                     end)
+                    table.insert(strokeConns, conn)
                 end
             end
         end)
@@ -72,6 +75,7 @@ local function safeCreateTab(title, icon)
 end
 
 local Tabs = {
+    Main = safeCreateTab("Main", "flame"),
     Other = safeCreateTab("Khác", "gift"),
 }
 
@@ -88,6 +92,162 @@ end
 
 local function clampNum(v, a, b)
     return math.max(a, math.min(b, v))
+end
+
+-- =========================================================
+-- MODULE: AUTO FARM LỬA (TAB MAIN)
+-- =========================================================
+local autoFarmFireEnabled = false
+local autoFarmFireRange = 200
+local autoFarmFireThread = nil
+local AUTO_FARM_ITEMS = {
+    "Wooden Pallete",
+    "Wooden Plank",
+}
+
+local function getObjectCFrame(obj)
+    if not obj then return nil end
+    if obj:IsA("BasePart") then
+        return obj.CFrame
+    elseif obj:IsA("Model") then
+        if obj.PrimaryPart then
+            return obj.PrimaryPart.CFrame
+        end
+        local ok, cf = pcall(function()
+            return obj:GetPivot()
+        end)
+        if ok and cf then
+            return cf
+        end
+        local part = obj:FindFirstChildWhichIsA("BasePart", true)
+        if part then
+            return part.CFrame
+        end
+    end
+    return nil
+end
+
+local function findNearestCarryable(hrpPos, maxRange)
+    local carryables = Workspace:FindFirstChild("_Carryables")
+    if not carryables then return nil, nil end
+
+    local nearestItem = nil
+    local nearestCF = nil
+    local nearestDist = maxRange
+
+    for _, itemName in ipairs(AUTO_FARM_ITEMS) do
+        local direct = carryables:FindFirstChild(itemName)
+        if direct then
+            local cf = getObjectCFrame(direct)
+            if cf then
+                local dist = (cf.Position - hrpPos).Magnitude
+                if dist <= nearestDist then
+                    nearestDist = dist
+                    nearestItem = direct
+                    nearestCF = cf
+                end
+            end
+        end
+    end
+
+    -- Quét thêm trong trường hợp có nhiều vật phẩm trùng tên trong _Carryables
+    for _, obj in ipairs(carryables:GetChildren()) do
+        if obj.Name == "Wooden Pallete" or obj.Name == "Wooden Plank" then
+            local cf = getObjectCFrame(obj)
+            if cf then
+                local dist = (cf.Position - hrpPos).Magnitude
+                if dist <= nearestDist then
+                    nearestDist = dist
+                    nearestItem = obj
+                    nearestCF = cf
+                end
+            end
+        end
+    end
+
+    return nearestItem, nearestCF
+end
+
+local function getRaftCFrame()
+    local raft = Workspace:FindFirstChild("_Raft") or Workspace:FindFirstChild("_Raft", true)
+    return getObjectCFrame(raft)
+end
+
+local function getGameplayEvents()
+    local events = ReplicatedStorage:FindFirstChild("Events")
+    if not events then return nil, nil end
+    local gameplay = events:FindFirstChild("Gameplay")
+    if not gameplay then return nil, nil end
+    return gameplay:FindFirstChild("PickUpCarryable"), gameplay:FindFirstChild("DropCarryable")
+end
+
+local function stopAutoFarmFire()
+    autoFarmFireEnabled = false
+    if autoFarmFireThread then
+        pcall(task.cancel, autoFarmFireThread)
+        autoFarmFireThread = nil
+    end
+end
+
+local function startAutoFarmFire()
+    stopAutoFarmFire()
+    autoFarmFireEnabled = true
+
+    autoFarmFireThread = task.spawn(function()
+        while autoFarmFireEnabled do
+            local char = LocalPlayer.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+
+            if hrp and hum and hum.Health > 0 then
+                local pickUpEvent, dropEvent = getGameplayEvents()
+                local targetItem, targetCF = findNearestCarryable(hrp.Position, autoFarmFireRange)
+                local raftCF = getRaftCFrame()
+
+                if targetItem and targetCF and raftCF and pickUpEvent and dropEvent then
+                    -- Dịch chuyển đến vật phẩm thực tế
+                    hrp.CFrame = targetCF + Vector3.new(0, 3, 0)
+                    task.wait(0.2)
+
+                    if not autoFarmFireEnabled then break end
+
+                    -- Nhặt vật phẩm
+                    local args = { targetItem }
+                    pcall(function()
+                        pickUpEvent:FireServer(unpack(args))
+                    end)
+                    task.wait(0.35)
+
+                    if not autoFarmFireEnabled then break end
+
+                    -- Lấy lại toạ độ thực tế của _Raft trước khi dịch chuyển về
+                    local currentRaftCF = getRaftCFrame() or raftCF
+                    hrp.CFrame = currentRaftCF + Vector3.new(0, 4, 0)
+                    task.wait(0.25)
+
+                    if not autoFarmFireEnabled then break end
+
+                    -- Thả vật phẩm
+                    pcall(function()
+                        dropEvent:FireServer()
+                    end)
+                    task.wait(0.35)
+                else
+                    task.wait(0.5)
+                end
+            else
+                task.wait(0.5)
+            end
+        end
+    end)
+end
+
+local function setAutoFarmFireState(state)
+    if state == true then
+        startAutoFarmFire()
+    else
+        stopAutoFarmFire()
+    end
 end
 
 -- =========================================================
@@ -363,6 +523,17 @@ UIS.InputEnded:Connect(function(inp)
 end)
 
 -- =========================================================
+-- TAB MAIN
+-- =========================================================
+safeCall(Tabs.Main, "Section", { Title = "Auto Farm Lửa" })
+
+safeCall(Tabs.Main, "Toggle", {
+    Title = "Bật Auto Farm Lửa",
+    Default = false,
+    Callback = setAutoFarmFireState
+})
+
+-- =========================================================
 -- TAB KHÁC
 -- =========================================================
 safeCall(Tabs.Other, "Section", { Title = "Speed Module (Khoá WalkSpeed)" })
@@ -419,9 +590,15 @@ local function turnOffAllFeaturesOnExit()
     if isShuttingDownMenu then return end
     isShuttingDownMenu = true
 
+    stopAutoFarmFire()
     setFlyAirState(false)
     setSpeedModState(false)
     setNoclipState(false)
+
+    for _, conn in ipairs(strokeConns) do
+        pcall(function() conn:Disconnect() end)
+    end
+    table.clear(strokeConns)
 
     if flyAirMobileGui then
         pcall(function() flyAirMobileGui:Destroy() end)
