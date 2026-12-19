@@ -198,6 +198,7 @@ local function safeCreateTab(title, icon)
 end
 
 local Tabs = {
+    Main = safeCreateTab("Main", "star"),
     Khac = safeCreateTab("Khác", "sliders"),
     OnOff = safeCreateTab("floating", "toggle-right")
 }
@@ -1233,6 +1234,176 @@ for _, item in ipairs(KhacTab.PageDef[2]) do
 end
 
 -- =========================================================
+-- TAB MAIN: ALL MOD IM & HITBOX ALL MOD (TRÍCH TỪ MenuModular_1, GIỮ NGUYÊN LOGIC)
+-- =========================================================
+local ModCfg = {
+    ScanRange = 150,
+    ScanInterval = 0.15,
+    HitboxSize = 25,
+}
+local ModF = { HitboxAll = false, AllModIm = false }
+
+local ModUtil = {}
+function ModUtil.hrp()
+    local c = LocalPlayer.Character
+    return c and c:FindFirstChild("HumanoidRootPart")
+end
+function ModUtil.safe(fn, ...)
+    local ok, err = pcall(fn, ...)
+    if not ok then warn("[HoangKimModer] " .. tostring(err)) end
+end
+
+-- TargetScanner: quét bằng GetPartBoundsInRadius + cache theo ScanInterval
+local ModScanner = { cache = {}, last = 0 }
+local modOverlap = OverlapParams.new()
+modOverlap.FilterType = Enum.RaycastFilterType.Exclude
+local modLosParams = RaycastParams.new()
+modLosParams.FilterType = Enum.RaycastFilterType.Exclude
+
+-- Trả về humanoid, root nếu Model hợp lệ (NPC/Mob còn sống, không phải người chơi)
+function ModScanner.validate(model)
+    if not model or not model.Parent or not model:IsA("Model") then return nil end
+    if model == LocalPlayer.Character or Players:GetPlayerFromCharacter(model) then return nil end
+    local hum = model:FindFirstChildOfClass("Humanoid")
+    if not hum or hum.Health <= 0 then return nil end
+    local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+    if not root then return nil end
+    return hum, root
+end
+
+function ModScanner.get(force)
+    local now = os.clock()
+    if not force and now - ModScanner.last < ModCfg.ScanInterval then return ModScanner.cache end
+    ModScanner.last = now
+    local myRoot = ModUtil.hrp()
+    local list = {}
+    if myRoot then
+        modOverlap.FilterDescendantsInstances = { LocalPlayer.Character }
+        local seen = {}
+        for _, part in Workspace:GetPartBoundsInRadius(myRoot.Position, ModCfg.ScanRange, modOverlap) do
+            local m = part
+            while m and m ~= Workspace do -- đi lên tới Model có Humanoid
+                if m:IsA("Model") and m:FindFirstChildOfClass("Humanoid") then break end
+                m = m.Parent
+            end
+            if m and m ~= Workspace and not seen[m] then
+                seen[m] = true
+                local hum, root = ModScanner.validate(m)
+                if hum then
+                    local d = (root.Position - myRoot.Position).Magnitude
+                    if d <= ModCfg.ScanRange then
+                        -- khả năng tiếp cận: bị che thì cộng phạt khoảng cách để ưu tiên mục tiêu thấy được
+                        modLosParams.FilterDescendantsInstances = { LocalPlayer.Character, m }
+                        local blocked = Workspace:Raycast(myRoot.Position, root.Position - myRoot.Position, modLosParams)
+                        table.insert(list, { model = m, root = root, hum = hum, dist = d, score = d + (blocked and 25 or 0) })
+                    end
+                end
+            end
+        end
+        table.sort(list, function(a, b) return a.score < b.score end)
+    end
+    ModScanner.cache = list
+    return list
+end
+
+-- Hitbox All Mod + All Mod Im: chạy theo nhịp ScanInterval, lưu/khôi phục giá trị gốc
+local modHbOrig = setmetatable({}, { __mode = "k" })   -- root -> {Size, CanCollide, Transparency, Massless}
+local modImOrig = setmetatable({}, { __mode = "k" })   -- humanoid -> {WalkSpeed, JumpPower, JumpHeight, AutoRotate}
+
+local function modRestoreHitbox(root)
+    local o = modHbOrig[root]
+    if o and root.Parent then
+        root.Size, root.CanCollide, root.Transparency, root.Massless = o.Size, o.CanCollide, o.Transparency, o.Massless
+    end
+    modHbOrig[root] = nil
+end
+local function modRestoreMob(hum)
+    local o = modImOrig[hum]
+    if o and hum.Parent then
+        hum.WalkSpeed, hum.JumpPower, hum.JumpHeight, hum.AutoRotate = o.WalkSpeed, o.JumpPower, o.JumpHeight, o.AutoRotate
+    end
+    modImOrig[hum] = nil
+end
+
+local modAcc = 0
+local function modStep(dt)
+    modAcc += dt
+    if modAcc < 0.2 then return end
+    modAcc = 0
+    local inRange = {}
+    for _, t in ModScanner.get() do
+        inRange[t.root], inRange[t.hum] = true, true
+        if ModF.HitboxAll then
+            if not modHbOrig[t.root] then
+                modHbOrig[t.root] = { Size = t.root.Size, CanCollide = t.root.CanCollide, Transparency = t.root.Transparency, Massless = t.root.Massless }
+            end
+            -- phóng to HRP: phủ cả vùng dưới đất / sau tường để đòn đánh vẫn trúng
+            t.root.Size = Vector3.one * ModCfg.HitboxSize
+            t.root.CanCollide = false
+            t.root.Transparency = 0.8
+            t.root.Massless = true
+        end
+        if ModF.AllModIm then
+            if not modImOrig[t.hum] then
+                modImOrig[t.hum] = { WalkSpeed = t.hum.WalkSpeed, JumpPower = t.hum.JumpPower, JumpHeight = t.hum.JumpHeight, AutoRotate = t.hum.AutoRotate }
+            end
+            -- Giữ mob đứng yên (không di chuyển / không đuổi được người chơi)
+            t.hum.WalkSpeed, t.hum.JumpPower, t.hum.JumpHeight, t.hum.AutoRotate = 0, 0, 0, false
+        end
+    end
+    -- trả lại mục tiêu đã ra ngoài tầm / chết / tắt tính năng
+    for root in pairs(modHbOrig) do if not ModF.HitboxAll or not inRange[root] then modRestoreHitbox(root) end end
+    for hum in pairs(modImOrig) do if not ModF.AllModIm or not inRange[hum] then modRestoreMob(hum) end end
+end
+
+local modConn = nil
+local function modUpdateConn()
+    if ModF.HitboxAll or ModF.AllModIm then
+        if not modConn then modConn = RunService.Heartbeat:Connect(modStep) end
+    else
+        if modConn then modConn:Disconnect() modConn = nil end
+        for r in pairs(modHbOrig) do modRestoreHitbox(r) end
+        for h in pairs(modImOrig) do modRestoreMob(h) end
+    end
+end
+
+local function setModFlag(flag, value)
+    value = value and true or false
+    if ModF[flag] == value then return end
+    ModF[flag] = value
+    modUpdateConn()
+end
+
+local function modFeatureStopAll()
+    setModFlag("HitboxAll", false)
+    setModFlag("AllModIm", false)
+end
+
+safeCall(Tabs.Main, "Section", { Title = "Hitbox & All Mod Im" })
+safeCall(Tabs.Main, "Toggle", {
+    Title = "Hitbox All Mod",
+    Default = false,
+    Callback = function(state)
+        setModFlag("HitboxAll", state == true)
+    end
+})
+safeCall(Tabs.Main, "Slider", {
+    Title = "Cỡ Hitbox",
+    Value = { Min = 2, Max = 200, Default = ModCfg.HitboxSize },
+    Step = 1,
+    Callback = function(val)
+        ModCfg.HitboxSize = math.clamp(tonumber(val) or ModCfg.HitboxSize, 2, 200)
+    end
+})
+safeCall(Tabs.Main, "Toggle", {
+    Title = "All Mod Im",
+    Default = false,
+    Callback = function(state)
+        setModFlag("AllModIm", state == true)
+    end
+})
+
+-- =========================================================
 -- ĐĂNG KÝ NÚT NỔI & TAB ON/OFF CHO CÁC CHỨC NĂNG CÒN LẠI
 -- =========================================================
 local floatDefinitions = {
@@ -1357,6 +1528,7 @@ local function turnOffAllFeaturesOnExit()
     if isShuttingDownMenu then return end
     isShuttingDownMenu = true
 
+    modFeatureStopAll()
     for flagName, _ in pairs(KhacState.Flags) do
         if KhacState.Flags[flagName] then
             KhacState:Set(flagName, false)
