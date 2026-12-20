@@ -1383,6 +1383,8 @@ local killAuraRadius = 100
 local killAuraOn = false
 local killAuraRunning = false
 local killAuraHitCounter = 1
+local killAuraMultiOn = false
+local killAuraMaxTargets = 1
 
 local function killAuraStep()
     local character = LocalPlayer.Character
@@ -1392,8 +1394,11 @@ local function killAuraStep()
     local debris = Workspace:FindFirstChild("_Debris")
     local npcs = debris and debris:FindFirstChild("NPCs")
     if not (remote and remote:IsA("RemoteEvent") and npcs) then return end
+    local maxHits = killAuraMultiOn and killAuraMaxTargets or math.huge
+    local hitCount = 0
     for _, mob in ipairs(npcs:GetChildren()) do
         if not killAuraOn then break end
+        if hitCount >= maxHits then break end
         if mob:IsA("Model") then
             local hum = mob:FindFirstChildOfClass("Humanoid")
             local part = mob:FindFirstChild("HumanoidRootPart") or mob:FindFirstChildWhichIsA("BasePart")
@@ -1405,6 +1410,7 @@ local function killAuraStep()
                 pcall(function()
                     remote:FireServer(mob, attackKind, counter)
                 end)
+                hitCount += 1
             end
         end
     end
@@ -1657,6 +1663,21 @@ safeCall(Tabs.Main, "Slider", {
     Step = 1,
     Callback = function(val)
         killAuraRadius = math.clamp(tonumber(val) or killAuraRadius, 0, 150)
+    end
+})
+safeCall(Tabs.Main, "Toggle", {
+    Title = "Nhiều mục tiêu",
+    Default = false,
+    Callback = function(state)
+        killAuraMultiOn = (state == true)
+    end
+})
+safeCall(Tabs.Main, "Slider", {
+    Title = "Số mục tiêu (tối đa 5)",
+    Value = { Min = 1, Max = 5, Default = killAuraMaxTargets },
+    Step = 1,
+    Callback = function(val)
+        killAuraMaxTargets = math.clamp(math.floor(tonumber(val) or killAuraMaxTargets), 1, 5)
     end
 })
 
