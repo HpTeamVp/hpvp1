@@ -1435,6 +1435,7 @@ local TeleFarmCfg = {
 local TELE_FARM_ITEMS = {
     ["Wooden Pallete"] = true,
     ["Wooden Plank"] = true,
+    ["Log"] = true,
 }
 local teleFarmOn = false
 local teleFarmRunning = false
