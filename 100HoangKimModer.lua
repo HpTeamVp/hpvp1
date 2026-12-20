@@ -1804,7 +1804,6 @@ safeCall(Tabs.TeleFarm, "Slider", {
 
 -- AUTO MỞ RƯƠNG: lọc "Chest" trong workspace._Crates, mở bằng OpenCrateEvent:InvokeServer(rương)
 local CRATE_KEYWORD = "Chest"
-local CrateCfg = { Range = 200 }
 local crateOn = false
 local crateRunning = false
 local crateOpened = setmetatable({}, { __mode = "k" })
@@ -1813,13 +1812,9 @@ local function crateStep()
     local crates = Workspace:FindFirstChild("_Crates")
     local remote = ReplicatedStorage:FindFirstChild("OpenCrateEvent")
     if not (crates and remote) then return end
-    local hrp = teleFarmGetHrp()
-    if not hrp then return end
     for _, crate in ipairs(crates:GetChildren()) do
         if not crateOn then break end
-        local cf = teleFarmGetCFrame(crate)
-        if cf and (cf.Position - hrp.Position).Magnitude <= CrateCfg.Range
-            and string.find(crate.Name, CRATE_KEYWORD, 1, true) and not crateOpened[crate] then
+        if string.find(crate.Name, CRATE_KEYWORD, 1, true) and not crateOpened[crate] then
             local args = { [1] = crate }
             local ok = pcall(function()
                 remote:InvokeServer(table.unpack(args))
@@ -1850,14 +1845,6 @@ safeCall(Tabs.TeleFarm, "Toggle", {
     Default = false,
     Callback = function(state)
         setCrate(state == true)
-    end
-})
-safeCall(Tabs.TeleFarm, "Slider", {
-    Title = "Phạm vi Mở Rương",
-    Value = { Min = 1, Max = 250, Default = 200 },
-    Step = 1,
-    Callback = function(val)
-        CrateCfg.Range = math.clamp(tonumber(val) or 200, 1, 250)
     end
 })
 
