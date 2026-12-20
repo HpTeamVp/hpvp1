@@ -1555,7 +1555,7 @@ local function teleFarmNenStep()
     local origin = hrp.Position
     for _, item in ipairs(carryables:GetChildren()) do
         if not teleFarmNenOn then break end
-        if TELE_FARM_NEN_ITEMS[item.Name] and not teleFarmNenDone[item] then
+        if not teleFarmNenDone[item] then
             local itemCF = teleFarmGetCFrame(item)
             if itemCF and (itemCF.Position - origin).Magnitude <= TeleFarmNenCfg.Range then
                 teleFarmTo(itemCF)
