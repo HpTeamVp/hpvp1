@@ -1395,24 +1395,32 @@ local function killAuraStep()
     local npcs = debris and debris:FindFirstChild("NPCs")
     if not (remote and remote:IsA("RemoteEvent") and npcs) then return end
     local maxHits = killAuraMultiOn and killAuraMaxTargets or math.huge
-    local hitCount = 0
+    local candidates = {}
     for _, mob in ipairs(npcs:GetChildren()) do
-        if not killAuraOn then break end
-        if hitCount >= maxHits then break end
         if mob:IsA("Model") then
             local hum = mob:FindFirstChildOfClass("Humanoid")
             local part = mob:FindFirstChild("HumanoidRootPart") or mob:FindFirstChildWhichIsA("BasePart")
-            if part and (not hum or hum.Health > 0) and (part.Position - hrp.Position).Magnitude <= killAuraRadius then
-                local counter = killAuraHitCounter
-                killAuraHitCounter += 1
-                -- Mob có Humanoid dùng "npc_humanoid", mob còn lại dùng "npc_attribute" (quy tắc tạm, cần kiểm tra)
-                local attackKind = hum and "npc_humanoid" or "npc_attribute"
-                pcall(function()
-                    remote:FireServer(mob, attackKind, counter)
-                end)
-                hitCount += 1
+            if part and (not hum or hum.Health > 0) then
+                local dist = (part.Position - hrp.Position).Magnitude
+                if dist <= killAuraRadius then
+                    table.insert(candidates, { mob = mob, hum = hum, dist = dist })
+                end
             end
         end
+    end
+    table.sort(candidates, function(a, b) return a.dist < b.dist end)
+    local hitCount = 0
+    for _, c in ipairs(candidates) do
+        if not killAuraOn then break end
+        if hitCount >= maxHits then break end
+        local counter = killAuraHitCounter
+        killAuraHitCounter += 1
+        -- Mob có Humanoid dùng "npc_humanoid", mob còn lại dùng "npc_attribute" (quy tắc tạm, cần kiểm tra)
+        local attackKind = c.hum and "npc_humanoid" or "npc_attribute"
+        pcall(function()
+            remote:FireServer(c.mob, attackKind, counter)
+        end)
+        hitCount += 1
     end
 end
 
