@@ -1528,12 +1528,23 @@ local TeleFarmNenCfg = {
     Delay = 0.17,
 }
 local TELE_FARM_NEN_ITEMS = {
-    ["Wooden Pallete"] = true,
-    ["Wooden Plank"] = true,
-    ["Log"] = true,
-    ["Metal Barrel"] = true,
-    ["Sheet Metal"] = true,
+    "Wooden Pallete",
+    "Wooden Plank",
+    "Wooden",
+    "Log",
+    "Metal",
+    "Sheet",
+    "Barrel",
 }
+
+local function teleFarmNenMatch(name)
+    for _, keyword in ipairs(TELE_FARM_NEN_ITEMS) do
+        if string.find(name, keyword, 1, true) then
+            return true
+        end
+    end
+    return false
+end
 local teleFarmNenOn = false
 local teleFarmNenRunning = false
 local teleFarmNenDone = setmetatable({}, { __mode = "k" })
@@ -1555,7 +1566,7 @@ local function teleFarmNenStep()
     local origin = hrp.Position
     for _, item in ipairs(carryables:GetChildren()) do
         if not teleFarmNenOn then break end
-        if not teleFarmNenDone[item] then
+        if teleFarmNenMatch(item.Name) and not teleFarmNenDone[item] then
             local itemCF = teleFarmGetCFrame(item)
             if itemCF and (itemCF.Position - origin).Magnitude <= TeleFarmNenCfg.Range then
                 teleFarmTo(itemCF)
