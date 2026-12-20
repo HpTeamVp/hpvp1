@@ -1793,59 +1793,77 @@ safeCall(Tabs.TeleFarm, "Slider", {
     end
 })
 
--- ESP MOD: mục tiêu trong workspace._Debris.NPCs
--- Line: Drawing (cần executor hỗ trợ) | Box: SelectionBox 3D | Name/Health/Distance: BillboardGui | Hologram: Highlight tím
+-- ESP MOD: mục tiêu trong workspace._Debris.NPCs (npc_humanoid và npc_attribute)
+-- Line/Box/Name/Health/Distance vẽ bằng Frame 2D trong ScreenGui riêng (không cần Drawing API)
+-- Hologram: Highlight tím (giữ nguyên)
 local EspCfg = { Line = false, Box = false, Name = false, Health = false, Distance = false, Hologram = false }
 local ESP_BLUE = Color3.fromRGB(0, 170, 255)
 local ESP_PURPLE = Color3.fromRGB(170, 0, 255)
-local espObj = {}    -- model -> { box, bb, label, line }
+local espObj = {}    -- model -> { line, box, name, hp, dist }
 local espHolo = {}   -- model -> Highlight
 local espConn = nil
-local espDrawWarned = false
+local espGui = nil
 local espErrWarned = false
 
 local function espGetRoot(model)
     return model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart")
 end
 
-local function espNewLine()
-    if not Drawing then return nil end
-    local ok, obj = pcall(function() return Drawing.new("Line") end)
-    if ok then return obj end
-    return nil
+local function espGetGui()
+    if espGui and espGui.Parent then return espGui end
+    local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui")
+    espGui = Instance.new("ScreenGui")
+    espGui.Name = "HKM_ESP"
+    espGui.ResetOnSpawn = false
+    espGui.IgnoreGuiInset = true
+    espGui.DisplayOrder = 50
+    espGui.Parent = pg
+    return espGui
 end
 
-local function espGetEntry(model, root)
+local function espFrame(parent, isBox)
+    local f = Instance.new("Frame")
+    f.BorderSizePixel = 0
+    f.Visible = false
+    if isBox then
+        f.AnchorPoint = Vector2.new(0, 0)
+        f.BackgroundTransparency = 1
+        local st = Instance.new("UIStroke")
+        st.Color = ESP_BLUE
+        st.Thickness = 1.5
+        st.Parent = f
+    else
+        f.AnchorPoint = Vector2.new(0.5, 0.5)
+        f.BackgroundColor3 = ESP_BLUE
+    end
+    f.Parent = parent
+    return f
+end
+
+local function espLabel(parent)
+    local l = Instance.new("TextLabel")
+    l.BackgroundTransparency = 1
+    l.TextColor3 = ESP_BLUE
+    l.TextStrokeTransparency = 0
+    l.Font = Enum.Font.GothamBold
+    l.TextSize = 13
+    l.Size = UDim2.fromOffset(220, 14)
+    l.Visible = false
+    l.Parent = parent
+    return l
+end
+
+local function espGetEntry(model)
     local e = espObj[model]
     if e then return e end
-    local box = Instance.new("SelectionBox")
-    box.Adornee = model
-    box.Color3 = ESP_BLUE
-    box.LineThickness = 0.05
-    box.SurfaceTransparency = 1
-    box.AlwaysOnTop = true
-    box.Visible = false
-    box.Parent = model
-
-    local bb = Instance.new("BillboardGui")
-    bb.Adornee = root
-    bb.Size = UDim2.fromOffset(200, 80)
-    bb.StudsOffset = Vector3.new(0, 3, 0)
-    bb.AlwaysOnTop = true
-    bb.Enabled = false
-    bb.Parent = model
-
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.fromScale(1, 1)
-    label.BackgroundTransparency = 1
-    label.TextColor3 = ESP_BLUE
-    label.TextStrokeTransparency = 0
-    label.TextSize = 14
-    label.Font = Enum.Font.GothamBold
-    label.Text = ""
-    label.Parent = bb
-
-    e = { box = box, bb = bb, label = label, line = espNewLine() }
+    local gui = espGetGui()
+    e = {
+        line = espFrame(gui, false),
+        box = espFrame(gui, true),
+        name = espLabel(gui),
+        hp = espLabel(gui),
+        dist = espLabel(gui),
+    }
     espObj[model] = e
     return e
 end
@@ -1853,10 +1871,16 @@ end
 local function espRemoveEntry(model)
     local e = espObj[model]
     if not e then return end
-    pcall(function() e.box:Destroy() end)
-    pcall(function() e.bb:Destroy() end)
-    if e.line then pcall(function() e.line:Remove() end) end
+    for _, obj in pairs(e) do
+        pcall(function() obj:Destroy() end)
+    end
     espObj[model] = nil
+end
+
+local function espCleanupObj()
+    local keys = {}
+    for m in pairs(espObj) do table.insert(keys, m) end
+    for _, m in ipairs(keys) do espRemoveEntry(m) end
 end
 
 local function espHoloSet(model, on)
@@ -1879,12 +1903,95 @@ local function espHoloSet(model, on)
 end
 
 local function espCleanupAll()
+    espCleanupObj()
     local keys = {}
-    for m in pairs(espObj) do table.insert(keys, m) end
-    for _, m in ipairs(keys) do espRemoveEntry(m) end
-    keys = {}
     for m in pairs(espHolo) do table.insert(keys, m) end
     for _, m in ipairs(keys) do espHoloSet(m, false) end
+end
+
+local function espDrawModel(model, root, cam, myRoot)
+    local e = espGetEntry(model)
+    local hum = model:FindFirstChildOfClass("Humanoid")
+    local cf, size = model:GetBoundingBox()
+    local rp = cam:WorldToViewportPoint(cf.Position)
+    local dist = (cf.Position - myRoot.Position).Magnitude
+    local vs = cam.ViewportSize
+
+    -- Khung bao: chiếu 8 góc bounding box lên màn hình
+    local mnx, mny, mxx, mxy = math.huge, math.huge, -math.huge, -math.huge
+    local valid = 0
+    for ix = -1, 1, 2 do
+        for iy = -1, 1, 2 do
+            for iz = -1, 1, 2 do
+                local wp = (cf * CFrame.new(ix * size.X / 2, iy * size.Y / 2, iz * size.Z / 2)).Position
+                local sp = cam:WorldToViewportPoint(wp)
+                if sp.Z > 0 then
+                    valid += 1
+                    mnx, mny = math.min(mnx, sp.X), math.min(mny, sp.Y)
+                    mxx, mxy = math.max(mxx, sp.X), math.max(mxy, sp.Y)
+                end
+            end
+        end
+    end
+    local x0, y0, x1, y1
+    if valid >= 1 and rp.Z > 0 then
+        if valid < 8 then
+            local halfW = math.clamp(450 / math.max(rp.Z, 1), 16, 140)
+            local halfH = math.clamp(750 / math.max(rp.Z, 1), 24, 220)
+            mnx = math.min(mnx, rp.X - halfW)
+            mxx = math.max(mxx, rp.X + halfW)
+            mny = math.min(mny, rp.Y - halfH)
+            mxy = math.max(mxy, rp.Y + halfH)
+        end
+        x0, y0, x1, y1 = mnx, mny, mxx, mxy
+    end
+
+    -- Line: từ giữa trên màn hình xuống tâm mob
+    if EspCfg.Line and rp.Z > 0 then
+        local ax, ay = vs.X / 2, 0
+        local bx, by = rp.X, rp.Y
+        local dx, dy = bx - ax, by - ay
+        e.line.Position = UDim2.fromOffset((ax + bx) / 2, (ay + by) / 2)
+        e.line.Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy), 1.5)
+        e.line.Rotation = math.deg(math.atan2(dy, dx))
+        e.line.Visible = true
+    else
+        e.line.Visible = false
+    end
+
+    -- Box
+    e.box.Visible = EspCfg.Box and x0 ~= nil
+    if x0 then
+        e.box.Position = UDim2.fromOffset(x0, y0)
+        e.box.Size = UDim2.fromOffset(x1 - x0, y1 - y0)
+    end
+
+    -- Name / Health / Distance
+    local cx = x0 and (x0 + x1) / 2 or rp.X
+    local top = y0 or (rp.Y - 25)
+    local bot = y1 or (rp.Y + 25)
+    local show = rp.Z > 0
+
+    e.name.Visible = EspCfg.Name and show
+    if e.name.Visible then
+        e.name.Text = model.Name
+        e.name.AnchorPoint = Vector2.new(0.5, 1)
+        e.name.Position = UDim2.fromOffset(cx, top - 2)
+    end
+
+    e.hp.Visible = EspCfg.Health and show
+    if e.hp.Visible then
+        e.hp.Text = hum and string.format("HP: %d/%d", math.floor(hum.Health), math.floor(hum.MaxHealth)) or "HP: -"
+        e.hp.AnchorPoint = Vector2.new(0.5, 1)
+        e.hp.Position = UDim2.fromOffset(cx, top - 16)
+    end
+
+    e.dist.Visible = EspCfg.Distance and show
+    if e.dist.Visible then
+        e.dist.Text = string.format("%.0f studs (%.0fm)", dist, dist * 0.28)
+        e.dist.AnchorPoint = Vector2.new(0.5, 0)
+        e.dist.Position = UDim2.fromOffset(cx, bot + 2)
+    end
 end
 
 local function espStep()
@@ -1893,11 +2000,7 @@ local function espStep()
     local debris = Workspace:FindFirstChild("_Debris")
     local npcFolder = debris and debris:FindFirstChild("NPCs")
     local anyDraw = EspCfg.Line or EspCfg.Box or EspCfg.Name or EspCfg.Health or EspCfg.Distance
-    if not anyDraw then
-        local keys = {}
-        for m in pairs(espObj) do table.insert(keys, m) end
-        for _, m in ipairs(keys) do espRemoveEntry(m) end
-    end
+    if not anyDraw then espCleanupObj() end
 
     local alive = {}
     if cam and myRoot and npcFolder then
@@ -1908,35 +2011,7 @@ local function espStep()
                     alive[model] = true
                     espHoloSet(model, EspCfg.Hologram)
                     if anyDraw then
-                        local e = espGetEntry(model, root)
-                        local hum = model:FindFirstChildOfClass("Humanoid")
-                        local cf, size = model:GetBoundingBox()
-                        local dist = (cf.Position - myRoot.Position).Magnitude
-
-                        local lines = {}
-                        if EspCfg.Name then table.insert(lines, model.Name) end
-                        if EspCfg.Health then
-                            table.insert(lines, hum and string.format("HP: %d/%d", math.floor(hum.Health), math.floor(hum.MaxHealth)) or "HP: ?")
-                        end
-                        if EspCfg.Distance then table.insert(lines, string.format("%dm", math.floor(dist))) end
-                        e.label.Text = table.concat(lines, "\n")
-                        e.bb.Enabled = #lines > 0
-                        e.box.Visible = EspCfg.Box
-
-                        if e.line then
-                            local topS, topOn = cam:WorldToViewportPoint(cf.Position + Vector3.new(0, size.Y / 2, 0))
-                            local show = EspCfg.Line and topOn and topS.Z > 0
-                            e.line.Visible = show and true or false
-                            if show then
-                                e.line.From = Vector2.new(cam.ViewportSize.X / 2, 0)
-                                e.line.To = Vector2.new(topS.X, topS.Y)
-                                e.line.Color = ESP_BLUE
-                                e.line.Thickness = 1
-                            end
-                        elseif EspCfg.Line and not espDrawWarned then
-                            espDrawWarned = true
-                            warn("[HoangKimModer] Executor không hỗ trợ Drawing, Esp Line không hiển thị")
-                        end
+                        espDrawModel(model, root, cam, myRoot)
                     end
                 end
             end
