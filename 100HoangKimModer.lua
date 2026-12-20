@@ -198,10 +198,10 @@ local function safeCreateTab(title, icon)
 end
 
 local Tabs = {
+    TeleFarm = safeCreateTab("Tele Farm", "map-pin"),
     Main = safeCreateTab("Main", "star"),
     Khac = safeCreateTab("Khác", "sliders"),
     OnOff = safeCreateTab("floating", "toggle-right"),
-    TeleFarm = safeCreateTab("Tele Farm", "map-pin")
 }
 
 local function safeCall(obj, method, opts)
