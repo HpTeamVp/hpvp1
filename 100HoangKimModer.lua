@@ -1531,6 +1531,7 @@ local TELE_FARM_NEN_ITEMS = {
     ["Wooden Pallete"] = true,
     ["Wooden Plank"] = true,
     ["Log"] = true,
+    ["Metal Barrel"] = true,
 }
 local teleFarmNenOn = false
 local teleFarmNenRunning = false
