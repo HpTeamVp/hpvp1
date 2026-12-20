@@ -1560,6 +1560,8 @@ local TELE_FARM_NEN_ITEMS = {
     "Anchor",
     "Pipe",
     "Bench",
+    "Steel",
+    "Bar",
 }
 
 local function teleFarmNenMatch(name)
@@ -1800,6 +1802,65 @@ safeCall(Tabs.TeleFarm, "Slider", {
     end
 })
 
+-- AUTO MỞ RƯƠNG: lọc "Chest" trong workspace._Crates, mở bằng OpenCrateEvent:InvokeServer(rương)
+local CRATE_KEYWORD = "Chest"
+local CrateCfg = { Range = 200 }
+local crateOn = false
+local crateRunning = false
+local crateOpened = setmetatable({}, { __mode = "k" })
+
+local function crateStep()
+    local crates = Workspace:FindFirstChild("_Crates")
+    local remote = ReplicatedStorage:FindFirstChild("OpenCrateEvent")
+    if not (crates and remote) then return end
+    local hrp = teleFarmGetHrp()
+    if not hrp then return end
+    for _, crate in ipairs(crates:GetChildren()) do
+        if not crateOn then break end
+        local cf = teleFarmGetCFrame(crate)
+        if cf and (cf.Position - hrp.Position).Magnitude <= CrateCfg.Range
+            and string.find(crate.Name, CRATE_KEYWORD, 1, true) and not crateOpened[crate] then
+            local args = { [1] = crate }
+            local ok = pcall(function()
+                remote:InvokeServer(table.unpack(args))
+            end)
+            if ok then crateOpened[crate] = true end
+            task.wait(0.5)
+        end
+    end
+end
+
+local function setCrate(state)
+    crateOn = state and true or false
+    if crateOn and not crateRunning then
+        crateRunning = true
+        task.spawn(function()
+            while crateOn do
+                pcall(crateStep)
+                task.wait(1)
+            end
+            crateRunning = false
+        end)
+    end
+end
+
+safeCall(Tabs.TeleFarm, "Section", { Title = "Auto Mở Rương" })
+safeCall(Tabs.TeleFarm, "Toggle", {
+    Title = "Auto Mở Rương",
+    Default = false,
+    Callback = function(state)
+        setCrate(state == true)
+    end
+})
+safeCall(Tabs.TeleFarm, "Slider", {
+    Title = "Phạm vi Mở Rương",
+    Value = { Min = 1, Max = 250, Default = 200 },
+    Step = 1,
+    Callback = function(val)
+        CrateCfg.Range = math.clamp(tonumber(val) or 200, 1, 250)
+    end
+})
+
 -- ESP MOD: mục tiêu trong workspace._Debris.NPCs (npc_humanoid và npc_attribute)
 -- Line/Box/Name/Health/Distance vẽ bằng Frame 2D trong ScreenGui riêng (không cần Drawing API)
 -- Hologram: Highlight tím (giữ nguyên)
@@ -2002,6 +2063,9 @@ local function espDrawModel(model, root, cam, myRoot)
 end
 
 local function espStep()
+    if not (EspCfg.Line or EspCfg.Box or EspCfg.Name or EspCfg.Health or EspCfg.Distance or EspCfg.Hologram) then
+        return
+    end
     local cam = Workspace.CurrentCamera
     local myRoot = ModUtil.hrp()
     local debris = Workspace:FindFirstChild("_Debris")
@@ -2052,6 +2116,10 @@ local function espUpdateConn()
     else
         if espConn then espConn:Disconnect(); espConn = nil end
         espCleanupAll()
+        if espGui then
+            pcall(function() espGui:Destroy() end)
+            espGui = nil
+        end
     end
 end
 
@@ -2243,6 +2311,13 @@ local floatDefinitions = {
         defaultPos = UDim2.fromOffset(1025, 270),
         getState = function() return EspCfg.Hologram end,
         setState = function(state) setEspFlag("Hologram", state == true) end
+    },
+    {
+        id = "AutoMoRuong",
+        label = "Auto Mở Rương",
+        defaultPos = UDim2.fromOffset(890, 320),
+        getState = function() return crateOn end,
+        setState = function(state) setCrate(state == true); refreshAllFloatingButtons() end
     },
 }
 
