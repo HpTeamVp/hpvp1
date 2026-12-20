@@ -1520,11 +1520,88 @@ local function setTeleFarm(state)
     end
 end
 
+-- =========================================================
+-- TELE FARM NÉN (workspace._Carryables -> tele về _Decal)
+-- =========================================================
+local TeleFarmNenCfg = {
+    Range = 200,
+    Delay = 0.17,
+}
+local TELE_FARM_NEN_ITEMS = {
+    ["Wooden Pallete"] = true,
+    ["Wooden Plank"] = true,
+    ["Log"] = true,
+}
+local teleFarmNenOn = false
+local teleFarmNenRunning = false
+
+local function teleFarmNenGetTargetCF()
+    local decalRoot = Workspace:FindFirstChild("_Decal")
+    if not decalRoot then return nil end
+    local cf = teleFarmGetCFrame(decalRoot:GetChildren()[1])
+    if cf then return cf end
+    cf = teleFarmGetCFrame(decalRoot:FindFirstChild("Decal"))
+    if cf then return cf end
+    return teleFarmGetCFrame(decalRoot)
+end
+
+local function teleFarmNenStep()
+    local hrp = teleFarmGetHrp()
+    if not hrp then return end
+    local carryables = Workspace:FindFirstChild("_Carryables")
+    if not carryables then return end
+    local pickRemote = teleFarmGetRemote("PickUpCarryable")
+    local dropRemote = teleFarmGetRemote("DropCarryable")
+    if not (pickRemote and dropRemote) then return end
+
+    local origin = hrp.Position
+    for _, item in ipairs(carryables:GetChildren()) do
+        if not teleFarmNenOn then break end
+        if TELE_FARM_NEN_ITEMS[item.Name] then
+            local itemCF = teleFarmGetCFrame(item)
+            if itemCF and (itemCF.Position - origin).Magnitude <= TeleFarmNenCfg.Range then
+                teleFarmTo(itemCF)
+                task.wait(TeleFarmNenCfg.Delay)
+                local args = { item }
+                pcall(function()
+                    pickRemote:FireServer(table.unpack(args))
+                end)
+                task.wait(TeleFarmNenCfg.Delay)
+
+                local targetCF = teleFarmNenGetTargetCF()
+                if targetCF then
+                    teleFarmTo(targetCF)
+                end
+                task.wait(TeleFarmNenCfg.Delay)
+                pcall(function()
+                    dropRemote:FireServer()
+                end)
+                task.wait(TeleFarmNenCfg.Delay)
+            end
+        end
+    end
+end
+
+local function setTeleFarmNen(state)
+    teleFarmNenOn = (state == true)
+    if teleFarmNenOn and not teleFarmNenRunning then
+        teleFarmNenRunning = true
+        task.spawn(function()
+            while teleFarmNenOn do
+                pcall(teleFarmNenStep)
+                task.wait(0.1)
+            end
+            teleFarmNenRunning = false
+        end)
+    end
+end
+
 local function modFeatureStopAll()
     setModFlag("HitboxAll", false)
     setModFlag("AllModIm", false)
     setKillAura(false)
     setTeleFarm(false)
+    setTeleFarmNen(false)
 end
 
 safeCall(Tabs.Main, "Section", { Title = "Hitbox & All Mod Im" })
@@ -1582,6 +1659,23 @@ safeCall(Tabs.TeleFarm, "Slider", {
     Step = 10,
     Callback = function(val)
         TeleFarmCfg.Delay = math.clamp(tonumber(val) or 170, 50, 1000) / 1000
+    end
+})
+
+safeCall(Tabs.TeleFarm, "Section", { Title = "Tele Farm Nén" })
+safeCall(Tabs.TeleFarm, "Toggle", {
+    Title = "Tele Farm Nén",
+    Default = false,
+    Callback = function(state)
+        setTeleFarmNen(state == true)
+    end
+})
+safeCall(Tabs.TeleFarm, "Slider", {
+    Title = "Tốc độ Tele Nén (ms, càng thấp càng nhanh)",
+    Value = { Min = 50, Max = 1000, Default = 170 },
+    Step = 10,
+    Callback = function(val)
+        TeleFarmNenCfg.Delay = math.clamp(tonumber(val) or 170, 50, 1000) / 1000
     end
 })
 
