@@ -1447,7 +1447,7 @@ end
 -- =========================================================
 local TeleFarmCfg = {
     Range = 200,
-    Delay = 0.17,
+    Delay = 0.12,
     OffsetY = 3,
 }
 local TELE_FARM_ITEMS = {
@@ -1544,7 +1544,7 @@ end
 -- =========================================================
 local TeleFarmNenCfg = {
     Range = 200,
-    Delay = 0.17,
+    Delay = 0.12,
 }
 local TELE_FARM_NEN_ITEMS = {
     "Wooden Pallete",
@@ -1710,10 +1710,10 @@ safeCall(Tabs.TeleFarm, "Toggle", {
 })
 safeCall(Tabs.TeleFarm, "Slider", {
     Title = "Tốc độ Tele (ms, càng thấp càng nhanh)",
-    Value = { Min = 50, Max = 1000, Default = 170 },
+    Value = { Min = 50, Max = 1000, Default = 120 },
     Step = 10,
     Callback = function(val)
-        TeleFarmCfg.Delay = math.clamp(tonumber(val) or 170, 50, 1000) / 1000
+        TeleFarmCfg.Delay = math.clamp(tonumber(val) or 120, 50, 1000) / 1000
     end
 })
 
@@ -1727,16 +1727,23 @@ safeCall(Tabs.TeleFarm, "Toggle", {
 })
 safeCall(Tabs.TeleFarm, "Slider", {
     Title = "Tốc độ Tele Nén (ms, càng thấp càng nhanh)",
-    Value = { Min = 50, Max = 1000, Default = 170 },
+    Value = { Min = 50, Max = 1000, Default = 120 },
     Step = 10,
     Callback = function(val)
-        TeleFarmNenCfg.Delay = math.clamp(tonumber(val) or 170, 50, 1000) / 1000
+        TeleFarmNenCfg.Delay = math.clamp(tonumber(val) or 120, 50, 1000) / 1000
     end
 })
 
 -- AUTO KHO QUẢ: nhặt Mushroom / Blueberry / Watermelon trong _Carryables, gửi PickUpCarryable(vật thể, vị trí)
 local KhoQuaCfg = { Range = 50, Delay = 0.2 }
-local KHO_QUA_ITEMS = { ["Mushroom"] = true, ["Blueberry"] = true, ["Watermelon"] = true }
+local KHO_QUA_ITEMS = {
+    ["Mushroom"] = true,
+    ["Blueberry"] = true,
+    ["Watermelon"] = true,
+    ["Meat"] = true,
+    ["Chicken Fillet"] = true,
+    ["Steak"] = true,
+}
 local khoQuaOn = false
 local khoQuaRunning = false
 
@@ -1776,20 +1783,20 @@ local function setKhoQua(state)
     end
 end
 
-safeCall(Tabs.TeleFarm, "Section", { Title = "Auto Kho Quả" })
+safeCall(Tabs.TeleFarm, "Section", { Title = "Auto Kho Quả - Thịt" })
 safeCall(Tabs.TeleFarm, "Toggle", {
-    Title = "Auto Kho Quả",
+    Title = "Auto Kho Quả - Thịt",
     Default = false,
     Callback = function(state)
         setKhoQua(state == true)
     end
 })
 safeCall(Tabs.TeleFarm, "Slider", {
-    Title = "Phạm vi Auto Kho Quả",
-    Value = { Min = 1, Max = 50, Default = 50 },
+    Title = "Phạm vi Auto Kho Quả - Thịt",
+    Value = { Min = 1, Max = 80, Default = 50 },
     Step = 1,
     Callback = function(val)
-        KhoQuaCfg.Range = math.clamp(tonumber(val) or 50, 1, 50)
+        KhoQuaCfg.Range = math.clamp(tonumber(val) or 50, 1, 80)
     end
 })
 
@@ -2169,7 +2176,7 @@ local floatDefinitions = {
     },
     {
         id = "AutoKhoQua",
-        label = "Auto Kho Quả",
+        label = "Auto Kho Quả - Thịt",
         defaultPos = UDim2.fromOffset(890, 120),
         getState = function() return khoQuaOn end,
         setState = function(state) setKhoQua(state == true); refreshAllFloatingButtons() end
