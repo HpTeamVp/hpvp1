@@ -1536,13 +1536,8 @@ local teleFarmNenOn = false
 local teleFarmNenRunning = false
 
 local function teleFarmNenGetTargetCF()
-    local decalRoot = Workspace:FindFirstChild("_Decal")
-    if not decalRoot then return nil end
-    local cf = teleFarmGetCFrame(decalRoot:GetChildren()[1])
-    if cf then return cf end
-    cf = teleFarmGetCFrame(decalRoot:FindFirstChild("Decal"))
-    if cf then return cf end
-    return teleFarmGetCFrame(decalRoot)
+    local partTarget = Workspace:FindFirstChild("PartTarget", true)
+    return teleFarmGetCFrame(partTarget)
 end
 
 local function teleFarmNenStep()
