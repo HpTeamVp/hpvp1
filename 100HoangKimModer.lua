@@ -1450,6 +1450,7 @@ local TELE_FARM_ITEMS = {
     ["Wooden Pallete"] = true,
     ["Wooden Plank"] = true,
     ["Log"] = true,
+    ["Bench"] = true,
 }
 local teleFarmOn = false
 local teleFarmRunning = false
@@ -1553,6 +1554,8 @@ local TELE_FARM_NEN_ITEMS = {
     "Shell",
     "Rusty",
     "Anchor",
+    "Pipe",
+    "Bench",
 }
 
 local function teleFarmNenMatch(name)
