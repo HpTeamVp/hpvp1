@@ -1541,6 +1541,8 @@ local TELE_FARM_NEN_ITEMS = {
     "Metal",
     "Sheet",
     "Barrel",
+    "Military",
+    "Shell",
 }
 
 local function teleFarmNenMatch(name)
