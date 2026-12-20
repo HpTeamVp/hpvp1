@@ -1534,6 +1534,7 @@ local TELE_FARM_NEN_ITEMS = {
 }
 local teleFarmNenOn = false
 local teleFarmNenRunning = false
+local teleFarmNenDone = setmetatable({}, { __mode = "k" })
 
 local function teleFarmNenGetTargetCF()
     local partTarget = Workspace:FindFirstChild("PartTarget", true)
@@ -1552,7 +1553,7 @@ local function teleFarmNenStep()
     local origin = hrp.Position
     for _, item in ipairs(carryables:GetChildren()) do
         if not teleFarmNenOn then break end
-        if TELE_FARM_NEN_ITEMS[item.Name] then
+        if TELE_FARM_NEN_ITEMS[item.Name] and not teleFarmNenDone[item] then
             local itemCF = teleFarmGetCFrame(item)
             if itemCF and (itemCF.Position - origin).Magnitude <= TeleFarmNenCfg.Range then
                 teleFarmTo(itemCF)
@@ -1563,6 +1564,7 @@ local function teleFarmNenStep()
                 end)
                 task.wait(TeleFarmNenCfg.Delay)
 
+                teleFarmNenDone[item] = true
                 local targetCF = teleFarmNenGetTargetCF()
                 if targetCF then
                     teleFarmTo(targetCF)
@@ -1579,6 +1581,11 @@ end
 
 local function setTeleFarmNen(state)
     teleFarmNenOn = (state == true)
+    if teleFarmNenOn then
+        for k in pairs(teleFarmNenDone) do
+            teleFarmNenDone[k] = nil
+        end
+    end
     if teleFarmNenOn and not teleFarmNenRunning then
         teleFarmNenRunning = true
         task.spawn(function()
