@@ -200,6 +200,7 @@ end
 local Tabs = {
     TeleFarm = safeCreateTab("Tele Farm", "map-pin"),
     Main = safeCreateTab("Main", "star"),
+    Esp = safeCreateTab("Esp", "eye"),
     Khac = safeCreateTab("Khác", "sliders"),
     OnOff = safeCreateTab("floating", "toggle-right"),
 }
@@ -464,7 +465,7 @@ local KhacState = {
 		BarrierSize = 14,
 		DownDepth = 8,
 		DroneHeight = 6,
-		FlySpeed = 50,
+		FlySpeed = 150,
 		WalkSpeed = 50,
 	},
 	Range = {
@@ -1266,8 +1267,8 @@ function ModScanner.validate(model)
     if not model or not model.Parent or not model:IsA("Model") then return nil end
     if model == LocalPlayer.Character or Players:GetPlayerFromCharacter(model) then return nil end
     local hum = model:FindFirstChildOfClass("Humanoid")
-    if not hum or hum.Health <= 0 then return nil end
-    local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+    if hum and hum.Health <= 0 then return nil end
+    local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart")
     if not root then return nil end
     return hum, root
 end
@@ -1279,18 +1280,20 @@ function ModScanner.get(force)
     local myRoot = ModUtil.hrp()
     local list = {}
     if myRoot then
+        local debris = Workspace:FindFirstChild("_Debris")
+        local npcFolder = debris and debris:FindFirstChild("NPCs")
         modOverlap.FilterDescendantsInstances = { LocalPlayer.Character }
         local seen = {}
         for _, part in Workspace:GetPartBoundsInRadius(myRoot.Position, ModCfg.ScanRange, modOverlap) do
             local m = part
-            while m and m ~= Workspace do -- đi lên tới Model có Humanoid
-                if m:IsA("Model") and m:FindFirstChildOfClass("Humanoid") then break end
+            while m and m ~= Workspace do -- đi lên tới Model có Humanoid hoặc Model con trực tiếp của _Debris.NPCs
+                if m:IsA("Model") and (m:FindFirstChildOfClass("Humanoid") or m.Parent == npcFolder) then break end
                 m = m.Parent
             end
-            if m and m ~= Workspace and not seen[m] then
+            if npcFolder and m and m ~= Workspace and m:IsDescendantOf(npcFolder) and not seen[m] then
                 seen[m] = true
                 local hum, root = ModScanner.validate(m)
-                if hum then
+                if root then
                     local d = (root.Position - myRoot.Position).Magnitude
                     if d <= ModCfg.ScanRange then
                         -- khả năng tiếp cận: bị che thì cộng phạt khoảng cách để ưu tiên mục tiêu thấy được
@@ -1333,7 +1336,8 @@ local function modStep(dt)
     modAcc = 0
     local inRange = {}
     for _, t in ModScanner.get() do
-        inRange[t.root], inRange[t.hum] = true, true
+        inRange[t.root] = true
+        if t.hum then inRange[t.hum] = true end
         if ModF.HitboxAll then
             if not modHbOrig[t.root] then
                 modHbOrig[t.root] = { Size = t.root.Size, CanCollide = t.root.CanCollide, Transparency = t.root.Transparency, Massless = t.root.Massless }
@@ -1344,7 +1348,7 @@ local function modStep(dt)
             t.root.Transparency = 0.8
             t.root.Massless = true
         end
-        if ModF.AllModIm then
+        if ModF.AllModIm and t.hum then
             if not modImOrig[t.hum] then
                 modImOrig[t.hum] = { WalkSpeed = t.hum.WalkSpeed, JumpPower = t.hum.JumpPower, JumpHeight = t.hum.JumpHeight, AutoRotate = t.hum.AutoRotate }
             end
@@ -1728,6 +1732,263 @@ safeCall(Tabs.TeleFarm, "Slider", {
     Callback = function(val)
         TeleFarmNenCfg.Delay = math.clamp(tonumber(val) or 170, 50, 1000) / 1000
     end
+})
+
+-- AUTO KHO QUẢ: nhặt Mushroom / Blueberry / Watermelon trong _Carryables, gửi PickUpCarryable(vật thể, vị trí)
+local KhoQuaCfg = { Range = 50, Delay = 0.2 }
+local KHO_QUA_ITEMS = { ["Mushroom"] = true, ["Blueberry"] = true, ["Watermelon"] = true }
+local khoQuaOn = false
+local khoQuaRunning = false
+
+local function khoQuaStep()
+    local hrp = teleFarmGetHrp()
+    if not hrp then return end
+    local carryables = Workspace:FindFirstChild("_Carryables")
+    local pickRemote = teleFarmGetRemote("PickUpCarryable")
+    if not (carryables and pickRemote) then return end
+
+    local origin = hrp.Position
+    for _, item in ipairs(carryables:GetChildren()) do
+        if not khoQuaOn then break end
+        if KHO_QUA_ITEMS[item.Name] then
+            local cf = teleFarmGetCFrame(item)
+            if cf and (cf.Position - origin).Magnitude <= KhoQuaCfg.Range then
+                pcall(function()
+                    pickRemote:FireServer(item, cf.Position)
+                end)
+                task.wait(KhoQuaCfg.Delay)
+            end
+        end
+    end
+end
+
+local function setKhoQua(state)
+    khoQuaOn = state and true or false
+    if khoQuaOn and not khoQuaRunning then
+        khoQuaRunning = true
+        task.spawn(function()
+            while khoQuaOn do
+                pcall(khoQuaStep)
+                task.wait(0.1)
+            end
+            khoQuaRunning = false
+        end)
+    end
+end
+
+safeCall(Tabs.TeleFarm, "Section", { Title = "Auto Kho Quả" })
+safeCall(Tabs.TeleFarm, "Toggle", {
+    Title = "Auto Kho Quả",
+    Default = false,
+    Callback = function(state)
+        setKhoQua(state == true)
+    end
+})
+safeCall(Tabs.TeleFarm, "Slider", {
+    Title = "Phạm vi Auto Kho Quả",
+    Value = { Min = 1, Max = 50, Default = 50 },
+    Step = 1,
+    Callback = function(val)
+        KhoQuaCfg.Range = math.clamp(tonumber(val) or 50, 1, 50)
+    end
+})
+
+-- ESP MOD: mục tiêu trong workspace._Debris.NPCs
+local EspCfg = { Line = false, Box = false, Name = false, Health = false, Distance = false, Hologram = false }
+local ESP_BLUE = Color3.fromRGB(0, 170, 255)
+local ESP_PURPLE = Color3.fromRGB(170, 0, 255)
+local ESP_CORNERS = { {-1,-1,-1}, {1,-1,-1}, {-1,1,-1}, {1,1,-1}, {-1,-1,1}, {1,-1,1}, {-1,1,1}, {1,1,1} }
+local ESP_EDGES = { {1,2}, {2,6}, {6,5}, {5,1}, {3,4}, {4,8}, {8,7}, {7,3}, {1,3}, {2,4}, {6,8}, {5,7} }
+local espDraw = {}   -- model -> { line, box, name, hp, dist }
+local espHolo = {}   -- model -> Highlight
+local espConn = nil
+
+local function espNew(kind)
+    if not Drawing then return nil end
+    local ok, obj = pcall(function() return Drawing.new(kind) end)
+    if ok then return obj end
+    return nil
+end
+
+local function espRemove(obj)
+    if obj then pcall(function() obj:Remove() end) end
+end
+
+local function espGetRoot(model)
+    return model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart")
+end
+
+local function espGetSet(model)
+    local set = espDraw[model]
+    if not set then
+        set = { line = espNew("Line"), box = {}, name = espNew("Text"), hp = espNew("Text"), dist = espNew("Text") }
+        for i = 1, 12 do set.box[i] = espNew("Line") end
+        espDraw[model] = set
+    end
+    return set
+end
+
+local function espLine(obj, a, b, show)
+    if not obj then return end
+    obj.Visible = show and true or false
+    if show then
+        obj.From = a
+        obj.To = b
+        obj.Color = ESP_BLUE
+        obj.Thickness = 1
+    end
+end
+
+local function espText(obj, text, pos, show)
+    if not obj then return end
+    obj.Visible = show and true or false
+    if show then
+        obj.Text = text
+        obj.Position = pos
+        obj.Center = true
+        obj.Outline = true
+        obj.Size = 14
+        obj.Color = ESP_BLUE
+    end
+end
+
+local function espHoloSet(model, on)
+    local h = espHolo[model]
+    if on then
+        if not h then
+            h = Instance.new("Highlight")
+            h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+            h.FillColor = ESP_PURPLE
+            h.OutlineColor = ESP_PURPLE
+            h.FillTransparency = 0.6
+            h.Adornee = model
+            h.Parent = model
+            espHolo[model] = h
+        end
+    elseif h then
+        pcall(function() h:Destroy() end)
+        espHolo[model] = nil
+    end
+end
+
+local function espDestroy(model)
+    local set = espDraw[model]
+    if set then
+        espRemove(set.line)
+        for _, l in ipairs(set.box) do espRemove(l) end
+        espRemove(set.name)
+        espRemove(set.hp)
+        espRemove(set.dist)
+        espDraw[model] = nil
+    end
+    espHoloSet(model, false)
+end
+
+local function espCleanupAll()
+    local keys = {}
+    for model in pairs(espDraw) do table.insert(keys, model) end
+    for model in pairs(espHolo) do table.insert(keys, model) end
+    for _, model in ipairs(keys) do espDestroy(model) end
+end
+
+local function espStep()
+    local cam = Workspace.CurrentCamera
+    local myRoot = ModUtil.hrp()
+    local debris = Workspace:FindFirstChild("_Debris")
+    local npcFolder = debris and debris:FindFirstChild("NPCs")
+    local alive = {}
+    if cam and myRoot and npcFolder then
+        local screenTop = Vector2.new(cam.ViewportSize.X / 2, 0)
+        for _, model in ipairs(npcFolder:GetChildren()) do
+            if model:IsA("Model") and espGetRoot(model) then
+                alive[model] = true
+                espHoloSet(model, EspCfg.Hologram)
+                local set = espGetSet(model)
+                local hum = model:FindFirstChildOfClass("Humanoid")
+                local cf, size = model:GetBoundingBox()
+                local topS, topOn = cam:WorldToViewportPoint(cf.Position + Vector3.new(0, size.Y / 2, 0))
+                local cenS, cenOn = cam:WorldToViewportPoint(cf.Position)
+                local visible = (topOn or cenOn) and topS.Z > 0
+                local topV = Vector2.new(topS.X, topS.Y)
+                local cenV = Vector2.new(cenS.X, cenS.Y)
+                local dist = (cf.Position - myRoot.Position).Magnitude
+
+                espLine(set.line, screenTop, topV, EspCfg.Line and visible)
+
+                local corners = {}
+                for i, s in ipairs(ESP_CORNERS) do
+                    local p = cf * CFrame.new(s[1] * size.X / 2, s[2] * size.Y / 2, s[3] * size.Z / 2)
+                    local sp = cam:WorldToViewportPoint(p.Position)
+                    corners[i] = Vector2.new(sp.X, sp.Y)
+                end
+                for i, e in ipairs(ESP_EDGES) do
+                    espLine(set.box[i], corners[e[1]], corners[e[2]], EspCfg.Box and visible)
+                end
+
+                espText(set.name, model.Name, Vector2.new(topV.X, topV.Y - 14), EspCfg.Name and visible)
+                local hpText = hum and string.format("HP: %d/%d", math.floor(hum.Health), math.floor(hum.MaxHealth)) or "HP: ?"
+                espText(set.hp, hpText, Vector2.new(topV.X, topV.Y - 28), EspCfg.Health and visible)
+                espText(set.dist, string.format("%dm", math.floor(dist)), Vector2.new(cenV.X, cenV.Y + 14), EspCfg.Distance and visible)
+            end
+        end
+    end
+    -- dọn mục tiêu đã mất khỏi _Debris.NPCs
+    local gone = {}
+    for model in pairs(espDraw) do if not alive[model] then table.insert(gone, model) end end
+    for model in pairs(espHolo) do if not alive[model] then table.insert(gone, model) end end
+    for _, model in ipairs(gone) do espDestroy(model) end
+end
+
+local function espUpdateConn()
+    local any = false
+    for _, v in pairs(EspCfg) do
+        if v then any = true; break end
+    end
+    if any then
+        if not espConn then
+            espConn = RunService.RenderStepped:Connect(function() pcall(espStep) end)
+        end
+    else
+        if espConn then espConn:Disconnect(); espConn = nil end
+        espCleanupAll()
+    end
+end
+
+local function setEspFlag(flag, value)
+    EspCfg[flag] = value and true or false
+    espUpdateConn()
+end
+
+safeCall(Tabs.Esp, "Section", { Title = "ESP Mod" })
+safeCall(Tabs.Esp, "Toggle", {
+    Title = "Esp Line",
+    Default = false,
+    Callback = function(state) setEspFlag("Line", state == true) end
+})
+safeCall(Tabs.Esp, "Toggle", {
+    Title = "Esp Box",
+    Default = false,
+    Callback = function(state) setEspFlag("Box", state == true) end
+})
+safeCall(Tabs.Esp, "Toggle", {
+    Title = "Esp Name",
+    Default = false,
+    Callback = function(state) setEspFlag("Name", state == true) end
+})
+safeCall(Tabs.Esp, "Toggle", {
+    Title = "Esp Health",
+    Default = false,
+    Callback = function(state) setEspFlag("Health", state == true) end
+})
+safeCall(Tabs.Esp, "Toggle", {
+    Title = "Esp Distance",
+    Default = false,
+    Callback = function(state) setEspFlag("Distance", state == true) end
+})
+safeCall(Tabs.Esp, "Toggle", {
+    Title = "Esp Hologram",
+    Default = false,
+    Callback = function(state) setEspFlag("Hologram", state == true) end
 })
 
 -- =========================================================
