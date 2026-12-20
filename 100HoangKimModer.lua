@@ -1453,6 +1453,7 @@ local TeleFarmCfg = {
 local TELE_FARM_ITEMS = {
     ["Wooden Pallete"] = true,
     ["Wooden Plank"] = true,
+    ["Wooden"] = true,
     ["Log"] = true,
     ["Bench"] = true,
 }
