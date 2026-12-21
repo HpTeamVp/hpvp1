@@ -1708,6 +1708,199 @@ safeCall(Tabs.Main, "Slider", {
     end
 })
 
+local treeAuraStop = function() end
+
+do
+    local TreeAuraCfg = { Radius = 100, Interval = 0.2 }
+    local treeAuraOn = false
+    local treeAuraRunning = false
+    local treeAuraCounter = 1
+    local treeHpOn = false
+    local treeHpGui = {}
+    local treeHpConn = nil
+    local treeHpAcc = 0
+
+    local function treeGetModels()
+        local list = {}
+        local debris = Workspace:FindFirstChild("_Debris")
+        local islands = debris and debris:FindFirstChild("Islands")
+        if not islands then return list end
+        for _, obj in ipairs(islands:GetDescendants()) do
+            if obj:IsA("Model") and obj.Parent and obj.Parent.Name == "Trees" then
+                table.insert(list, obj)
+            end
+        end
+        return list
+    end
+
+    local function treeGetRootPart(model)
+        return model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart", true)
+    end
+
+    local function treeTrunk(model)
+        local t = model:FindFirstChild("Trunk", true)
+        if t and t:IsA("BasePart") then return t end
+        return treeGetRootPart(model)
+    end
+
+    local function treeAuraStep()
+        local hrp = ModUtil.hrp()
+        local remote = ReplicatedStorage:FindFirstChild("AxeHit")
+        if not (hrp and remote and remote:IsA("RemoteEvent")) then return end
+        local candidates = {}
+        for _, model in ipairs(treeGetModels()) do
+            local root = treeGetRootPart(model)
+            if root then
+                local d = (root.Position - hrp.Position).Magnitude
+                if d <= TreeAuraCfg.Radius then
+                    table.insert(candidates, { m = model, d = d })
+                end
+            end
+        end
+        table.sort(candidates, function(a, b) return a.d < b.d end)
+        for _, c in ipairs(candidates) do
+            if not treeAuraOn then break end
+            local counter = treeAuraCounter
+            treeAuraCounter += 1
+            pcall(function()
+                remote:FireServer(c.m, "tree", counter)
+            end)
+        end
+    end
+
+    local function setTreeAura(state)
+        treeAuraOn = state == true
+        if treeAuraOn and not treeAuraRunning then
+            treeAuraRunning = true
+            task.spawn(function()
+                while treeAuraOn do
+                    pcall(treeAuraStep)
+                    task.wait(TreeAuraCfg.Interval)
+                end
+                treeAuraRunning = false
+            end)
+        end
+    end
+
+    local function treeReadHp(model)
+        local hum = model:FindFirstChildOfClass("Humanoid")
+        if hum then return hum.Health, hum.MaxHealth end
+        local hp = model:GetAttribute("Health") or model:GetAttribute("HP")
+        if hp then
+            return hp, model:GetAttribute("MaxHealth") or model:GetAttribute("MaxHP")
+        end
+        local nv = model:FindFirstChild("Health") or model:FindFirstChild("HP")
+        if nv and (nv:IsA("NumberValue") or nv:IsA("IntValue")) then
+            local mx = model:FindFirstChild("MaxHealth")
+            return nv.Value, mx and mx.Value
+        end
+        return nil, nil
+    end
+
+    local function treeGetBillboard(model)
+        local bb = treeHpGui[model]
+        if bb and bb.Parent then return bb end
+        local root = treeTrunk(model)
+        if not root then return nil end
+        bb = Instance.new("BillboardGui")
+        bb.Name = "HKM_TreeHP"
+        bb.Size = UDim2.fromOffset(130, 24)
+        bb.AlwaysOnTop = true
+        bb.Adornee = root
+        bb.Parent = root
+        local lbl = Instance.new("TextLabel")
+        lbl.Name = "Text"
+        lbl.BackgroundTransparency = 1
+        lbl.Size = UDim2.fromScale(1, 1)
+        lbl.Font = Enum.Font.GothamBold
+        lbl.TextSize = 14
+        lbl.TextColor3 = Color3.fromRGB(255, 230, 90)
+        lbl.TextStrokeTransparency = 0
+        lbl.Parent = bb
+        treeHpGui[model] = bb
+        return bb
+    end
+
+    local function treeHpStep()
+        local seen = {}
+        for _, model in ipairs(treeGetModels()) do
+            local bb = treeGetBillboard(model)
+            if bb then
+                seen[model] = true
+                local hp, mx = treeReadHp(model)
+                local text = "HP: ?"
+                if hp then
+                    if mx then
+                        text = string.format("HP: %.0f/%.0f", hp, mx)
+                    else
+                        text = string.format("HP: %.0f", hp)
+                    end
+                end
+                bb.Text.Text = text
+            end
+        end
+        for m, bb in pairs(treeHpGui) do
+            if not seen[m] then
+                pcall(function() bb:Destroy() end)
+                treeHpGui[m] = nil
+            end
+        end
+    end
+
+    local function setTreeHp(state)
+        treeHpOn = state == true
+        if treeHpOn then
+            if not treeHpConn then
+                treeHpAcc = 0
+                treeHpConn = RunService.Heartbeat:Connect(function(dt)
+                    treeHpAcc += dt
+                    if treeHpAcc < 0.5 then return end
+                    treeHpAcc = 0
+                    pcall(treeHpStep)
+                end)
+            end
+        else
+            if treeHpConn then
+                treeHpConn:Disconnect()
+                treeHpConn = nil
+            end
+            for m, bb in pairs(treeHpGui) do
+                pcall(function() bb:Destroy() end)
+                treeHpGui[m] = nil
+            end
+        end
+    end
+
+    treeAuraStop = function()
+        setTreeAura(false)
+        setTreeHp(false)
+    end
+
+    safeCall(Tabs.Main, "Section", { Title = "Tree Aura" })
+    safeCall(Tabs.Main, "Toggle", {
+        Title = "Tree Aura",
+        Default = false,
+        Callback = function(state)
+            setTreeAura(state == true)
+        end
+    })
+    safeCall(Tabs.Main, "Slider", {
+        Title = "Phạm vi Tree Aura",
+        Value = { Min = 0, Max = 150, Default = TreeAuraCfg.Radius },
+        Step = 1,
+        Callback = function(val)
+            TreeAuraCfg.Radius = math.clamp(tonumber(val) or TreeAuraCfg.Radius, 0, 150)
+        end
+    })
+    safeCall(Tabs.Main, "Toggle", {
+        Title = "Hiện HP Tree",
+        Default = false,
+        Callback = function(state)
+            setTreeHp(state == true)
+        end
+    })
+end
+
 safeCall(Tabs.TeleFarm, "Section", { Title = "Tele Farm Lửa" })
 safeCall(Tabs.TeleFarm, "Toggle", {
     Title = "Tele Farm Lửa",
@@ -2321,6 +2514,7 @@ local function turnOffAllFeaturesOnExit()
 
     modFeatureStopAll()
     setKhoQua(false)
+    treeAuraStop()
     for k in pairs(EspCfg) do EspCfg[k] = false end
     espUpdateConn()
     for flagName, _ in pairs(KhacState.Flags) do
