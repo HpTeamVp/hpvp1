@@ -1954,6 +1954,7 @@ local KHO_QUA_ITEMS = {
     ["Chicken"] = true,
     ["Fillet"] = true,
     ["Steak"] = true,
+    ["Coconut"] = true,
 }
 local khoQuaOn = false
 local khoQuaRunning = false
