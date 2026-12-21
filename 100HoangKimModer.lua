@@ -1901,6 +1901,74 @@ do
     })
 end
 
+local freeFallStop = function() end
+
+do
+    local freeFallOn = false
+    local freeFallConn = nil
+    local freeFallAcc = 0
+    local freeFallOrig = setmetatable({}, { __mode = "k" })
+
+    local function freeFallApply()
+        local debris = Workspace:FindFirstChild("_Debris")
+        local npcFolder = debris and debris:FindFirstChild("NPCs")
+        if not npcFolder then return end
+        for _, part in ipairs(npcFolder:GetDescendants()) do
+            if part:IsA("BasePart") then
+                if freeFallOrig[part] == nil then
+                    freeFallOrig[part] = part.CanCollide
+                end
+                if part.CanCollide then
+                    part.CanCollide = false
+                end
+            end
+        end
+    end
+
+    local function freeFallRestore()
+        for part, v in pairs(freeFallOrig) do
+            if part.Parent then
+                part.CanCollide = v
+            end
+        end
+        table.clear(freeFallOrig)
+    end
+
+    local function setFreeFall(state)
+        freeFallOn = state == true
+        if freeFallOn then
+            if not freeFallConn then
+                freeFallAcc = 0
+                freeFallConn = RunService.Heartbeat:Connect(function(dt)
+                    freeFallAcc += dt
+                    if freeFallAcc < 0.2 then return end
+                    freeFallAcc = 0
+                    pcall(freeFallApply)
+                end)
+            end
+        else
+            if freeFallConn then
+                freeFallConn:Disconnect()
+                freeFallConn = nil
+            end
+            pcall(freeFallRestore)
+        end
+    end
+
+    freeFallStop = function()
+        setFreeFall(false)
+    end
+
+    safeCall(Tabs.Main, "Section", { Title = "Freefall Monster" })
+    safeCall(Tabs.Main, "Toggle", {
+        Title = "Freefall Monster",
+        Default = false,
+        Callback = function(state)
+            setFreeFall(state == true)
+        end
+    })
+end
+
 safeCall(Tabs.TeleFarm, "Section", { Title = "Tele Farm Lửa" })
 safeCall(Tabs.TeleFarm, "Toggle", {
     Title = "Tele Farm Lửa",
@@ -2515,6 +2583,7 @@ local function turnOffAllFeaturesOnExit()
     modFeatureStopAll()
     setKhoQua(false)
     treeAuraStop()
+    freeFallStop()
     for k in pairs(EspCfg) do EspCfg[k] = false end
     espUpdateConn()
     for flagName, _ in pairs(KhacState.Flags) do
