@@ -1493,6 +1493,16 @@ local function teleFarmNenGetTargetCF()
     return teleFarmGetCFrame(partTarget)
 end
 
+local function teleFarmNenAtTarget(item)
+    local targetCF = teleFarmNenGetTargetCF()
+    if not targetCF then
+        return teleFarmNenDone[item] == true
+    end
+    local itemCF = teleFarmGetCFrame(item)
+    if not itemCF then return false end
+    return (itemCF.Position - targetCF.Position).Magnitude < 20
+end
+
 local function teleFarmNenStep()
     local hrp = teleFarmGetHrp()
     if not hrp then return end
@@ -1505,7 +1515,7 @@ local function teleFarmNenStep()
     local origin = hrp.Position
     for _, item in ipairs(carryables:GetChildren()) do
         if not teleFarmNenOn then break end
-        if teleFarmNenMatch(item.Name) and not teleFarmNenDone[item] then
+        if teleFarmNenMatch(item.Name) and not teleFarmNenAtTarget(item) then
             local itemCF = teleFarmGetCFrame(item)
             if itemCF and (itemCF.Position - (teleFarmGetHrp() or hrp).Position).Magnitude <= TeleFarmNenCfg.Range then
                 teleFarmTo(itemCF)
@@ -1516,8 +1526,10 @@ local function teleFarmNenStep()
                 end)
                 task.wait(TeleFarmNenCfg.Delay)
 
-                teleFarmNenDone[item] = true
                 local targetCF = teleFarmNenGetTargetCF()
+                if not targetCF then
+                    teleFarmNenDone[item] = true
+                end
                 if targetCF then
                     teleFarmTo(targetCF)
                 end
