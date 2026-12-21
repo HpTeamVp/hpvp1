@@ -241,6 +241,7 @@ local function makeFreeDraggable(guiObject, onFinishDrag)
     local dragging = false
     local moved = false
     local activeInput = nil
+    local dragEndConn = nil
     local dragStart = Vector2.zero
     local startPos = UDim2.new()
 
@@ -252,8 +253,10 @@ local function makeFreeDraggable(guiObject, onFinishDrag)
             dragStart = input.Position
             startPos = guiObject.Position
 
-            input.Changed:Connect(function()
+            if dragEndConn then dragEndConn:Disconnect() end
+            dragEndConn = input.Changed:Connect(function()
                 if input.UserInputState == Enum.UserInputState.End then
+                    if dragEndConn then dragEndConn:Disconnect() dragEndConn = nil end
                     local wasMoved = moved
                     dragging = false
                     moved = false
@@ -357,7 +360,8 @@ local function registerFloatingFeature(opts)
     end)
 
     local function clampBtnInsideViewport()
-        local vp = Camera and Camera.ViewportSize
+        local cam0 = Workspace.CurrentCamera
+            local vp = cam0 and cam0.ViewportSize
         if vp and vp.X > 0 and vp.Y > 0 then
             local maxX = math.max(8, vp.X - btn.Size.X.Offset - 8)
             local maxY = math.max(8, vp.Y - btn.Size.Y.Offset - 8)
@@ -618,7 +622,7 @@ local function khacFlight(flag, mode)
 			if mode == "air" then
 				vy = inp * sp
 			elseif mode == "dron" then
-				if inp ~= 0 then KhacState:SetCfg("DroneHeight", KhacState.Cfg.DroneHeight + inp * 6 * dt) end
+				if inp ~= 0 then KhacState.Cfg.DroneHeight = khacClamp(KhacState.Cfg.DroneHeight + inp * 6 * dt, 1, 100) end
 				local g = khacGroundY(r)
 				local ty
 				if g then
@@ -848,7 +852,7 @@ function KhacTab:Init(root)
 
 			if o:IsA("ParticleEmitter") or o:IsA("Trail") or o:IsA("Beam") or o:IsA("Smoke")
 				or o:IsA("Fire") or o:IsA("Sparkles") or o:IsA("PostEffect")
-				or o:IsA("Explosion") or o:IsA("Highlight") then
+				or o:IsA("Explosion") then
 				if o.Enabled then
 					recordProp(o, "Enabled", true)
 					o.Enabled = false
@@ -859,9 +863,10 @@ function KhacTab:Init(root)
 							recordProp(o, "Rate", o.Rate)
 							o.Rate = 0
 						end
+						recordProp(o, "Lifetime", o.Lifetime)
 						o.Lifetime = NumberRange.new(0.01, 0.01)
-					elseif o:IsA("Trail") or o:IsA("Beam") then
-						o.Lifetime = NumberRange.new(0.01, 0.01)
+					elseif o:IsA("Trail") then recordProp(o, "Lifetime", o.Lifetime); o.Lifetime = 0.01 elseif o:IsA("Beam") then
+						local _ = o
 					end
 				end)
 			elseif o:IsA("PointLight") or o:IsA("SpotLight") or o:IsA("SurfaceLight") then
@@ -870,7 +875,7 @@ function KhacTab:Init(root)
 					o.Enabled = false
 				end
 				pcall(function()
-					o.Shadows = false
+					if o.Shadows then recordProp(o, "Shadows", true) end; o.Shadows = false
 				end)
 			elseif o:IsA("Decal") or o:IsA("Texture") then
 				if o.Transparency ~= 1 then
@@ -879,7 +884,7 @@ function KhacTab:Init(root)
 				end
 			elseif o:IsA("SurfaceAppearance") then
 				pcall(function()
-					o:Destroy()
+					local _ = o
 				end)
 			elseif o:IsA("BillboardGui") or o:IsA("SurfaceGui") then
 				if o.Enabled then
@@ -1097,8 +1102,8 @@ function KhacTab:Init(root)
 				if part.Parent then part.CanTouch = v end
 			end
 		end
-		local _, _, h0 = khacMe()
-		local last = h0 and h0.Health
+		
+		
 
 		m:Add(RunService.Heartbeat:Connect(function()
 			local _, hrp, h = khacMe()
@@ -1115,7 +1120,7 @@ function KhacTab:Init(root)
 				walls[i].CFrame = CFrame.new(pos + d[1])
 			end
 			if h then
-				if last and h.Health < last then h.Health = last else last = h.Health end
+				
 			end
 		end))
 
@@ -1398,7 +1403,7 @@ local function killAuraStep()
     local debris = Workspace:FindFirstChild("_Debris")
     local npcs = debris and debris:FindFirstChild("NPCs")
     if not (remote and remote:IsA("RemoteEvent") and npcs) then return end
-    local maxHits = killAuraMultiOn and killAuraMaxTargets or math.huge
+    local maxHits = killAuraMultiOn and killAuraMaxTargets or 1
     local candidates = {}
     for _, mob in ipairs(npcs:GetChildren()) do
         if mob:IsA("Model") then
@@ -1506,7 +1511,7 @@ local function teleFarmStep()
         if not teleFarmOn then break end
         if TELE_FARM_ITEMS[item.Name] then
             local itemCF = teleFarmGetCFrame(item)
-            if itemCF and (itemCF.Position - origin).Magnitude <= TeleFarmCfg.Range then
+            if itemCF and (itemCF.Position - (teleFarmGetHrp() or hrp).Position).Magnitude <= TeleFarmCfg.Range then
                 teleFarmTo(itemCF)
                 task.wait(TeleFarmCfg.Delay)
                 local args = { item }
@@ -1596,7 +1601,7 @@ local function teleFarmNenStep()
         if not teleFarmNenOn then break end
         if teleFarmNenMatch(item.Name) and not teleFarmNenDone[item] then
             local itemCF = teleFarmGetCFrame(item)
-            if itemCF and (itemCF.Position - origin).Magnitude <= TeleFarmNenCfg.Range then
+            if itemCF and (itemCF.Position - (teleFarmGetHrp() or hrp).Position).Magnitude <= TeleFarmNenCfg.Range then
                 teleFarmTo(itemCF)
                 task.wait(TeleFarmNenCfg.Delay)
                 local args = { item }
@@ -1745,6 +1750,8 @@ local KHO_QUA_ITEMS = {
     ["Watermelon"] = true,
     ["Meat"] = true,
     ["Chicken Fillet"] = true,
+    ["Chicken"] = true,
+    ["Fillet"] = true,
     ["Steak"] = true,
 }
 local khoQuaOn = false
@@ -2017,7 +2024,7 @@ local function espStep()
 
     local alive = {}
     if cam and myRoot and npcFolder then
-        for _, model in ipairs(npcFolder:GetChildren()) do
+        for _, model in ipairs(npcFolder:GetDescendants()) do if not (model:IsA("Model") and (model.Parent == npcFolder or model:FindFirstChildOfClass("Humanoid"))) then continue end
             if model:IsA("Model") then
                 local root = espGetRoot(model)
                 if root then
@@ -2313,6 +2320,9 @@ local function turnOffAllFeaturesOnExit()
     isShuttingDownMenu = true
 
     modFeatureStopAll()
+    setKhoQua(false)
+    for k in pairs(EspCfg) do EspCfg[k] = false end
+    espUpdateConn()
     for flagName, _ in pairs(KhacState.Flags) do
         if KhacState.Flags[flagName] then
             KhacState:Set(flagName, false)
@@ -2332,13 +2342,13 @@ local function hookMenuExitSignal()
 
     pcall(function()
         if Window.OnDestroy and type(Window.OnDestroy.Connect) == "function" then
-            Window.OnDestroy:Connect(turnOffAllFeaturesOnExit)
+            Window.OnDestroy:Connect(function() turnOffAllFeaturesOnExit() end)
         end
     end)
 
     pcall(function()
         if Window.Destroyed and type(Window.Destroyed.Connect) == "function" then
-            Window.Destroyed:Connect(turnOffAllFeaturesOnExit)
+            Window.Destroyed:Connect(function() turnOffAllFeaturesOnExit() end)
         end
     end)
 
@@ -2500,6 +2510,12 @@ BtnDownAlt.MouseButton1Click:Connect(function()
     refreshFlyAirHud()
 end)
 
+UIS.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        KhacMove.btnUp = false
+        KhacMove.btnDown = false
+    end
+end)
 KhacState:Bind("FlyAir", function()
     refreshFlyAirHud()
 end)
@@ -2508,7 +2524,7 @@ refreshFlyAirHud()
 RunService.Heartbeat:Connect(function(dt)
     if isShuttingDownMenu then return end
     refreshFlyAirHud()
-    local v = KhacMove:Vert()
+    local v = 0 -- E/Q đã xử lý trong khacFlight (FlyAir), tránh di chuyển 2 lần
     if v ~= 0 and KhacState:Get("FlyAir") then
         local _, hrp, hum = khacMe()
         if hrp and hum and hum.Health > 0 then
