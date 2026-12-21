@@ -1709,6 +1709,8 @@ safeCall(Tabs.Main, "Slider", {
 })
 
 local treeAuraStop = function() end
+local treeAuraApi = { get = function() return false end, set = function() end }
+local treeHpApi = { get = function() return false end, set = function() end }
 
 do
     local TreeAuraCfg = { Radius = 100, Interval = 0.2 }
@@ -1876,12 +1878,17 @@ do
         setTreeHp(false)
     end
 
+    treeAuraApi.get = function() return treeAuraOn end
+    treeAuraApi.set = setTreeAura
+    treeHpApi.get = function() return treeHpOn end
+    treeHpApi.set = setTreeHp
     safeCall(Tabs.Main, "Section", { Title = "Tree Aura" })
     safeCall(Tabs.Main, "Toggle", {
         Title = "Tree Aura",
         Default = false,
         Callback = function(state)
             setTreeAura(state == true)
+            refreshAllFloatingButtons()
         end
     })
     safeCall(Tabs.Main, "Slider", {
@@ -1897,74 +1904,7 @@ do
         Default = false,
         Callback = function(state)
             setTreeHp(state == true)
-        end
-    })
-end
-
-local freeFallStop = function() end
-
-do
-    local freeFallOn = false
-    local freeFallConn = nil
-    local freeFallAcc = 0
-    local freeFallOrig = setmetatable({}, { __mode = "k" })
-
-    local function freeFallApply()
-        local debris = Workspace:FindFirstChild("_Debris")
-        local npcFolder = debris and debris:FindFirstChild("NPCs")
-        if not npcFolder then return end
-        for _, part in ipairs(npcFolder:GetDescendants()) do
-            if part:IsA("BasePart") then
-                if freeFallOrig[part] == nil then
-                    freeFallOrig[part] = part.CanCollide
-                end
-                if part.CanCollide then
-                    part.CanCollide = false
-                end
-            end
-        end
-    end
-
-    local function freeFallRestore()
-        for part, v in pairs(freeFallOrig) do
-            if part.Parent then
-                part.CanCollide = v
-            end
-        end
-        table.clear(freeFallOrig)
-    end
-
-    local function setFreeFall(state)
-        freeFallOn = state == true
-        if freeFallOn then
-            if not freeFallConn then
-                freeFallAcc = 0
-                freeFallConn = RunService.Heartbeat:Connect(function(dt)
-                    freeFallAcc += dt
-                    if freeFallAcc < 0.2 then return end
-                    freeFallAcc = 0
-                    pcall(freeFallApply)
-                end)
-            end
-        else
-            if freeFallConn then
-                freeFallConn:Disconnect()
-                freeFallConn = nil
-            end
-            pcall(freeFallRestore)
-        end
-    end
-
-    freeFallStop = function()
-        setFreeFall(false)
-    end
-
-    safeCall(Tabs.Main, "Section", { Title = "Freefall Monster" })
-    safeCall(Tabs.Main, "Toggle", {
-        Title = "Freefall Monster",
-        Default = false,
-        Callback = function(state)
-            setFreeFall(state == true)
+            refreshAllFloatingButtons()
         end
     })
 end
@@ -2376,6 +2316,20 @@ safeCall(Tabs.Esp, "Toggle", {
 -- =========================================================
 local floatDefinitions = {
     {
+        id = "TreeAura",
+        label = "Tree Aura",
+        defaultPos = UDim2.fromOffset(890, 320),
+        getState = function() return treeAuraApi.get() end,
+        setState = function(state) treeAuraApi.set(state == true); refreshAllFloatingButtons() end
+    },
+    {
+        id = "TreeHp",
+        label = "Hiện HP Tree",
+        defaultPos = UDim2.fromOffset(890, 370),
+        getState = function() return treeHpApi.get() end,
+        setState = function(state) treeHpApi.set(state == true); refreshAllFloatingButtons() end
+    },
+    {
         id = "PlayerBarrier",
         label = "Player Barrier",
         defaultPos = UDim2.fromOffset(620, 20),
@@ -2583,7 +2537,6 @@ local function turnOffAllFeaturesOnExit()
     modFeatureStopAll()
     setKhoQua(false)
     treeAuraStop()
-    freeFallStop()
     for k in pairs(EspCfg) do EspCfg[k] = false end
     espUpdateConn()
     for flagName, _ in pairs(KhacState.Flags) do
