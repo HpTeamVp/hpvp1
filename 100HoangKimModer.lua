@@ -2624,12 +2624,6 @@ BtnDownAlt.MouseButton1Click:Connect(function()
     refreshFlyAirHud()
 end)
 
-UIS.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        KhacMove.btnUp = false
-        KhacMove.btnDown = false
-    end
-end)
 KhacState:Bind("FlyAir", function()
     refreshFlyAirHud()
 end)
