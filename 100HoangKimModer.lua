@@ -620,7 +620,7 @@ local function khacFlight(flag, mode)
 			local dir = h.MoveDirection
 			local vy = 0
 			if mode == "air" then
-				vy = inp * math.min(sp, 15)
+				vy = inp * math.min(sp, 30)
 			elseif mode == "dron" then
 				if inp ~= 0 then KhacState.Cfg.DroneHeight = khacClamp(KhacState.Cfg.DroneHeight + inp * 6 * dt, 1, 100) end
 				local g = khacGroundY(r)
