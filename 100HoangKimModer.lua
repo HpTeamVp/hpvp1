@@ -620,7 +620,7 @@ local function khacFlight(flag, mode)
 			local dir = h.MoveDirection
 			local vy = 0
 			if mode == "air" then
-				vy = inp * sp
+				vy = inp * math.min(sp, 15)
 			elseif mode == "dron" then
 				if inp ~= 0 then KhacState.Cfg.DroneHeight = khacClamp(KhacState.Cfg.DroneHeight + inp * 6 * dt, 1, 100) end
 				local g = khacGroundY(r)
@@ -662,9 +662,7 @@ function KhacTab:Init(root)
 	end))
 
 	khacFlight("FlyAir", "air")
-	khacFlight("FlyDron", "dron")
-	khacFlight("FlyDown", "down")
-
+		
 	khacFeature("NoClip", function(m)
 		KhacNoClip:Set("User", true)
 		m:Add(function() KhacNoClip:Set("User", false) end)
@@ -1084,97 +1082,11 @@ function KhacTab:Init(root)
 		end)
 	end)
 
-	khacFeature("PlayerBarrier", function(m)
-		local folder = m:Add(khacNew("Folder", { Name = "DbgBarrier" }, Workspace))
-		local walls = {}
-		for i = 1, 6 do
-			walls[i] = khacNew("Part", {
-				Anchored = true, CanCollide = true, CanQuery = false, CanTouch = false,
-				CastShadow = false, Transparency = 1, Size = Vector3.one,
-			}, folder)
-		end
-		local touchSnap = {}
-		local function restoreModel(model)
-			local sn = touchSnap[model]
-			if not sn then return end
-			touchSnap[model] = nil
-			for part, v in pairs(sn) do
-				if part.Parent then part.CanTouch = v end
-			end
-		end
-		
-		
-
-		m:Add(RunService.Heartbeat:Connect(function()
-			local _, hrp, h = khacMe()
-			if not hrp then return end
-			local sz, t, pos = KhacState.Cfg.BarrierSize, 1, hrp.Position
-			local o = sz / 2
-			local defs = {
-				{ Vector3.new(o, 0, 0), Vector3.new(t, sz, sz) }, { Vector3.new(-o, 0, 0), Vector3.new(t, sz, sz) },
-				{ Vector3.new(0, o, 0), Vector3.new(sz, t, sz) }, { Vector3.new(0, -o, 0), Vector3.new(sz, t, sz) },
-				{ Vector3.new(0, 0, o), Vector3.new(sz, sz, t) }, { Vector3.new(0, 0, -o), Vector3.new(sz, sz, t) },
-			}
-			for i, d in ipairs(defs) do
-				walls[i].Size = d[2]
-				walls[i].CFrame = CFrame.new(pos + d[1])
-			end
-			if h then
-				
-			end
-		end))
-
-		local acc = 0
-		m:Add(RunService.Heartbeat:Connect(function(dt)
-			acc += dt
-			if acc < 0.3 then return end
-			acc = 0
-			local near, mobs = {}, {}
-			local _, hrp = khacMe()
-			local charsFolder = Workspace:FindFirstChild("Characters")
-			if hrp and charsFolder then
-				for _, model in ipairs(charsFolder:GetChildren()) do
-					if model:IsA("Model") and model ~= LocalPlayer.Character then
-						local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
-						if root and root:IsA("BasePart") then
-							local dist = (root.Position - hrp.Position).Magnitude
-							if dist <= KhacState.Cfg.BarrierSize + 15 then
-								local entry = { model = model, dist = dist }
-								near[model] = true
-								mobs[#mobs + 1] = entry
-								if not touchSnap[model] then
-									local sn = {}
-									for _, part in ipairs(model:GetDescendants()) do
-										if part:IsA("BasePart") then
-											sn[part] = part.CanTouch
-											part.CanTouch = false
-										end
-									end
-									touchSnap[model] = sn
-								end
-							end
-						end
-					end
-				end
-			end
-			for model in pairs(touchSnap) do
-				if not near[model] then restoreModel(model) end
-			end
-			local _, _, h = khacMe()
-			pcall(KhacCombat.BlockDamageHook, h, mobs)
-		end))
-		m:Add(function()
-			for model in pairs(touchSnap) do restoreModel(model) end
-		end)
-	end)
-
-	local khacCharFlags = { "Speed", "FlyAir", "FlyDron", "FlyDown", "NoClip", "JumpingAir", "PlayerBarrier" }
+	local khacCharFlags = { "Speed", "FlyAir", "NoClip", "JumpingAir" }
 	root:Add(LocalPlayer.CharacterAdded:Connect(function(char)
 		KhacNoClip.snap = {}
 		KhacState.Snap.fly_ps_FlyAir = nil
-		KhacState.Snap.fly_ps_FlyDron = nil
-		KhacState.Snap.fly_ps_FlyDown = nil
-		char:WaitForChild("HumanoidRootPart", 10)
+						char:WaitForChild("HumanoidRootPart", 10)
 		char:WaitForChild("Humanoid", 10)
 		task.wait(0.3)
 		for _, f in ipairs(khacCharFlags) do
@@ -1189,13 +1101,7 @@ end
 KhacTab.PageDef = {
 	"Khác",
 	{
-		{ "t", "Player Barrier", "PlayerBarrier" },
-		{ "s", "Barrier - Kích thước", "BarrierSize" },
-		{ "t", "Fly Down", "FlyDown" },
-		{ "s", "Fly Down - Độ sâu", "DownDepth" },
-		{ "t", "Fly Dron", "FlyDron" },
-		{ "s", "Fly Dron - Độ cao", "DroneHeight" },
-		{ "t", "No Clip", "NoClip" },
+														{ "t", "No Clip", "NoClip" },
 		{ "t", "Fly Air", "FlyAir" },
 		{ "s", "Fly Speed", "FlySpeed" },
 		{ "t", "Speed", "Speed" },
@@ -1451,7 +1357,7 @@ end
 -- TELE FARM LỬA (workspace._Carryables: "Wooden Pallete" / "Wooden Plank" -> tele về _Raft)
 -- =========================================================
 local TeleFarmCfg = {
-    Range = 200,
+    Range = 400,
     Delay = 0.14,
     OffsetY = 3,
 }
@@ -1549,7 +1455,7 @@ end
 -- TELE FARM NÉN (workspace._Carryables -> tele về _Decal)
 -- =========================================================
 local TeleFarmNenCfg = {
-    Range = 200,
+    Range = 400,
     Delay = 0.14,
 }
 local TELE_FARM_NEN_ITEMS = {
@@ -2331,27 +2237,6 @@ local floatDefinitions = {
         setState = function(state) treeHpApi.set(state == true); refreshAllFloatingButtons() end
     },
     {
-        id = "PlayerBarrier",
-        label = "Player Barrier",
-        defaultPos = UDim2.fromOffset(620, 20),
-        getState = function() return KhacState:Get("PlayerBarrier") end,
-        setState = function(state) KhacState:Set("PlayerBarrier", state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "FlyDown",
-        label = "Fly Down",
-        defaultPos = UDim2.fromOffset(620, 70),
-        getState = function() return KhacState:Get("FlyDown") end,
-        setState = function(state) KhacState:Set("FlyDown", state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "FlyDron",
-        label = "Fly Dron",
-        defaultPos = UDim2.fromOffset(620, 120),
-        getState = function() return KhacState:Get("FlyDron") end,
-        setState = function(state) KhacState:Set("FlyDron", state == true); refreshAllFloatingButtons() end
-    },
-    {
         id = "NoClip",
         label = "No Clip",
         defaultPos = UDim2.fromOffset(620, 170),
@@ -2656,7 +2541,7 @@ local function refreshFlyAirHud()
     BtnDownAlt.Visible = active
 end
 
-local flyStepSpeed = 32
+local flyStepSpeed = 8
 local function applyInstantFlyVertical(dir)
     if not KhacState:Get("FlyAir") then
         KhacMove.btnUp = false
@@ -2679,7 +2564,7 @@ local function applyInstantFlyVertical(dir)
             bv.Velocity = Vector3.new(bv.Velocity.X, dir * sp, bv.Velocity.Z)
         end
         pcall(function()
-            hrp.CFrame = hrp.CFrame + Vector3.new(0, dir * 0.65, 0)
+            hrp.CFrame = hrp.CFrame + Vector3.new(0, dir * 0.2, 0)
         end)
     end
     refreshFlyAirHud()
@@ -2700,7 +2585,7 @@ BtnUpAlt.MouseButton1Click:Connect(function()
     local _, hrp = khacMe()
     if hrp then
         pcall(function()
-            hrp.CFrame = hrp.CFrame + Vector3.new(0, 1.8, 0)
+            hrp.CFrame = hrp.CFrame + Vector3.new(0, 0.5, 0)
         end)
     end
     refreshFlyAirHud()
@@ -2721,7 +2606,7 @@ BtnDownAlt.MouseButton1Click:Connect(function()
     local _, hrp = khacMe()
     if hrp then
         pcall(function()
-            hrp.CFrame = hrp.CFrame - Vector3.new(0, 1.8, 0)
+            hrp.CFrame = hrp.CFrame - Vector3.new(0, 0.5, 0)
         end)
     end
     refreshFlyAirHud()
