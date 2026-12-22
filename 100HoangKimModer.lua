@@ -1301,11 +1301,23 @@ local killAuraHitCounter = 1
 local killAuraMultiOn = false
 local killAuraMaxTargets = 1
 
+local function killAuraHoldingSpear()
+    local character = LocalPlayer.Character
+    if not character then return false end
+    for _, child in ipairs(character:GetChildren()) do
+        if child:IsA("Tool") and string.find(child.Name, "Spear", 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
 local function killAuraStep()
     local character = LocalPlayer.Character
     local hrp = character and character:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
-    local remote = ReplicatedStorage:FindFirstChild("AxeHit")
+    local remoteName = killAuraHoldingSpear() and "SpearHit" or "AxeHit"
+    local remote = ReplicatedStorage:FindFirstChild(remoteName)
     local debris = Workspace:FindFirstChild("_Debris")
     local npcs = debris and debris:FindFirstChild("NPCs")
     if not (remote and remote:IsA("RemoteEvent") and npcs) then return end
