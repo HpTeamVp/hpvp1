@@ -201,7 +201,6 @@ local Tabs = {
     TeleFarm = safeCreateTab("Tele Farm", "map-pin"),
     Main = safeCreateTab("Main", "star"),
     Esp = safeCreateTab("Esp", "eye"),
-    AutoTrangBi = safeCreateTab("Auto Trang Bị", "shield"),
     Khac = safeCreateTab("Khác", "sliders"),
     OnOff = safeCreateTab("floating", "toggle-right"),
 }
@@ -1837,33 +1836,6 @@ do
         Callback = function(state)
             setTreeHp(state == true)
             refreshAllFloatingButtons()
-        end
-    })
-end
-
-do
-    safeCall(Tabs.AutoTrangBi, "Section", { Title = "Auto Trang Bị" })
-    safeCall(Tabs.AutoTrangBi, "Button", {
-        Title = "Auto Trang Bị Spear",
-        Callback = function()
-            local carryables = Workspace:FindFirstChild("_Carryables")
-            local events = ReplicatedStorage:FindFirstChild("Events")
-            local gameplay = events and events:FindFirstChild("Gameplay")
-            local interact = gameplay and gameplay:FindFirstChild("InteractCarryable")
-            if not (carryables and interact) then
-                warn("[HoangKimModer] Không tìm thấy _Carryables hoặc InteractCarryable")
-                return
-            end
-            if not carryables:FindFirstChild("Spear", true) then
-                warn("[HoangKimModer] Không thấy Spear trong _Carryables")
-                return
-            end
-            local args = {
-                [1] = carryables,
-            }
-            pcall(function()
-                interact:FireServer(table.unpack(args))
-            end)
         end
     })
 end
