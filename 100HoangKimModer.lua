@@ -1477,6 +1477,7 @@ local TELE_FARM_NEN_ITEMS = {
 }
 
 local function teleFarmNenMatch(name)
+    if string.find(name, "Spear", 1, true) then return false end
     for _, keyword in ipairs(TELE_FARM_NEN_ITEMS) do
         if string.find(name, keyword, 1, true) then
             return true
