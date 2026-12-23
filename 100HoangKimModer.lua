@@ -1509,15 +1509,19 @@ local function teleFarmNenGetTargetCF()
     return teleFarmGetCFrame(nenPartTargetCache)
 end
 
-local function teleFarmNenWaitArrive(cf)
+local function teleFarmNenWaitArrive()
     for _ = 1, 30 do
+        local cf = teleFarmNenGetTargetCF()
         local hrp = teleFarmGetHrp()
-        if not hrp or (hrp.Position - cf.Position).Magnitude < 8 then return end
+        if not (cf and hrp) then return end
+        if (hrp.Position - cf.Position).Magnitude < 8 then return end
+        teleFarmTo(cf)
         task.wait(0.05)
     end
 end
 
-local function teleFarmNenAtTarget(item, targetCF)
+local function teleFarmNenAtTarget(item)
+    local targetCF = teleFarmNenGetTargetCF()
     if not targetCF then
         return teleFarmNenDone[item] == true
     end
@@ -1536,10 +1540,9 @@ local function teleFarmNenStep()
     if not (pickRemote and dropRemote) then return end
 
     local origin = hrp.Position
-    local nenTargetCF = teleFarmNenGetTargetCF()
     for _, item in ipairs(carryables:GetChildren()) do
         if not teleFarmNenOn then break end
-        if teleFarmNenMatch(item.Name) and not teleFarmNenAtTarget(item, nenTargetCF) then
+        if teleFarmNenMatch(item.Name) and not teleFarmNenAtTarget(item) then
             local itemCF = teleFarmGetCFrame(item)
             if itemCF and (itemCF.Position - (teleFarmGetHrp() or hrp).Position).Magnitude <= TeleFarmNenCfg.Range then
                 teleFarmTo(itemCF)
@@ -1550,13 +1553,13 @@ local function teleFarmNenStep()
                 end)
                 task.wait(TeleFarmNenCfg.Delay)
 
-                local targetCF = nenTargetCF
+                local targetCF = teleFarmNenGetTargetCF()
                 if not targetCF then
                     teleFarmNenDone[item] = true
                 end
                 if targetCF then
                     teleFarmTo(targetCF)
-                    teleFarmNenWaitArrive(targetCF)
+                    teleFarmNenWaitArrive()
                 end
                 task.wait(TeleFarmNenCfg.Delay)
                 pcall(function()
