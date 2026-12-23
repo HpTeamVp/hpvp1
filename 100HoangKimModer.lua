@@ -1501,13 +1501,15 @@ local teleFarmNenOn = false
 local teleFarmNenRunning = false
 local teleFarmNenDone = setmetatable({}, { __mode = "k" })
 
+local nenPartTargetCache = nil
 local function teleFarmNenGetTargetCF()
-    local partTarget = Workspace:FindFirstChild("PartTarget", true)
-    return teleFarmGetCFrame(partTarget)
+    if not (nenPartTargetCache and nenPartTargetCache.Parent) then
+        nenPartTargetCache = Workspace:FindFirstChild("PartTarget", true)
+    end
+    return teleFarmGetCFrame(nenPartTargetCache)
 end
 
-local function teleFarmNenAtTarget(item)
-    local targetCF = teleFarmNenGetTargetCF()
+local function teleFarmNenAtTarget(item, targetCF)
     if not targetCF then
         return teleFarmNenDone[item] == true
     end
@@ -1526,9 +1528,10 @@ local function teleFarmNenStep()
     if not (pickRemote and dropRemote) then return end
 
     local origin = hrp.Position
+    local nenTargetCF = teleFarmNenGetTargetCF()
     for _, item in ipairs(carryables:GetChildren()) do
         if not teleFarmNenOn then break end
-        if teleFarmNenMatch(item.Name) and not teleFarmNenAtTarget(item) then
+        if teleFarmNenMatch(item.Name) and not teleFarmNenAtTarget(item, nenTargetCF) then
             local itemCF = teleFarmGetCFrame(item)
             if itemCF and (itemCF.Position - (teleFarmGetHrp() or hrp).Position).Magnitude <= TeleFarmNenCfg.Range then
                 teleFarmTo(itemCF)
@@ -1539,7 +1542,7 @@ local function teleFarmNenStep()
                 end)
                 task.wait(TeleFarmNenCfg.Delay)
 
-                local targetCF = teleFarmNenGetTargetCF()
+                local targetCF = nenTargetCF
                 if not targetCF then
                     teleFarmNenDone[item] = true
                 end
