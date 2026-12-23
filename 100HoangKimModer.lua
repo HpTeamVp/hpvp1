@@ -1115,6 +1115,8 @@ KhacTab.PageDef = {
 local khacRootMaid = KhacMaid.new()
 KhacTab:Init(khacRootMaid)
 
+KhacState:Set("Speed", true) -- bật sẵn khi chạy script
+
 safeCall(Tabs.Khac, "Section", { Title = "Tiện Ích & Di Chuyển (Độc Lập)" })
 
 for _, item in ipairs(KhacTab.PageDef[2]) do
