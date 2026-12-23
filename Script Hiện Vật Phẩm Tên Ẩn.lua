@@ -3,29 +3,60 @@ local Workspace = game:GetService("Workspace")
 
 local LocalPlayer = Players.LocalPlayer
 local MAX_LABELS = 5
-local UPDATE_INTERVAL = 0.5
+local UPDATE_INTERVAL = 1
 
-local labels = {} -- [item] = BillboardGui
-
-local function getAnchor(item)
-    if item:IsA("BasePart") then
-        return item
-    end
-    if item:IsA("Model") then
-        return item.PrimaryPart or item:FindFirstChildWhichIsA("BasePart", true)
-    end
-    return nil
-end
+local labels = {} -- [obj] = BillboardGui
 
 local function getHrp()
     local char = LocalPlayer.Character
     return char and char:FindFirstChild("HumanoidRootPart")
 end
 
+local function isExcluded(obj)
+    if obj == LocalPlayer.Character or obj:IsDescendantOf(LocalPlayer.Character or Workspace) and LocalPlayer.Character then
+        return true
+    end
+    if obj:IsA("Terrain") then return true end
+    return false
+end
+
+local function keyMatches(key)
+    local k = string.lower(key)
+    return string.find(k, "name", 1, true) ~= nil or string.find(k, "id", 1, true) ~= nil
+end
+
+-- Lấy các giá trị "tên ẩn" và "ID ẩn" của một đối tượng
+local function getHiddenInfo(obj)
+    local parts = {}
+
+    for key, value in pairs(obj:GetAttributes()) do
+        if keyMatches(key) then
+            table.insert(parts, key .. "=" .. tostring(value))
+        end
+    end
+
+    for _, child in ipairs(obj:GetChildren()) do
+        if (child:IsA("StringValue") or child:IsA("IntValue") or child:IsA("NumberValue")) and keyMatches(child.Name) then
+            table.insert(parts, child.Name .. "=" .. tostring(child.Value))
+        end
+    end
+
+    if #parts == 0 then return nil end
+    return table.concat(parts, " | ")
+end
+
+local function getAnchor(obj)
+    if obj:IsA("BasePart") then return obj end
+    if obj:IsA("Model") then
+        return obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
+    end
+    return nil
+end
+
 local function makeLabel(anchor)
     local bb = Instance.new("BillboardGui")
-    bb.Name = "ItemNameTag"
-    bb.Size = UDim2.fromOffset(160, 30)
+    bb.Name = "HiddenInfoTag"
+    bb.Size = UDim2.fromOffset(220, 30)
     bb.StudsOffset = Vector3.new(0, 2, 0)
     bb.AlwaysOnTop = true
     bb.Adornee = anchor
@@ -36,7 +67,7 @@ local function makeLabel(anchor)
     lbl.BackgroundTransparency = 1
     lbl.Size = UDim2.fromScale(1, 1)
     lbl.Font = Enum.Font.GothamBold
-    lbl.TextSize = 14
+    lbl.TextSize = 13
     lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
     lbl.TextStrokeTransparency = 0
     lbl.Parent = bb
@@ -44,27 +75,18 @@ local function makeLabel(anchor)
     return bb
 end
 
-local function collectItems()
-    local list = {}
-    local carryables = Workspace:FindFirstChild("_Carryables")
-    if not carryables then return list end
-    for _, obj in ipairs(carryables:GetDescendants()) do
-        if obj:IsA("Model") or (obj:IsA("BasePart") and obj.Parent == carryables) then
-            table.insert(list, obj)
-        end
-    end
-    return list
-end
-
 local function update()
     local hrp = getHrp()
     local ranked = {}
 
-    for _, item in ipairs(collectItems()) do
-        local anchor = getAnchor(item)
-        if anchor then
-            local d = hrp and (anchor.Position - hrp.Position).Magnitude or 0
-            table.insert(ranked, { item = item, anchor = anchor, d = d })
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if (obj:IsA("Model") or obj:IsA("BasePart")) and not isExcluded(obj) then
+            local info = getHiddenInfo(obj)
+            local anchor = info and getAnchor(obj)
+            if anchor then
+                local d = hrp and (anchor.Position - hrp.Position).Magnitude or math.huge
+                table.insert(ranked, { obj = obj, anchor = anchor, info = info, d = d })
+            end
         end
     end
 
@@ -73,23 +95,23 @@ local function update()
     local keep = {}
     for i = 1, math.min(MAX_LABELS, #ranked) do
         local r = ranked[i]
-        keep[r.item] = true
+        keep[r.obj] = true
 
-        local bb = labels[r.item]
+        local bb = labels[r.obj]
         if not (bb and bb.Parent) then
             bb = makeLabel(r.anchor)
-            labels[r.item] = bb
+            labels[r.obj] = bb
         elseif bb.Adornee ~= r.anchor then
             bb.Adornee = r.anchor
             bb.Parent = r.anchor
         end
-        bb.Text.Text = r.item.Name
+        bb.Text.Text = r.info
     end
 
-    for item, bb in pairs(labels) do
-        if not keep[item] or not item.Parent then
+    for obj, bb in pairs(labels) do
+        if not keep[obj] or not obj:IsDescendantOf(Workspace) then
             bb:Destroy()
-            labels[item] = nil
+            labels[obj] = nil
         end
     end
 end
