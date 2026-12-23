@@ -3,29 +3,16 @@ local Workspace = game:GetService("Workspace")
 
 local LocalPlayer = Players.LocalPlayer
 local MAX_LABELS = 5
-local UPDATE_INTERVAL = 1
+local UPDATE_INTERVAL = 2
 
-local labels = {} -- [obj] = BillboardGui
-
-local function getHrp()
-    local char = LocalPlayer.Character
-    return char and char:FindFirstChild("HumanoidRootPart")
-end
-
-local function isExcluded(obj)
-    if obj == LocalPlayer.Character or obj:IsDescendantOf(LocalPlayer.Character or Workspace) and LocalPlayer.Character then
-        return true
-    end
-    if obj:IsA("Terrain") then return true end
-    return false
-end
+local labels = {}   -- [obj] = BillboardGui
+local printed = {}  -- [obj] = true, để không in lặp lại
 
 local function keyMatches(key)
     local k = string.lower(key)
     return string.find(k, "name", 1, true) ~= nil or string.find(k, "id", 1, true) ~= nil
 end
 
--- Lấy các giá trị "tên ẩn" và "ID ẩn" của một đối tượng
 local function getHiddenInfo(obj)
     local parts = {}
 
@@ -53,10 +40,18 @@ local function getAnchor(obj)
     return nil
 end
 
+local function isSkipped(obj)
+    if obj:IsA("Terrain") then return true end
+    local char = LocalPlayer.Character
+    if char and (obj == char or obj:IsDescendantOf(char)) then return true end
+    if obj:IsDescendantOf(LocalPlayer) then return true end
+    return false
+end
+
 local function makeLabel(anchor)
     local bb = Instance.new("BillboardGui")
     bb.Name = "HiddenInfoTag"
-    bb.Size = UDim2.fromOffset(220, 30)
+    bb.Size = UDim2.fromOffset(240, 30)
     bb.StudsOffset = Vector3.new(0, 2, 0)
     bb.AlwaysOnTop = true
     bb.Adornee = anchor
@@ -76,16 +71,21 @@ local function makeLabel(anchor)
 end
 
 local function update()
-    local hrp = getHrp()
+    local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
     local ranked = {}
 
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if (obj:IsA("Model") or obj:IsA("BasePart")) and not isExcluded(obj) then
+    for _, obj in ipairs(game:GetDescendants()) do
+        if not isSkipped(obj) then
             local info = getHiddenInfo(obj)
-            local anchor = info and getAnchor(obj)
-            if anchor then
-                local d = hrp and (anchor.Position - hrp.Position).Magnitude or math.huge
-                table.insert(ranked, { obj = obj, anchor = anchor, info = info, d = d })
+            if info then
+                local anchor = getAnchor(obj)
+                if anchor and anchor:IsDescendantOf(Workspace) then
+                    local d = hrp and (anchor.Position - hrp.Position).Magnitude or math.huge
+                    table.insert(ranked, { obj = obj, anchor = anchor, info = info, d = d })
+                elseif not anchor and not printed[obj] then
+                    printed[obj] = true
+                    print("[HiddenInfo] " .. obj:GetFullName() .. " -> " .. info)
+                end
             end
         end
     end
@@ -109,7 +109,7 @@ local function update()
     end
 
     for obj, bb in pairs(labels) do
-        if not keep[obj] or not obj:IsDescendantOf(Workspace) then
+        if not keep[obj] or not obj:IsDescendantOf(game) then
             bb:Destroy()
             labels[obj] = nil
         end
