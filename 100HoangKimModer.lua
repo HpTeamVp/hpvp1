@@ -1958,6 +1958,76 @@ safeCall(Tabs.TeleFarm, "Slider", {
     end
 })
 
+local autoFruitStop = function() end
+
+do
+    local FRUIT_NAMES = { "Mushroom", "Blueberry", "Watermelon" }
+    local FRUIT_SET = {}
+    for _, n in ipairs(FRUIT_NAMES) do FRUIT_SET[n] = true end
+    local autoFruitOn = false
+    local autoFruitRunning = false
+    local AutoFruitCfg = { Range = 50 }
+
+    local function autoFruitHasFruit(carryables)
+        for _, obj in ipairs(carryables:GetChildren()) do
+            if FRUIT_SET[obj.Name] then
+                local cf = teleFarmGetCFrame(obj)
+                local hrp = teleFarmGetHrp()
+                if cf and hrp and (cf.Position - hrp.Position).Magnitude <= AutoFruitCfg.Range then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
+    local function setAutoFruit(state)
+        autoFruitOn = state == true
+        if autoFruitOn and not autoFruitRunning then
+            autoFruitRunning = true
+            task.spawn(function()
+                while autoFruitOn do
+                    pcall(function()
+                        local carryables = Workspace:FindFirstChild("_Carryables")
+                        local events = ReplicatedStorage:FindFirstChild("Events")
+                        local gameplay = events and events:FindFirstChild("Gameplay")
+                        local interact = gameplay and gameplay:FindFirstChild("InteractCarryable")
+                        if carryables and interact and autoFruitHasFruit(carryables) then
+                            local args = {
+                                [1] = carryables,
+                            }
+                            interact:FireServer(table.unpack(args))
+                        end
+                    end)
+                    task.wait(1)
+                end
+                autoFruitRunning = false
+            end)
+        end
+    end
+
+    autoFruitStop = function()
+        setAutoFruit(false)
+    end
+
+    safeCall(Tabs.TeleFarm, "Section", { Title = "Auto Ăn Quả" })
+    safeCall(Tabs.TeleFarm, "Toggle", {
+        Title = "Auto Ăn Quả",
+        Default = false,
+        Callback = function(state)
+            setAutoFruit(state == true)
+        end
+    })
+    safeCall(Tabs.TeleFarm, "Slider", {
+        Title = "Phạm vi Auto Ăn Quả",
+        Value = { Min = 1, Max = 80, Default = 50 },
+        Step = 1,
+        Callback = function(val)
+            AutoFruitCfg.Range = math.clamp(tonumber(val) or 50, 1, 80)
+        end
+    })
+end
+
 -- ESP MOD: mục tiêu trong workspace._Debris.NPCs (npc_humanoid và npc_attribute)
 -- Line/Box/Name/Health/Distance vẽ bằng Frame 2D trong ScreenGui riêng (không cần Drawing API)
 -- Hologram: Highlight tím (giữ nguyên)
@@ -2463,6 +2533,7 @@ local function turnOffAllFeaturesOnExit()
     modFeatureStopAll()
     setKhoQua(false)
     treeAuraStop()
+    autoFruitStop()
     for k in pairs(EspCfg) do EspCfg[k] = false end
     espUpdateConn()
     for flagName, _ in pairs(KhacState.Flags) do
