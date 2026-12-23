@@ -1968,6 +1968,7 @@ do
     local autoFruitOn = false
     local autoFruitRunning = false
     local AutoFruitCfg = { Range = 50 }
+    local autoFruitFired = false
 
     local function autoFruitFindItem(carryables)
         local hrp = teleFarmGetHrp()
@@ -1990,6 +1991,7 @@ do
             task.spawn(function()
                 while autoFruitOn do
                     pcall(function()
+                        autoFruitFired = false
                         local carryables = Workspace:FindFirstChild("_Carryables")
                         local events = ReplicatedStorage:FindFirstChild("Events")
                         local gameplay = events and events:FindFirstChild("Gameplay")
@@ -2000,9 +2002,10 @@ do
                                 [1] = fruit,
                             }
                             interact:FireServer(table.unpack(args))
+                            autoFruitFired = true
                         end
                     end)
-                    task.wait(1)
+                    task.wait(autoFruitFired and 0.15 or 0.3)
                 end
                 autoFruitRunning = false
             end)
