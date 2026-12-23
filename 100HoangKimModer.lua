@@ -1509,6 +1509,14 @@ local function teleFarmNenGetTargetCF()
     return teleFarmGetCFrame(nenPartTargetCache)
 end
 
+local function teleFarmNenWaitArrive(cf)
+    for _ = 1, 30 do
+        local hrp = teleFarmGetHrp()
+        if not hrp or (hrp.Position - cf.Position).Magnitude < 8 then return end
+        task.wait(0.05)
+    end
+end
+
 local function teleFarmNenAtTarget(item, targetCF)
     if not targetCF then
         return teleFarmNenDone[item] == true
@@ -1548,6 +1556,7 @@ local function teleFarmNenStep()
                 end
                 if targetCF then
                     teleFarmTo(targetCF)
+                    teleFarmNenWaitArrive(targetCF)
                 end
                 task.wait(TeleFarmNenCfg.Delay)
                 pcall(function()
