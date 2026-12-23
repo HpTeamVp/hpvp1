@@ -1958,6 +1958,87 @@ safeCall(Tabs.TeleFarm, "Slider", {
     end
 })
 
+local seashellStop = function() end
+
+do
+    local seashellOn = false
+    local seashellRunning = false
+    local seashellTries = {}
+    local SEASHELL_MAX_TRIES = 5
+
+    local seashellPrinted = {}
+
+    local function seashellFindItem()
+        for _, obj in ipairs(game:GetDescendants()) do
+            if obj.Name == "Seashell" and (obj:IsA("Model") or obj:IsA("BasePart")) then
+                if obj:IsDescendantOf(Workspace) then
+                    if (seashellTries[obj] or 0) < SEASHELL_MAX_TRIES then
+                        return obj
+                    end
+                elseif not seashellPrinted[obj] and not obj:IsDescendantOf(LocalPlayer) then
+                    seashellPrinted[obj] = true
+                    print("[Seashell] Ngoài Workspace, không tele được: " .. obj:GetFullName())
+                end
+            end
+        end
+        return nil
+    end
+
+    local function seashellStart()
+        if seashellRunning then return end
+        seashellRunning = true
+        seashellOn = true
+        task.spawn(function()
+            local events = ReplicatedStorage:FindFirstChild("Events")
+            local ui = events and events:FindFirstChild("UI")
+            local playSound = ui and ui:FindFirstChild("PlaySound")
+            local sfx = game:GetService("SoundService"):FindFirstChild("SFX")
+            local sound = sfx and sfx:FindFirstChild("PickupSeashell")
+            if not (playSound and sound and firesignal) then
+                warn("[HoangKimModer] Thiếu PlaySound, PickupSeashell hoặc firesignal")
+                seashellOn = false
+                seashellRunning = false
+                return
+            end
+
+            while seashellOn do
+                local item = seashellFindItem()
+                if not item then break end
+                seashellTries[item] = (seashellTries[item] or 0) + 1
+
+                local cf = teleFarmGetCFrame(item)
+                if cf then
+                    teleFarmTo(cf)
+                end
+                task.wait(0.15)
+                pcall(function()
+                    firesignal(playSound.OnClientEvent, sound)
+                end)
+                task.wait(0.15)
+            end
+
+            seashellOn = false
+            seashellRunning = false
+        end)
+    end
+
+    seashellStop = function()
+        seashellOn = false
+    end
+
+    safeCall(Tabs.TeleFarm, "Section", { Title = "Tele Farm Vỏ Sò" })
+    safeCall(Tabs.TeleFarm, "Button", {
+        Title = "Tele Farm Vỏ Sò",
+        Callback = function()
+            if seashellRunning then
+                seashellOn = false
+            else
+                seashellStart()
+            end
+        end
+    })
+end
+
 -- ESP MOD: mục tiêu trong workspace._Debris.NPCs (npc_humanoid và npc_attribute)
 -- Line/Box/Name/Health/Distance vẽ bằng Frame 2D trong ScreenGui riêng (không cần Drawing API)
 -- Hologram: Highlight tím (giữ nguyên)
@@ -2463,6 +2544,7 @@ local function turnOffAllFeaturesOnExit()
     modFeatureStopAll()
     setKhoQua(false)
     treeAuraStop()
+    seashellStop()
     for k in pairs(EspCfg) do EspCfg[k] = false end
     espUpdateConn()
     for flagName, _ in pairs(KhacState.Flags) do
