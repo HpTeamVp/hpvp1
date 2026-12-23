@@ -1959,6 +1959,7 @@ safeCall(Tabs.TeleFarm, "Slider", {
 })
 
 local autoFruitStop = function() end
+local autoFruitApi = { get = function() return false end, set = function() end }
 
 do
     local FRUIT_NAMES = { "Mushroom", "Blueberry", "Watermelon" }
@@ -1968,17 +1969,18 @@ do
     local autoFruitRunning = false
     local AutoFruitCfg = { Range = 50 }
 
-    local function autoFruitHasFruit(carryables)
-        for _, obj in ipairs(carryables:GetChildren()) do
-            if FRUIT_SET[obj.Name] then
+    local function autoFruitFindItem(carryables)
+        local hrp = teleFarmGetHrp()
+        if not hrp then return nil end
+        for _, obj in ipairs(carryables:GetDescendants()) do
+            if FRUIT_SET[obj.Name] and (obj:IsA("Model") or obj:IsA("BasePart")) then
                 local cf = teleFarmGetCFrame(obj)
-                local hrp = teleFarmGetHrp()
-                if cf and hrp and (cf.Position - hrp.Position).Magnitude <= AutoFruitCfg.Range then
-                    return true
+                if cf and (cf.Position - hrp.Position).Magnitude <= AutoFruitCfg.Range then
+                    return obj
                 end
             end
         end
-        return false
+        return nil
     end
 
     local function setAutoFruit(state)
@@ -1992,9 +1994,10 @@ do
                         local events = ReplicatedStorage:FindFirstChild("Events")
                         local gameplay = events and events:FindFirstChild("Gameplay")
                         local interact = gameplay and gameplay:FindFirstChild("InteractCarryable")
-                        if carryables and interact and autoFruitHasFruit(carryables) then
+                        local fruit = carryables and autoFruitFindItem(carryables)
+                        if interact and fruit then
                             local args = {
-                                [1] = carryables,
+                                [1] = fruit,
                             }
                             interact:FireServer(table.unpack(args))
                         end
@@ -2006,6 +2009,9 @@ do
         end
     end
 
+    autoFruitApi.get = function() return autoFruitOn end
+    autoFruitApi.set = setAutoFruit
+
     autoFruitStop = function()
         setAutoFruit(false)
     end
@@ -2016,6 +2022,7 @@ do
         Default = false,
         Callback = function(state)
             setAutoFruit(state == true)
+            refreshAllFloatingButtons()
         end
     })
     safeCall(Tabs.TeleFarm, "Slider", {
@@ -2332,6 +2339,13 @@ safeCall(Tabs.Esp, "Toggle", {
 -- ĐĂNG KÝ NÚT NỔI & TAB ON/OFF CHO CÁC CHỨC NĂNG CÒN LẠI
 -- =========================================================
 local floatDefinitions = {
+    {
+        id = "AutoFruit",
+        label = "Auto Ăn Quả",
+        defaultPos = UDim2.fromOffset(890, 420),
+        getState = function() return autoFruitApi.get() end,
+        setState = function(state) autoFruitApi.set(state == true); refreshAllFloatingButtons() end
+    },
     {
         id = "TreeAura",
         label = "Tree Aura",
