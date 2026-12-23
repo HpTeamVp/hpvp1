@@ -1,124 +1,179 @@
+-- MENU LOG GỬI LÊN SERVER (thu nhỏ / phóng to)
 local Players = game:GetService("Players")
-local Workspace = game:GetService("Workspace")
-
 local LocalPlayer = Players.LocalPlayer
-local MAX_LABELS = 5
-local UPDATE_INTERVAL = 2
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 
-local labels = {}   -- [obj] = BillboardGui
-local printed = {}  -- [obj] = true, để không in lặp lại
+local MAX_ENTRIES = 200
+local FULL_SIZE = UDim2.fromOffset(400, 280)
+local MIN_SIZE = UDim2.fromOffset(400, 30)
 
-local function keyMatches(key)
-    local k = string.lower(key)
-    return string.find(k, "name", 1, true) ~= nil or string.find(k, "id", 1, true) ~= nil
+local gui = Instance.new("ScreenGui")
+gui.Name = "OutboundLogGui"
+gui.ResetOnSpawn = false
+gui.Parent = PlayerGui
+
+local frame = Instance.new("Frame")
+frame.Name = "Window"
+frame.Size = FULL_SIZE
+frame.Position = UDim2.fromOffset(20, 120)
+frame.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Draggable = true
+frame.ClipsDescendants = true
+frame.Parent = gui
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 8)
+corner.Parent = frame
+
+local bar = Instance.new("Frame")
+bar.Size = UDim2.new(1, 0, 0, 30)
+bar.BackgroundColor3 = Color3.fromRGB(40, 40, 50)
+bar.BorderSizePixel = 0
+bar.Parent = frame
+
+local title = Instance.new("TextLabel")
+title.BackgroundTransparency = 1
+title.Position = UDim2.fromOffset(10, 0)
+title.Size = UDim2.new(1, -90, 1, 0)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 14
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.TextColor3 = Color3.fromRGB(255, 255, 255)
+title.Text = "Log gửi lên server (0)"
+title.Parent = bar
+
+local function makeButton(text, xOffset)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.fromOffset(30, 24)
+    b.Position = UDim2.new(1, xOffset, 0, 3)
+    b.BackgroundColor3 = Color3.fromRGB(60, 60, 75)
+    b.BorderSizePixel = 0
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 14
+    b.TextColor3 = Color3.fromRGB(255, 255, 255)
+    b.Text = text
+    b.Parent = bar
+    return b
 end
 
-local function getHiddenInfo(obj)
-    local parts = {}
+local clearBtn = makeButton("X", -73)
+local toggleBtn = makeButton("-", -36)
 
-    for key, value in pairs(obj:GetAttributes()) do
-        if keyMatches(key) then
-            table.insert(parts, key .. "=" .. tostring(value))
-        end
+local content = Instance.new("ScrollingFrame")
+content.Position = UDim2.fromOffset(0, 30)
+content.Size = UDim2.new(1, 0, 1, -30)
+content.BackgroundTransparency = 1
+content.BorderSizePixel = 0
+content.ScrollBarThickness = 6
+content.CanvasSize = UDim2.new(0, 0, 0, 0)
+content.AutomaticCanvasSize = Enum.AutomaticSize.Y
+content.Parent = frame
+
+local list = Instance.new("UIListLayout")
+list.SortOrder = Enum.SortOrder.LayoutOrder
+list.Padding = UDim.new(0, 2)
+list.Parent = content
+
+local entries = {}
+local counter = 0
+
+local function fmt(v)
+    local t = typeof(v)
+    local s
+    if t == "Instance" then
+        s = v:GetFullName()
+    elseif t == "string" then
+        s = string.format("%q", v)
+    elseif t == "table" then
+        s = "{table}"
+    else
+        s = tostring(v)
     end
-
-    for _, child in ipairs(obj:GetChildren()) do
-        if (child:IsA("StringValue") or child:IsA("IntValue") or child:IsA("NumberValue")) and keyMatches(child.Name) then
-            table.insert(parts, child.Name .. "=" .. tostring(child.Value))
-        end
+    if #s > 160 then
+        s = string.sub(s, 1, 160) .. "..."
     end
-
-    if #parts == 0 then return nil end
-    return table.concat(parts, " | ")
+    return t .. ":" .. s
 end
 
-local function getAnchor(obj)
-    if obj:IsA("BasePart") then return obj end
-    if obj:IsA("Model") then
-        return obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
-    end
-    return nil
+local function updateTitle()
+    title.Text = "Log gửi lên server (" .. #entries .. ")"
 end
 
-local function isSkipped(obj)
-    if obj:IsA("Terrain") then return true end
-    local char = LocalPlayer.Character
-    if char and (obj == char or obj:IsDescendantOf(char)) then return true end
-    if obj:IsDescendantOf(LocalPlayer) then return true end
-    return false
-end
-
-local function makeLabel(anchor)
-    local bb = Instance.new("BillboardGui")
-    bb.Name = "HiddenInfoTag"
-    bb.Size = UDim2.fromOffset(240, 30)
-    bb.StudsOffset = Vector3.new(0, 2, 0)
-    bb.AlwaysOnTop = true
-    bb.Adornee = anchor
-    bb.Parent = anchor
-
+local function addEntry(text)
+    counter += 1
     local lbl = Instance.new("TextLabel")
-    lbl.Name = "Text"
+    lbl.LayoutOrder = counter
     lbl.BackgroundTransparency = 1
-    lbl.Size = UDim2.fromScale(1, 1)
-    lbl.Font = Enum.Font.GothamBold
+    lbl.Size = UDim2.new(1, -8, 0, 0)
+    lbl.AutomaticSize = Enum.AutomaticSize.Y
+    lbl.TextWrapped = true
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.TextYAlignment = Enum.TextYAlignment.Top
+    lbl.Font = Enum.Font.Code
     lbl.TextSize = 13
-    lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-    lbl.TextStrokeTransparency = 0
-    lbl.Parent = bb
+    lbl.TextColor3 = Color3.fromRGB(220, 220, 220)
+    lbl.Text = text
+    lbl.Parent = content
+    table.insert(entries, lbl)
 
-    return bb
+    if #entries > MAX_ENTRIES then
+        local old = table.remove(entries, 1)
+        if old then old:Destroy() end
+    end
+
+    updateTitle()
+    task.defer(function()
+        content.CanvasPosition = Vector2.new(0, 1e9)
+    end)
 end
 
-local function update()
-    local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-    local ranked = {}
-
-    for _, obj in ipairs(game:GetDescendants()) do
-        if not isSkipped(obj) then
-            local info = getHiddenInfo(obj)
-            if info then
-                local anchor = getAnchor(obj)
-                if anchor and anchor:IsDescendantOf(Workspace) then
-                    local d = hrp and (anchor.Position - hrp.Position).Magnitude or math.huge
-                    table.insert(ranked, { obj = obj, anchor = anchor, info = info, d = d })
-                elseif not anchor and not printed[obj] then
-                    printed[obj] = true
-                    print("[HiddenInfo] " .. obj:GetFullName() .. " -> " .. info)
-                end
-            end
-        end
-    end
-
-    table.sort(ranked, function(a, b) return a.d < b.d end)
-
-    local keep = {}
-    for i = 1, math.min(MAX_LABELS, #ranked) do
-        local r = ranked[i]
-        keep[r.obj] = true
-
-        local bb = labels[r.obj]
-        if not (bb and bb.Parent) then
-            bb = makeLabel(r.anchor)
-            labels[r.obj] = bb
-        elseif bb.Adornee ~= r.anchor then
-            bb.Adornee = r.anchor
-            bb.Parent = r.anchor
-        end
-        bb.Text.Text = r.info
-    end
-
-    for obj, bb in pairs(labels) do
-        if not keep[obj] or not obj:IsDescendantOf(game) then
-            bb:Destroy()
-            labels[obj] = nil
-        end
-    end
-end
-
-task.spawn(function()
-    while true do
-        pcall(update)
-        task.wait(UPDATE_INTERVAL)
-    end
+local minimized = false
+toggleBtn.MouseButton1Click:Connect(function()
+    minimized = not minimized
+    content.Visible = not minimized
+    frame.Size = minimized and MIN_SIZE or FULL_SIZE
+    toggleBtn.Text = minimized and "+" or "-"
 end)
+
+clearBtn.MouseButton1Click:Connect(function()
+    for _, e in ipairs(entries) do
+        e:Destroy()
+    end
+    entries = {}
+    updateTitle()
+end)
+
+if not hookmetamethod or not newcclosure or not checkcaller or not getnamecallmethod then
+    warn("[OutboundLog] Executor thiếu hookmetamethod / newcclosure / checkcaller / getnamecallmethod")
+    return
+end
+
+local oldNamecall
+oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+    local method = getnamecallmethod()
+    if (method == "FireServer" or method == "InvokeServer")
+        and typeof(self) == "Instance"
+        and (self:IsA("RemoteEvent") or self:IsA("RemoteFunction"))
+        and not checkcaller() then
+
+        local args = table.pack(...)
+        local parts = {}
+        for i = 1, args.n do
+            table.insert(parts, fmt(args[i]))
+        end
+
+        local ok, path = pcall(function() return self:GetFullName() end)
+        local text = string.format("[%s] %s\n%s\n  %s",
+            os.date("%H:%M:%S"),
+            method,
+            ok and path or tostring(self),
+            table.concat(parts, " | "))
+
+        task.defer(addEntry, text)
+    end
+    return oldNamecall(self, ...)
+end))
+
+print("[OutboundLog] Menu đã sẵn sàng. Thao tác trong game để xem log.")
