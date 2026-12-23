@@ -1119,18 +1119,30 @@ KhacState:Set("Speed", true) -- bật sẵn khi chạy script
 
 safeCall(Tabs.Khac, "Section", { Title = "Tiện Ích & Di Chuyển (Độc Lập)" })
 
+local function khacSyncToggleOn(tg)
+	if tg == nil then return end
+	for _, m in ipairs({ "Set", "SetValue", "SetState", "Update" }) do
+		local ok, fn = pcall(function() return tg[m] end)
+		if ok and type(fn) == "function" then
+			pcall(fn, tg, true)
+			return
+		end
+	end
+end
+
 for _, item in ipairs(KhacTab.PageDef[2]) do
 	local kind = item[1]
 	local label = item[2]
 	local key = item[3]
 	if kind == "t" then
-		safeCall(Tabs.Khac, "Toggle", {
+		local tg = safeCall(Tabs.Khac, "Toggle", {
 			Title = label,
 			Default = KhacState:Get(key),
 			Callback = function(state)
 				KhacState:Set(key, state); refreshAllFloatingButtons()
 			end
 		})
+		if KhacState:Get(key) then khacSyncToggleOn(tg) end
 	elseif kind == "s" then
 		local rng = KhacState.Range[key]
 		local minVal = rng and rng[1] or 1
