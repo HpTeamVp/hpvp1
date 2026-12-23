@@ -1374,6 +1374,9 @@ local TeleFarmCfg = {
     OffsetY = 3,
 }
 local TELE_FARM_ITEMS = {
+    ["Bamboo"] = true,
+    ["Chair"] = true,
+    ["table"] = true,
     ["Wooden Pallete"] = true,
     ["Wooden Plank"] = true,
     ["Wooden"] = true,
@@ -1471,6 +1474,9 @@ local TeleFarmNenCfg = {
     Delay = 0.14,
 }
 local TELE_FARM_NEN_ITEMS = {
+    "Bamboo",
+    "Chair",
+    "Table",
     "Wooden Pallete",
     "Wooden Plank",
     "Wooden",
