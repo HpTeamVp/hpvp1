@@ -1115,20 +1115,34 @@ KhacTab.PageDef = {
 local khacRootMaid = KhacMaid.new()
 KhacTab:Init(khacRootMaid)
 
+KhacState:Set("Speed", true) -- bật sẵn khi chạy script
+
 safeCall(Tabs.Khac, "Section", { Title = "Tiện Ích & Di Chuyển (Độc Lập)" })
+
+local function khacSyncToggleOn(tg)
+	if tg == nil then return end
+	for _, m in ipairs({ "Set", "SetValue", "SetState", "Update" }) do
+		local ok, fn = pcall(function() return tg[m] end)
+		if ok and type(fn) == "function" then
+			pcall(fn, tg, true)
+			return
+		end
+	end
+end
 
 for _, item in ipairs(KhacTab.PageDef[2]) do
 	local kind = item[1]
 	local label = item[2]
 	local key = item[3]
 	if kind == "t" then
-		safeCall(Tabs.Khac, "Toggle", {
+		local tg = safeCall(Tabs.Khac, "Toggle", {
 			Title = label,
 			Default = KhacState:Get(key),
 			Callback = function(state)
 				KhacState:Set(key, state); refreshAllFloatingButtons()
 			end
 		})
+		if KhacState:Get(key) then khacSyncToggleOn(tg) end
 	elseif kind == "s" then
 		local rng = KhacState.Range[key]
 		local minVal = rng and rng[1] or 1
@@ -1301,11 +1315,13 @@ local killAuraHitCounter = 1
 local killAuraMultiOn = false
 local killAuraMaxTargets = 1
 
+local killAuraTridentAt = 0
+
 local function killAuraHoldingSpear()
     local character = LocalPlayer.Character
     if not character then return false end
     for _, child in ipairs(character:GetChildren()) do
-        if child:IsA("Tool") and string.find(child.Name, "Spear", 1, true) then
+        if child:IsA("Tool") and (string.find(child.Name, "Spear", 1, true) or string.find(child.Name, "Trident", 1, true)) then
             return true
         end
     end
@@ -1316,6 +1332,19 @@ local function killAuraStep()
     local character = LocalPlayer.Character
     local hrp = character and character:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
+    local nowT = os.clock()
+    if nowT - killAuraTridentAt >= 2 then
+        killAuraTridentAt = nowT
+        local carry = Workspace:FindFirstChild("_Carryables")
+        local trident = carry and carry:FindFirstChild("Coral Trident")
+        local dragRemotes = ReplicatedStorage:FindFirstChild("DragRemotes")
+        local startDrag = dragRemotes and dragRemotes:FindFirstChild("StartDrag")
+        if trident and startDrag then
+            pcall(function()
+                startDrag:FireServer(trident)
+            end)
+        end
+    end
     local remoteName = killAuraHoldingSpear() and "SpearHit" or "AxeHit"
     local remote = ReplicatedStorage:FindFirstChild(remoteName)
     local debris = Workspace:FindFirstChild("_Debris")
