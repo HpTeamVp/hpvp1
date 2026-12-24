@@ -1116,6 +1116,7 @@ local khacRootMaid = KhacMaid.new()
 KhacTab:Init(khacRootMaid)
 
 KhacState:Set("Speed", true) -- bật sẵn khi chạy script
+KhacState:Set("NightVision", true) -- bật sẵn khi chạy script
 
 safeCall(Tabs.Khac, "Section", { Title = "Tiện Ích & Di Chuyển (Độc Lập)" })
 
@@ -1138,6 +1139,7 @@ for _, item in ipairs(KhacTab.PageDef[2]) do
 		local tg = safeCall(Tabs.Khac, "Toggle", {
 			Title = label,
 			Default = KhacState:Get(key),
+			Value = KhacState:Get(key),
 			Callback = function(state)
 				KhacState:Set(key, state); refreshAllFloatingButtons()
 			end
@@ -1328,6 +1330,23 @@ local function killAuraHoldingSpear()
     return false
 end
 
+local function killAuraWeaponRemote()
+    local character = LocalPlayer.Character
+    if character then
+        for _, child in ipairs(character:GetChildren()) do
+            if child:IsA("Tool") then
+                if string.find(child.Name, "Spear", 1, true) or string.find(child.Name, "Trident", 1, true) then
+                    return "SpearHit"
+                end
+                if string.find(child.Name, "Sword", 1, true) then
+                    return "SwordHit"
+                end
+            end
+        end
+    end
+    return "AxeHit"
+end
+
 local function killAuraStep()
     local character = LocalPlayer.Character
     local hrp = character and character:FindFirstChild("HumanoidRootPart")
@@ -1345,7 +1364,7 @@ local function killAuraStep()
             end)
         end
     end
-    local remoteName = killAuraHoldingSpear() and "SpearHit" or "AxeHit"
+    local remoteName = killAuraWeaponRemote()
     local remote = ReplicatedStorage:FindFirstChild(remoteName)
     local debris = Workspace:FindFirstChild("_Debris")
     local npcs = debris and debris:FindFirstChild("NPCs")
