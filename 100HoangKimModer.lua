@@ -1369,9 +1369,9 @@ local function killAuraStep()
     local debris = Workspace:FindFirstChild("_Debris")
     local npcs = debris and debris:FindFirstChild("NPCs")
     if not (remote and remote:IsA("RemoteEvent") and npcs) then return end
-    local iceSword = character:FindFirstChild("Ice Sword")
-    if remoteName == "SwordHit" and iceSword then
-        local swordTool = iceSword
+    local attackTool = character:FindFirstChild("Ice Sword") or character:FindFirstChild("Ghost Scythe")
+    if remoteName == "SwordHit" and attackTool then
+        local swordTool = attackTool
         local swordRemote = swordTool and swordTool:FindFirstChild("Remote")
         if swordRemote and swordRemote:IsA("RemoteEvent") then
             pcall(function()
