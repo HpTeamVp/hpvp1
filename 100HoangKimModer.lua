@@ -1369,6 +1369,15 @@ local function killAuraStep()
     local debris = Workspace:FindFirstChild("_Debris")
     local npcs = debris and debris:FindFirstChild("NPCs")
     if not (remote and remote:IsA("RemoteEvent") and npcs) then return end
+    if remoteName == "SwordHit" then
+        local swordTool = character:FindFirstChild("Ice Sword")
+        local swordRemote = swordTool and swordTool:FindFirstChild("Remote")
+        if swordRemote and swordRemote:IsA("RemoteEvent") then
+            pcall(function()
+                swordRemote:FireServer("Attack")
+            end)
+        end
+    end
     local maxHits = killAuraMultiOn and killAuraMaxTargets or 1
     local candidates = {}
     for _, mob in ipairs(npcs:GetChildren()) do
