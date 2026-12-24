@@ -1338,7 +1338,7 @@ local function killAuraWeaponRemote()
                 if string.find(child.Name, "Spear", 1, true) or string.find(child.Name, "Trident", 1, true) then
                     return "SpearHit"
                 end
-                if string.find(child.Name, "Sword", 1, true) then
+                if string.find(child.Name, "Sword", 1, true) or string.find(child.Name, "Scythe", 1, true) then
                     return "SwordHit"
                 end
             end
@@ -1369,8 +1369,9 @@ local function killAuraStep()
     local debris = Workspace:FindFirstChild("_Debris")
     local npcs = debris and debris:FindFirstChild("NPCs")
     if not (remote and remote:IsA("RemoteEvent") and npcs) then return end
-    if remoteName == "SwordHit" then
-        local swordTool = character:FindFirstChild("Ice Sword")
+    local iceSword = character:FindFirstChild("Ice Sword")
+    if remoteName == "SwordHit" and iceSword then
+        local swordTool = iceSword
         local swordRemote = swordTool and swordTool:FindFirstChild("Remote")
         if swordRemote and swordRemote:IsA("RemoteEvent") then
             pcall(function()
