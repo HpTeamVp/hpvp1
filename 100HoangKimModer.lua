@@ -1317,8 +1317,6 @@ local killAuraHitCounter = 1
 local killAuraMultiOn = false
 local killAuraMaxTargets = 1
 
-local killAuraTridentAt = 0
-
 local function killAuraHoldingSpear()
     local character = LocalPlayer.Character
     if not character then return false end
@@ -1351,19 +1349,6 @@ local function killAuraStep()
     local character = LocalPlayer.Character
     local hrp = character and character:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
-    local nowT = os.clock()
-    if nowT - killAuraTridentAt >= 2 then
-        killAuraTridentAt = nowT
-        local carry = Workspace:FindFirstChild("_Carryables")
-        local trident = carry and carry:FindFirstChild("Coral Trident")
-        local dragRemotes = ReplicatedStorage:FindFirstChild("DragRemotes")
-        local startDrag = dragRemotes and dragRemotes:FindFirstChild("StartDrag")
-        if trident and startDrag then
-            pcall(function()
-                startDrag:FireServer(trident)
-            end)
-        end
-    end
     local remoteName = killAuraWeaponRemote()
     local remote = ReplicatedStorage:FindFirstChild(remoteName)
     local debris = Workspace:FindFirstChild("_Debris")
