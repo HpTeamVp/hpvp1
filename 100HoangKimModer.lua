@@ -1722,6 +1722,8 @@ do
         if not char then return end
         local hrp = char:FindFirstChild("HumanoidRootPart")
         if not hrp then return end
+        local debris = Workspace:FindFirstChild("_Debris")
+        local npcFolder = debris and debris:FindFirstChild("NPCs")
         for _, v in pairs(Workspace:GetDescendants()) do
             if v:IsA("Model") and v:FindFirstChild("Humanoid") and v:FindFirstChild("HumanoidRootPart") and v ~= char and not Players:GetPlayerFromCharacter(v) then
                 if bringOn then
@@ -1729,6 +1731,14 @@ do
                 end
                 if killOn then
                     v.Humanoid.Health = 0
+                end
+            end
+            if killOn and npcFolder and v:IsA("Model") and v:IsDescendantOf(npcFolder) and not v:FindFirstChildOfClass("Humanoid") and not Players:GetPlayerFromCharacter(v) then
+                if v:GetAttribute("Health") ~= nil then
+                    v:SetAttribute("Health", 0)
+                end
+                if v:GetAttribute("HP") ~= nil then
+                    v:SetAttribute("HP", 0)
                 end
             end
         end
