@@ -1314,12 +1314,12 @@ end
 -- KILL AURA (100 DAYS AT SEA: quét workspace._Debris.NPCs, đánh bằng ReplicatedStorage.AxeHit)
 -- =========================================================
 local KILL_AURA_LOOP_DELAY = 0.1
-local killAuraRadius = 100
+local killAuraRadius = 150
 local killAuraOn = false
 local killAuraRunning = false
 local killAuraHitCounter = 1
-local killAuraMultiOn = false
-local killAuraMaxTargets = 1
+local killAuraMultiOn = true
+local killAuraMaxTargets = 5
 
 local function killAuraHoldingSpear()
     local character = LocalPlayer.Character
@@ -1693,7 +1693,7 @@ safeCall(Tabs.Main, "Slider", {
 })
 safeCall(Tabs.Main, "Toggle", {
     Title = "Nhiều mục tiêu",
-    Default = false,
+    Default = true,
     Callback = function(state)
         killAuraMultiOn = (state == true)
     end
@@ -2020,7 +2020,7 @@ do
     for _, n in ipairs(FRUIT_NAMES) do FRUIT_SET[n] = true end
     local autoFruitOn = false
     local autoFruitRunning = false
-    local AutoFruitCfg = { Range = 50 }
+    local AutoFruitCfg = { Range = 100 }
     local autoFruitFired = false
 
     local function autoFruitFindItem(carryables)
@@ -2065,6 +2065,7 @@ do
         end
     end
 
+    setAutoFruit(true)
     autoFruitApi.get = function() return autoFruitOn end
     autoFruitApi.set = setAutoFruit
 
@@ -2075,7 +2076,7 @@ do
     safeCall(Tabs.TeleFarm, "Section", { Title = "Auto Ăn Quả" })
     safeCall(Tabs.TeleFarm, "Toggle", {
         Title = "Auto Ăn Quả",
-        Default = false,
+        Default = true,
         Callback = function(state)
             setAutoFruit(state == true)
             refreshAllFloatingButtons()
@@ -2083,10 +2084,10 @@ do
     })
     safeCall(Tabs.TeleFarm, "Slider", {
         Title = "Phạm vi Auto Ăn Quả",
-        Value = { Min = 1, Max = 80, Default = 50 },
+        Value = { Min = 1, Max = 150, Default = 100 },
         Step = 1,
         Callback = function(val)
-            AutoFruitCfg.Range = math.clamp(tonumber(val) or 50, 1, 80)
+            AutoFruitCfg.Range = math.clamp(tonumber(val) or 100, 1, 150)
         end
     })
 end
@@ -2420,10 +2421,13 @@ local function setEspFlag(flag, value)
     refreshAllFloatingButtons()
 end
 
+setEspFlag("Line", true)
+setEspFlag("Hologram", true)
+
 safeCall(Tabs.Esp, "Section", { Title = "ESP Mod" })
 safeCall(Tabs.Esp, "Toggle", {
     Title = "Esp Line",
-    Default = false,
+    Default = true,
     Callback = function(state) setEspFlag("Line", state == true) end
 })
 safeCall(Tabs.Esp, "Toggle", {
@@ -2448,7 +2452,7 @@ safeCall(Tabs.Esp, "Toggle", {
 })
 safeCall(Tabs.Esp, "Toggle", {
     Title = "Esp Hologram",
-    Default = false,
+    Default = true,
     Callback = function(state) setEspFlag("Hologram", state == true) end
 })
 
@@ -2644,11 +2648,19 @@ safeCall(Tabs.OnOff, "Button", {
 
 safeCall(Tabs.OnOff, "Section", { Title = "Bật / Tắt Nút Nổi Từng Chức Năng" })
 
+local floatDefaultVisible = {
+    SeaShellFarm = true, TreeAura = true, NoClip = true, FlyAir = true,
+    TeleFarmLua = true, TeleFarmNen = true, AutoKhoQua = true, KillAura = true,
+}
+
 for _, def in ipairs(floatDefinitions) do
     registerFloatingFeature(def)
+    if floatDefaultVisible[def.id] and FloatingRegistry[def.id] then
+        FloatingRegistry[def.id].setFloatingVisible(true)
+    end
     safeCall(Tabs.OnOff, "Toggle", {
         Title = "Nút Nổi: " .. def.label,
-        Default = false,
+        Default = floatDefaultVisible[def.id] == true,
         Callback = function(vis)
             local entry = FloatingRegistry[def.id]
             if entry then
