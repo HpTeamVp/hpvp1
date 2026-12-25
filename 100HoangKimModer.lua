@@ -2722,7 +2722,7 @@ local floatDefinitions = {
     {
         id = "AutoGun",
         label = "Cầm Lên Tay All Súng",
-        defaultPos = UDim2.fromOffset(755, 170),
+        defaultPos = UDim2.fromOffset(134, 149),
         getState = function() return autoGunApi.get() end,
         setState = function(state) autoGunApi.set(state == true); refreshAllFloatingButtons() end
     },
@@ -2737,7 +2737,7 @@ local floatDefinitions = {
         id = "SeaShellFarm",
         label = "Tele Farm SeaShell",
         oneShot = true,
-        defaultPos = UDim2.fromOffset(890, 470),
+        defaultPos = UDim2.fromOffset(614, 85),
         getState = function() return false end,
         setState = function(state) if state then seaShellApi.run() end end
     },
@@ -2751,7 +2751,7 @@ local floatDefinitions = {
     {
         id = "TreeAura",
         label = "Tree Aura",
-        defaultPos = UDim2.fromOffset(890, 320),
+        defaultPos = UDim2.fromOffset(614, 39),
         getState = function() return treeAuraApi.get() end,
         setState = function(state) treeAuraApi.set(state == true); refreshAllFloatingButtons() end
     },
@@ -2765,14 +2765,14 @@ local floatDefinitions = {
     {
         id = "NoClip",
         label = "No Clip",
-        defaultPos = UDim2.fromOffset(620, 170),
+        defaultPos = UDim2.fromOffset(134, 104),
         getState = function() return KhacState:Get("NoClip") end,
         setState = function(state) KhacState:Set("NoClip", state == true); refreshAllFloatingButtons() end
     },
     {
         id = "FlyAir",
         label = "Fly Air",
-        defaultPos = UDim2.fromOffset(620, 220),
+        defaultPos = UDim2.fromOffset(8, 154),
         getState = function() return KhacState:Get("FlyAir") end,
         setState = function(state) KhacState:Set("FlyAir", state == true); refreshAllFloatingButtons() end
     },
@@ -2807,21 +2807,21 @@ local floatDefinitions = {
     {
         id = "TeleFarmLua",
         label = "Tele Farm Lửa",
-        defaultPos = UDim2.fromOffset(890, 20),
+        defaultPos = UDim2.fromOffset(8, 63),
         getState = function() return teleFarmOn end,
         setState = function(state) setTeleFarm(state == true); refreshAllFloatingButtons() end
     },
     {
         id = "TeleFarmNen",
         label = "Tele Farm Nén",
-        defaultPos = UDim2.fromOffset(890, 70),
+        defaultPos = UDim2.fromOffset(8, 109),
         getState = function() return teleFarmNenOn end,
         setState = function(state) setTeleFarmNen(state == true); refreshAllFloatingButtons() end
     },
     {
         id = "AutoKhoQua",
         label = "Auto Kho Quả - Thịt",
-        defaultPos = UDim2.fromOffset(890, 120),
+        defaultPos = UDim2.fromOffset(134, 60),
         getState = function() return khoQuaOn end,
         setState = function(state) setKhoQua(state == true); refreshAllFloatingButtons() end
     },
@@ -2842,7 +2842,7 @@ local floatDefinitions = {
     {
         id = "KillAura",
         label = "Kill Aura",
-        defaultPos = UDim2.fromOffset(890, 270),
+        defaultPos = UDim2.fromOffset(486, 8),
         getState = function() return killAuraOn end,
         setState = function(state) setKillAura(state == true); refreshAllFloatingButtons() end
     },
