@@ -1968,10 +1968,12 @@ safeCall(Tabs.TeleFarm, "Slider", {
 local autoShootStop = function() end
 
 do
-    local AUTO_SHOOT_WEAPONS = { "Snowball Launcher", "Crossbow" }
+    local AUTO_SHOOT_WEAPONS = { "Snowball Launcher", "Crossbow", "Flintlock" }
     local autoShootOn = false
     local autoShootRunning = false
     local autoShootCounter = 1
+    local autoGunOn = false
+    local autoGunRunning = false
 
     local function autoShootTarget()
         local hrp = teleFarmGetHrp()
@@ -2000,16 +2002,11 @@ do
     local function autoShootStep()
         local character = LocalPlayer.Character
         local hum = character and character:FindFirstChildOfClass("Humanoid")
-        local backpack = LocalPlayer:FindFirstChild("Backpack")
-        if not (hum and hum.Health > 0 and backpack) then return end
+        if not (hum and hum.Health > 0) then return end
 
         local weapons = {}
         for _, name in ipairs(AUTO_SHOOT_WEAPONS) do
             local tool = character:FindFirstChild(name)
-            if not tool then
-                tool = backpack:FindFirstChild(name)
-                if tool then tool.Parent = character end
-            end
             if tool then table.insert(weapons, tool) end
         end
 
@@ -2044,8 +2041,34 @@ do
         end
     end
 
+    local function autoGunStep()
+        local character = LocalPlayer.Character
+        local hum = character and character:FindFirstChildOfClass("Humanoid")
+        local backpack = LocalPlayer:FindFirstChild("Backpack")
+        if not (hum and hum.Health > 0 and backpack) then return end
+        for _, name in ipairs(AUTO_SHOOT_WEAPONS) do
+            local tool = backpack:FindFirstChild(name)
+            if tool then tool.Parent = character end
+        end
+    end
+
+    local function setAutoGun(state)
+        autoGunOn = state == true
+        if autoGunOn and not autoGunRunning then
+            autoGunRunning = true
+            task.spawn(function()
+                while autoGunOn do
+                    pcall(autoGunStep)
+                    task.wait(0.2)
+                end
+                autoGunRunning = false
+            end)
+        end
+    end
+
     autoShootStop = function()
         setAutoShoot(false)
+        setAutoGun(false)
     end
 
     safeCall(Tabs.Auto, "Section", { Title = "Auto Bắn" })
@@ -2054,6 +2077,13 @@ do
         Default = false,
         Callback = function(state)
             setAutoShoot(state == true)
+        end
+    })
+    safeCall(Tabs.Auto, "Toggle", {
+        Title = "Cầm Lên Tay All Súng",
+        Default = false,
+        Callback = function(state)
+            setAutoGun(state == true)
         end
     })
 end
