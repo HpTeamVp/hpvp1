@@ -1943,82 +1943,66 @@ safeCall(Tabs.TeleFarm, "Slider", {
     end
 })
 
-local autoShootStop = function() end
+local autoEquipStop = function() end
 
 do
-    local AUTO_SHOOT_WEAPONS = { "Snowball Launcher" }
-    local autoShootOn = false
-    local autoShootRunning = false
-    local autoShootCounter = 1
+    local autoEquipOn = { Axe = false, Spear = false, Sword = false }
+    local autoEquipRunning = { Axe = false, Spear = false, Sword = false }
+    local autoEquipTool = {}
 
-    local function autoShootWeapon()
+    local function autoEquipStep(kind)
         local character = LocalPlayer.Character
-        if not character then return nil end
-        for _, name in ipairs(AUTO_SHOOT_WEAPONS) do
-            local tool = character:FindFirstChild(name)
-            if tool then return tool end
-        end
-        return nil
-    end
-
-    local function autoShootTarget()
-        local hrp = teleFarmGetHrp()
-        local debris = Workspace:FindFirstChild("_Debris")
-        local npcs = debris and debris:FindFirstChild("NPCs")
-        if not (hrp and npcs) then return nil end
-        local bestRoot, bestDist = nil, math.huge
-        for _, model in ipairs(npcs:GetDescendants()) do
-            if model:IsA("Model") and model:FindFirstChildOfClass("Humanoid") then
-                local _, root = ModScanner.validate(model)
-                if root then
-                    local dist = (root.Position - hrp.Position).Magnitude
-                    if dist < bestDist then
-                        bestRoot, bestDist = root, dist
+        local hum = character and character:FindFirstChildOfClass("Humanoid")
+        local backpack = LocalPlayer:FindFirstChild("Backpack")
+        if not (hum and hum.Health > 0 and backpack) then return end
+        local tool = autoEquipTool[kind]
+        if not tool or (tool.Parent ~= character and tool.Parent ~= backpack) then
+            tool = nil
+            for _, container in ipairs({ character, backpack }) do
+                for _, item in ipairs(container:GetChildren()) do
+                    if not tool and item:IsA("Tool") and string.find(item.Name, kind, 1, true) then
+                        tool = item
                     end
                 end
             end
+            autoEquipTool[kind] = tool
         end
-        return bestRoot
+        if tool and tool.Parent == backpack then
+            tool.Parent = character
+        end
     end
 
-    local function setAutoShoot(state)
-        autoShootOn = state == true
-        if autoShootOn and not autoShootRunning then
-            autoShootRunning = true
+    local function setAutoEquip(kind, state)
+        autoEquipOn[kind] = state == true
+        if not autoEquipOn[kind] then autoEquipTool[kind] = nil end
+        if autoEquipOn[kind] and not autoEquipRunning[kind] then
+            autoEquipRunning[kind] = true
             task.spawn(function()
-                while autoShootOn do
-                    pcall(function()
-                        local weapon = autoShootWeapon()
-                        local remote = weapon and weapon:FindFirstChild("MouseEvent")
-                        local target = remote and autoShootTarget()
-                        if target then
-                            local args = {
-                                [1] = target.Position,
-                                [2] = autoShootCounter,
-                            }
-                            autoShootCounter += 1
-                            remote:FireServer(table.unpack(args))
-                        end
-                    end)
+                while autoEquipOn[kind] do
+                    pcall(autoEquipStep, kind)
                     task.wait(0.2)
                 end
-                autoShootRunning = false
+                autoEquipRunning[kind] = false
             end)
         end
     end
 
-    autoShootStop = function()
-        setAutoShoot(false)
+    autoEquipStop = function()
+        setAutoEquip("Axe", false)
+        setAutoEquip("Spear", false)
+        setAutoEquip("Sword", false)
     end
 
-    safeCall(Tabs.Auto, "Section", { Title = "Auto Bắn" })
-    safeCall(Tabs.Auto, "Toggle", {
-        Title = "Auto Bắn",
-        Default = false,
-        Callback = function(state)
-            setAutoShoot(state == true)
-        end
-    })
+    safeCall(Tabs.Auto, "Section", { Title = "Trang Bị Vũ Khí" })
+    for _, kind in ipairs({ "Axe", "Spear", "Sword" }) do
+        safeCall(Tabs.Auto, "Toggle", {
+            Title = "Trang Bị " .. kind,
+            Default = false,
+            Callback = function(state)
+                setAutoEquip(kind, state == true)
+            end
+        })
+    end
 end
 
 local autoRowStop = function() end
@@ -2818,7 +2802,7 @@ local function turnOffAllFeaturesOnExit()
     treeAuraStop()
     autoFruitStop()
     autoRowStop()
-    autoShootStop()
+    autoEquipStop()
     for k in pairs(EspCfg) do EspCfg[k] = false end
     espUpdateConn()
     for flagName, _ in pairs(KhacState.Flags) do
