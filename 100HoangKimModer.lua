@@ -200,9 +200,9 @@ end
 local Tabs = {
     TeleFarm = safeCreateTab("Tele Farm", "map-pin"),
     Main = safeCreateTab("Main", "star"),
-    Pro = safeCreateTab("Pro", "zap"),
     Esp = safeCreateTab("Esp", "eye"),
     Khac = safeCreateTab("Khác", "sliders"),
+    Solo = safeCreateTab("Solo", "swords"),
     OnOff = safeCreateTab("floating", "toggle-right"),
 }
 
@@ -1708,96 +1708,6 @@ safeCall(Tabs.Main, "Slider", {
     end
 })
 
-local proStop = function() end
-local bringApi = { get = function() return false end, set = function() end }
-local killApi = { get = function() return false end, set = function() end }
-
-do
-    local bringOn = false
-    local killOn = false
-    local proConn = nil
-
-    local function proTick()
-        local char = LocalPlayer.Character
-        if not char then return end
-        local hrp = char:FindFirstChild("HumanoidRootPart")
-        if not hrp then return end
-        local debris = Workspace:FindFirstChild("_Debris")
-        local npcFolder = debris and debris:FindFirstChild("NPCs")
-        for _, v in pairs(Workspace:GetDescendants()) do
-            if v:IsA("Model") and v:FindFirstChild("Humanoid") and v:FindFirstChild("HumanoidRootPart") and v ~= char and not Players:GetPlayerFromCharacter(v) then
-                if bringOn then
-                    v.HumanoidRootPart.CFrame = hrp.CFrame * CFrame.new(0, 0, -3)
-                end
-                if killOn then
-                    v.Humanoid.Health = 0
-                end
-            end
-            if killOn and npcFolder and v:IsA("Model") and v:IsDescendantOf(npcFolder) and not v:FindFirstChildOfClass("Humanoid") and not Players:GetPlayerFromCharacter(v) then
-                if v:GetAttribute("Health") ~= nil then
-                    v:SetAttribute("Health", 0)
-                end
-                if v:GetAttribute("HP") ~= nil then
-                    v:SetAttribute("HP", 0)
-                end
-            end
-        end
-    end
-
-    local function proUpdateConn()
-        if (bringOn or killOn) and not proConn then
-            proConn = RunService.Heartbeat:Connect(function()
-                pcall(proTick)
-            end)
-        elseif not (bringOn or killOn) and proConn then
-            proConn:Disconnect()
-            proConn = nil
-        end
-    end
-
-    local function setBringHumanoid(state)
-        bringOn = state == true
-        proUpdateConn()
-    end
-
-    local function setAutoKill(state)
-        killOn = state == true
-        proUpdateConn()
-    end
-
-    bringApi.get = function() return bringOn end
-    bringApi.set = setBringHumanoid
-    killApi.get = function() return killOn end
-    killApi.set = setAutoKill
-
-    proStop = function()
-        setBringHumanoid(false)
-        setAutoKill(false)
-    end
-
-    -- Tab Pro: Kéo Mod Đến Trước mặt
-    safeCall(Tabs.Pro, "Section", { Title = "Kéo Mod Đến Trước mặt" })
-    safeCall(Tabs.Pro, "Toggle", {
-        Title = "Kéo Mod Đến Trước mặt",
-        Value = bringOn,
-        Callback = function(state)
-            setBringHumanoid(state == true)
-            refreshAllFloatingButtons()
-        end
-    })
-
-    -- Tab Pro: Mod Tự Động Chết
-    safeCall(Tabs.Pro, "Section", { Title = "Mod Tự Động Chết" })
-    safeCall(Tabs.Pro, "Toggle", {
-        Title = "Mod Tự Động Chết",
-        Value = killOn,
-        Callback = function(state)
-            setAutoKill(state == true)
-            refreshAllFloatingButtons()
-        end
-    })
-end
-
 local treeAuraStop = function() end
 local treeAuraApi = { get = function() return false end, set = function() end }
 local treeHpApi = { get = function() return false end, set = function() end }
@@ -2548,23 +2458,74 @@ safeCall(Tabs.Esp, "Toggle", {
 })
 
 -- =========================================================
+-- TAB SOLO: AUTO KILL & BRING HUMANOID (TRÍCH TỪ menu1, GIỮ NGUYÊN LOGIC)
+-- =========================================================
+local soloStopAll = function() end
+
+do
+    local bring, kill = false, false
+    local soloConn = nil
+
+    local function soloStep()
+        local char = LocalPlayer.Character
+        if not char then return end
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if not hrp or not hum then return end
+
+        for _, v in pairs(workspace:GetDescendants()) do
+            if v:IsA("Model") and v:FindFirstChild("Humanoid") and v:FindFirstChild("HumanoidRootPart") then
+                if v ~= char then
+                    if bring then
+                        v.HumanoidRootPart.CFrame = hrp.CFrame * CFrame.new(0,0,-3)
+                    end
+                    if kill then
+                        v.Humanoid.Health = 0
+                    end
+                end
+            end
+        end
+    end
+
+    local function soloUpdateConn()
+        if bring or kill then
+            if not soloConn then
+                soloConn = RunService.Heartbeat:Connect(soloStep)
+            end
+        elseif soloConn then
+            soloConn:Disconnect()
+            soloConn = nil
+        end
+    end
+
+    soloStopAll = function()
+        bring, kill = false, false
+        soloUpdateConn()
+    end
+
+    safeCall(Tabs.Solo, "Section", { Title = "Auto Kill & Bring Humanoid" })
+    safeCall(Tabs.Solo, "Toggle", {
+        Title = "Auto Kill",
+        Default = false,
+        Callback = function(state)
+            kill = (state == true)
+            soloUpdateConn()
+        end
+    })
+    safeCall(Tabs.Solo, "Toggle", {
+        Title = "Bring Humanoid",
+        Default = false,
+        Callback = function(state)
+            bring = (state == true)
+            soloUpdateConn()
+        end
+    })
+end
+
+-- =========================================================
 -- ĐĂNG KÝ NÚT NỔI & TAB ON/OFF CHO CÁC CHỨC NĂNG CÒN LẠI
 -- =========================================================
 local floatDefinitions = {
-    {
-        id = "AutoKill",
-        label = "Mod Tự Động Chết",
-        defaultPos = UDim2.fromOffset(890, 520),
-        getState = function() return killApi.get() end,
-        setState = function(state) killApi.set(state == true); refreshAllFloatingButtons() end
-    },
-    {
-        id = "BringHumanoid",
-        label = "Kéo Mod Đến Trước mặt",
-        defaultPos = UDim2.fromOffset(890, 570),
-        getState = function() return bringApi.get() end,
-        setState = function(state) bringApi.set(state == true); refreshAllFloatingButtons() end
-    },
     {
         id = "SeaShellFarm",
         label = "Tele Farm SeaShell",
@@ -2755,7 +2716,6 @@ safeCall(Tabs.OnOff, "Section", { Title = "Bật / Tắt Nút Nổi Từng Chứ
 
 local floatDefaultVisible = {
     SeaShellFarm = true, TreeAura = true, NoClip = true, FlyAir = true,
-    AutoKill = true, BringHumanoid = true,
     TeleFarmLua = true, TeleFarmNen = true, AutoKhoQua = true, KillAura = true,
 }
 
@@ -2791,7 +2751,7 @@ local function turnOffAllFeaturesOnExit()
     setKhoQua(false)
     treeAuraStop()
     autoFruitStop()
-    proStop()
+    soloStopAll()
     for k in pairs(EspCfg) do EspCfg[k] = false end
     espUpdateConn()
     for flagName, _ in pairs(KhacState.Flags) do
