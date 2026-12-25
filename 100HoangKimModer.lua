@@ -2075,10 +2075,12 @@ do
         setAutoGun(false)
     end
 
+    setAutoShoot(true)
+
     safeCall(Tabs.Auto, "Section", { Title = "Auto Bắn" })
     safeCall(Tabs.Auto, "Toggle", {
         Title = "Auto Bắn",
-        Default = false,
+        Value = autoShootOn,
         Callback = function(state)
             setAutoShoot(state == true)
         end
