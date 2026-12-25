@@ -1693,7 +1693,7 @@ safeCall(Tabs.Main, "Slider", {
 })
 safeCall(Tabs.Main, "Toggle", {
     Title = "Nhiều mục tiêu",
-    Value = true,
+    Value = killAuraMultiOn,
     Callback = function(state)
         killAuraMultiOn = (state == true)
     end
@@ -2076,7 +2076,7 @@ do
     safeCall(Tabs.TeleFarm, "Section", { Title = "Auto Ăn Quả" })
     safeCall(Tabs.TeleFarm, "Toggle", {
         Title = "Auto Ăn Quả",
-        Value = true,
+        Value = autoFruitOn,
         Callback = function(state)
             setAutoFruit(state == true)
             refreshAllFloatingButtons()
@@ -2427,7 +2427,7 @@ setEspFlag("Hologram", true)
 safeCall(Tabs.Esp, "Section", { Title = "ESP Mod" })
 safeCall(Tabs.Esp, "Toggle", {
     Title = "Esp Line",
-    Value = true,
+    Value = EspCfg.Line,
     Callback = function(state) setEspFlag("Line", state == true) end
 })
 safeCall(Tabs.Esp, "Toggle", {
@@ -2452,7 +2452,7 @@ safeCall(Tabs.Esp, "Toggle", {
 })
 safeCall(Tabs.Esp, "Toggle", {
     Title = "Esp Hologram",
-    Value = true,
+    Value = EspCfg.Hologram,
     Callback = function(state) setEspFlag("Hologram", state == true) end
 })
 
@@ -2660,7 +2660,7 @@ for _, def in ipairs(floatDefinitions) do
     end
     safeCall(Tabs.OnOff, "Toggle", {
         Title = "Nút Nổi: " .. def.label,
-        Value = floatDefaultVisible[def.id] == true,
+        Value = (FloatingRegistry[def.id] and FloatingRegistry[def.id].isFloatingVisible()) == true,
         Callback = function(vis)
             local entry = FloatingRegistry[def.id]
             if entry then
