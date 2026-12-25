@@ -1360,13 +1360,33 @@ local function killAuraStep()
     local npcs = debris and debris:FindFirstChild("NPCs")
     if not (remote and remote:IsA("RemoteEvent") and npcs) then return end
     local attackTool = character:FindFirstChild("Ice Sword") or character:FindFirstChild("Ghost Scythe") or character:FindFirstChild("Coral Trident") or character:FindFirstChild("Cutlass") or character:FindFirstChild("Cyber Sword") or character:FindFirstChild("Samurai Long Sword") or character:FindFirstChild("Monk Staff")
-    if remoteName == "SwordHit" and attackTool then
+    local hasAxe, hasSpear, hasSword = false, false, false
+    for _, child in ipairs(character:GetChildren()) do
+        if child:IsA("Tool") then
+            if string.find(child.Name, "Axe", 1, true) then hasAxe = true end
+            if string.find(child.Name, "Spear", 1, true) then hasSpear = true end
+            if string.find(child.Name, "Sword", 1, true) or string.find(child.Name, "Cutlass", 1, true) or string.find(child.Name, "Trident", 1, true) then hasSword = true end
+        end
+    end
+    if (remoteName == "SwordHit" or (hasAxe and hasSpear and hasSword)) and attackTool then
         local swordTool = attackTool
         local swordRemote = swordTool and swordTool:FindFirstChild("Remote")
         if swordRemote and swordRemote:IsA("RemoteEvent") then
             pcall(function()
                 swordRemote:FireServer("Attack")
             end)
+        end
+    end
+    local remotes = { remote }
+    if hasAxe and hasSpear then
+        local axeRemote = ReplicatedStorage:FindFirstChild("AxeHit")
+        local spearRemote = ReplicatedStorage:FindFirstChild("SpearHit")
+        if axeRemote and axeRemote:IsA("RemoteEvent") and spearRemote and spearRemote:IsA("RemoteEvent") then
+            remotes = { spearRemote, axeRemote }
+            local swordHitRemote = ReplicatedStorage:FindFirstChild("SwordHit")
+            if hasSword and swordHitRemote and swordHitRemote:IsA("RemoteEvent") then
+                table.insert(remotes, swordHitRemote)
+            end
         end
     end
     local maxHits = killAuraMultiOn and killAuraMaxTargets or 1
@@ -1388,13 +1408,15 @@ local function killAuraStep()
     for _, c in ipairs(candidates) do
         if not killAuraOn then break end
         if hitCount >= maxHits then break end
-        local counter = killAuraHitCounter
-        killAuraHitCounter += 1
         -- Mob có Humanoid dùng "npc_humanoid", mob còn lại dùng "npc_attribute" (quy tắc tạm, cần kiểm tra)
         local attackKind = c.hum and "npc_humanoid" or "npc_attribute"
-        pcall(function()
-            remote:FireServer(c.mob, attackKind, counter)
-        end)
+        for _, hitRemote in ipairs(remotes) do
+            local counter = killAuraHitCounter
+            killAuraHitCounter += 1
+            pcall(function()
+                hitRemote:FireServer(c.mob, attackKind, counter)
+            end)
+        end
         hitCount += 1
     end
 end
@@ -1993,7 +2015,7 @@ do
         setAutoEquip("Sword", false)
     end
 
-    safeCall(Tabs.Auto, "Section", { Title = "Trang Bị Vũ Khí" })
+    safeCall(Tabs.Auto, "Section", { Title = "Cầm 2 Vũ Khí" })
     for _, kind in ipairs({ "Axe", "Spear", "Sword" }) do
         safeCall(Tabs.Auto, "Toggle", {
             Title = "Trang Bị " .. kind,
