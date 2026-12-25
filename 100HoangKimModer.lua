@@ -202,7 +202,6 @@ local Tabs = {
     Main = safeCreateTab("Main", "star"),
     Esp = safeCreateTab("Esp", "eye"),
     Khac = safeCreateTab("Khác", "sliders"),
-    Solo = safeCreateTab("Solo", "swords"),
     OnOff = safeCreateTab("floating", "toggle-right"),
 }
 
@@ -2458,71 +2457,6 @@ safeCall(Tabs.Esp, "Toggle", {
 })
 
 -- =========================================================
--- TAB SOLO: AUTO KILL & BRING HUMANOID (TRÍCH TỪ menu1, GIỮ NGUYÊN LOGIC)
--- =========================================================
-local soloStopAll = function() end
-
-do
-    local bring, kill = false, false
-    local soloConn = nil
-
-    local function soloStep()
-        local char = LocalPlayer.Character
-        if not char then return end
-        local hrp = char:FindFirstChild("HumanoidRootPart")
-        local hum = char:FindFirstChildOfClass("Humanoid")
-        if not hrp or not hum then return end
-
-        for _, v in pairs(workspace:GetDescendants()) do
-            if v:IsA("Model") and v:FindFirstChild("Humanoid") and v:FindFirstChild("HumanoidRootPart") then
-                if v ~= char then
-                    if bring then
-                        v.HumanoidRootPart.CFrame = hrp.CFrame * CFrame.new(0,0,-3)
-                    end
-                    if kill then
-                        v.Humanoid.Health = 0
-                    end
-                end
-            end
-        end
-    end
-
-    local function soloUpdateConn()
-        if bring or kill then
-            if not soloConn then
-                soloConn = RunService.Heartbeat:Connect(soloStep)
-            end
-        elseif soloConn then
-            soloConn:Disconnect()
-            soloConn = nil
-        end
-    end
-
-    soloStopAll = function()
-        bring, kill = false, false
-        soloUpdateConn()
-    end
-
-    safeCall(Tabs.Solo, "Section", { Title = "Auto Kill & Bring Humanoid" })
-    safeCall(Tabs.Solo, "Toggle", {
-        Title = "Auto Kill",
-        Default = false,
-        Callback = function(state)
-            kill = (state == true)
-            soloUpdateConn()
-        end
-    })
-    safeCall(Tabs.Solo, "Toggle", {
-        Title = "Bring Humanoid",
-        Default = false,
-        Callback = function(state)
-            bring = (state == true)
-            soloUpdateConn()
-        end
-    })
-end
-
--- =========================================================
 -- ĐĂNG KÝ NÚT NỔI & TAB ON/OFF CHO CÁC CHỨC NĂNG CÒN LẠI
 -- =========================================================
 local floatDefinitions = {
@@ -2751,7 +2685,6 @@ local function turnOffAllFeaturesOnExit()
     setKhoQua(false)
     treeAuraStop()
     autoFruitStop()
-    soloStopAll()
     for k in pairs(EspCfg) do EspCfg[k] = false end
     espUpdateConn()
     for flagName, _ in pairs(KhacState.Flags) do
