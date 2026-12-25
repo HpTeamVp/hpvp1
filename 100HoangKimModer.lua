@@ -1765,10 +1765,10 @@ do
         setAutoKill(false)
     end
 
-    -- Tab Pro: Bring Humanoid
-    safeCall(Tabs.Pro, "Section", { Title = "Bring Humanoid" })
+    -- Tab Pro: Kéo Mod Đến Trước mặt
+    safeCall(Tabs.Pro, "Section", { Title = "Kéo Mod Đến Trước mặt" })
     safeCall(Tabs.Pro, "Toggle", {
-        Title = "Bring Humanoid",
+        Title = "Kéo Mod Đến Trước mặt",
         Value = bringOn,
         Callback = function(state)
             setBringHumanoid(state == true)
@@ -1776,9 +1776,9 @@ do
         end
     })
 
-    -- Tab Main: Mod Tự Động Chết, đặt ngay dưới Kill Aura
-    safeCall(Tabs.Main, "Section", { Title = "Mod Tự Động Chết" })
-    safeCall(Tabs.Main, "Toggle", {
+    -- Tab Pro: Mod Tự Động Chết
+    safeCall(Tabs.Pro, "Section", { Title = "Mod Tự Động Chết" })
+    safeCall(Tabs.Pro, "Toggle", {
         Title = "Mod Tự Động Chết",
         Value = killOn,
         Callback = function(state)
@@ -2550,7 +2550,7 @@ local floatDefinitions = {
     },
     {
         id = "BringHumanoid",
-        label = "Bring Humanoid",
+        label = "Kéo Mod Đến Trước mặt",
         defaultPos = UDim2.fromOffset(890, 570),
         getState = function() return bringApi.get() end,
         setState = function(state) bringApi.set(state == true); refreshAllFloatingButtons() end
