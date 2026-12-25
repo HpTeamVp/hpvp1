@@ -1966,6 +1966,7 @@ safeCall(Tabs.TeleFarm, "Slider", {
 })
 
 local autoShootStop = function() end
+local autoGunApi = { get = function() return false end, set = function() end }
 
 do
     local AUTO_SHOOT_WEAPONS = { "Snowball Launcher", "Crossbow", "Flintlock" }
@@ -2066,6 +2067,9 @@ do
         end
     end
 
+    autoGunApi.get = function() return autoGunOn end
+    autoGunApi.set = setAutoGun
+
     autoShootStop = function()
         setAutoShoot(false)
         setAutoGun(false)
@@ -2084,6 +2088,7 @@ do
         Default = false,
         Callback = function(state)
             setAutoGun(state == true)
+            refreshAllFloatingButtons()
         end
     })
 end
@@ -2715,6 +2720,13 @@ safeCall(Tabs.Esp, "Toggle", {
 -- =========================================================
 local floatDefinitions = {
     {
+        id = "AutoGun",
+        label = "Cầm Lên Tay All Súng",
+        defaultPos = UDim2.fromOffset(755, 170),
+        getState = function() return autoGunApi.get() end,
+        setState = function(state) autoGunApi.set(state == true); refreshAllFloatingButtons() end
+    },
+    {
         id = "AutoRow",
         label = "Auto Chèo",
         defaultPos = UDim2.fromOffset(755, 120),
@@ -2911,7 +2923,7 @@ safeCall(Tabs.OnOff, "Section", { Title = "Bật / Tắt Nút Nổi Từng Chứ
 
 local floatDefaultVisible = {
     SeaShellFarm = true, TreeAura = true, NoClip = true, FlyAir = true,
-    TeleFarmLua = true, TeleFarmNen = true, AutoKhoQua = true, KillAura = true,
+    TeleFarmLua = true, TeleFarmNen = true, AutoKhoQua = true, KillAura = true, AutoGun = true,
 }
 
 for _, def in ipairs(floatDefinitions) do
