@@ -2087,6 +2087,39 @@ do
     })
 end
 
+do
+    safeCall(Tabs.TeleFarm, "Section", { Title = "Tele Farm SeaShell" })
+    safeCall(Tabs.TeleFarm, "Button", {
+        Title = "Tele Farm SeaShell",
+        Callback = function()
+            local hrp = teleFarmGetHrp()
+            if not hrp then
+                warn("[HoangKimModer] Chưa có nhân vật")
+                return
+            end
+            local bestCF = nil
+            local bestD = 300
+            for _, obj in ipairs(Workspace:GetDescendants()) do
+                if (obj:IsA("Model") or obj:IsA("BasePart")) and string.find(string.lower(obj.Name), "seashell", 1, true) then
+                    local cf = teleFarmGetCFrame(obj)
+                    if cf then
+                        local d = (cf.Position - hrp.Position).Magnitude
+                        if d <= bestD then
+                            bestD = d
+                            bestCF = cf
+                        end
+                    end
+                end
+            end
+            if bestCF then
+                teleFarmTo(bestCF)
+            else
+                warn("[HoangKimModer] Không tìm thấy SeaShell trong phạm vi 300 studs")
+            end
+        end
+    })
+end
+
 -- ESP MOD: mục tiêu trong workspace._Debris.NPCs (npc_humanoid và npc_attribute)
 -- Line/Box/Name/Health/Distance vẽ bằng Frame 2D trong ScreenGui riêng (không cần Drawing API)
 -- Hologram: Highlight tím (giữ nguyên)
