@@ -331,7 +331,11 @@ local function registerFloatingFeature(opts)
             local ok, res = pcall(getState)
             if ok then active = (res == true) end
         end
-        btn.Text = label .. "\n" .. (active and "[ ON ]" or "[ OFF ]")
+        if opts.oneShot then
+            btn.Text = label
+        else
+            btn.Text = label .. "\n" .. (active and "[ ON ]" or "[ OFF ]")
+        end
         btn.BackgroundColor3 = active and Color3.fromRGB(34, 132, 78) or Color3.fromRGB(36, 39, 52)
         stroke.Color = Color3.fromRGB(0, 0, 0)
     end
@@ -2087,35 +2091,63 @@ do
     })
 end
 
+local seaShellApi = { run = function() end }
+
 do
+    local seaShellRunning = false
+    local SEASHELL_RANGE = 300
+
+    local function seaShellRun()
+        if seaShellRunning then return end
+        local startHrp = teleFarmGetHrp()
+        if not startHrp then
+            warn("[HoangKimModer] Chưa có nhân vật")
+            return
+        end
+        seaShellRunning = true
+        local origin = startHrp.CFrame
+        task.spawn(function()
+            local visited = {}
+            while true do
+                local hrp = teleFarmGetHrp()
+                if not hrp then break end
+                local bestCF, bestD, bestObj = nil, SEASHELL_RANGE, nil
+                for _, obj in ipairs(Workspace:GetDescendants()) do
+                    if not visited[obj] and (obj:IsA("Model") or obj:IsA("BasePart"))
+                        and string.find(string.lower(obj.Name), "seashell", 1, true) then
+                        local cf = teleFarmGetCFrame(obj)
+                        if cf then
+                            local d = (cf.Position - hrp.Position).Magnitude
+                            if d <= bestD then
+                                bestD = d
+                                bestCF = cf
+                                bestObj = obj
+                            end
+                        end
+                    end
+                end
+                if not bestObj then break end
+                visited[bestObj] = true
+                teleFarmTo(bestCF)
+                task.wait(0.15)
+            end
+            local hrpEnd = teleFarmGetHrp()
+            if hrpEnd then
+                pcall(function()
+                    hrpEnd.CFrame = origin
+                end)
+            end
+            seaShellRunning = false
+        end)
+    end
+
+    seaShellApi.run = seaShellRun
+
     safeCall(Tabs.TeleFarm, "Section", { Title = "Tele Farm SeaShell" })
     safeCall(Tabs.TeleFarm, "Button", {
         Title = "Tele Farm SeaShell",
         Callback = function()
-            local hrp = teleFarmGetHrp()
-            if not hrp then
-                warn("[HoangKimModer] Chưa có nhân vật")
-                return
-            end
-            local bestCF = nil
-            local bestD = 300
-            for _, obj in ipairs(Workspace:GetDescendants()) do
-                if (obj:IsA("Model") or obj:IsA("BasePart")) and string.find(string.lower(obj.Name), "seashell", 1, true) then
-                    local cf = teleFarmGetCFrame(obj)
-                    if cf then
-                        local d = (cf.Position - hrp.Position).Magnitude
-                        if d <= bestD then
-                            bestD = d
-                            bestCF = cf
-                        end
-                    end
-                end
-            end
-            if bestCF then
-                teleFarmTo(bestCF)
-            else
-                warn("[HoangKimModer] Không tìm thấy SeaShell trong phạm vi 300 studs")
-            end
+            seaShellRun()
         end
     })
 end
@@ -2424,6 +2456,14 @@ safeCall(Tabs.Esp, "Toggle", {
 -- ĐĂNG KÝ NÚT NỔI & TAB ON/OFF CHO CÁC CHỨC NĂNG CÒN LẠI
 -- =========================================================
 local floatDefinitions = {
+    {
+        id = "SeaShellFarm",
+        label = "Tele Farm SeaShell",
+        oneShot = true,
+        defaultPos = UDim2.fromOffset(890, 470),
+        getState = function() return false end,
+        setState = function(state) if state then seaShellApi.run() end end
+    },
     {
         id = "AutoFruit",
         label = "Auto Ăn Quả",
