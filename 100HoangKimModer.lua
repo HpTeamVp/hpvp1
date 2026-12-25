@@ -1788,6 +1788,78 @@ do
     })
 end
 
+local healthStop = function() end
+
+do
+    local healthOn = false
+    local healthMax = 100000
+    local healthConn = nil
+    local origHum = nil
+    local origMax = nil
+
+    local function healthApply()
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not hum then return end
+        if hum ~= origHum then
+            origHum = hum
+            origMax = hum.MaxHealth
+        end
+        hum.MaxHealth = healthMax
+        if hum.Health < healthMax then
+            hum.Health = healthMax
+        end
+    end
+
+    local function healthRestore()
+        if origHum and origHum.Parent and origMax then
+            pcall(function()
+                origHum.MaxHealth = origMax
+            end)
+        end
+        origHum = nil
+        origMax = nil
+    end
+
+    local function setHealth(state)
+        healthOn = state == true
+        if healthOn then
+            if not healthConn then
+                healthConn = RunService.Heartbeat:Connect(function()
+                    pcall(healthApply)
+                end)
+            end
+        else
+            if healthConn then
+                healthConn:Disconnect()
+                healthConn = nil
+            end
+            pcall(healthRestore)
+        end
+    end
+
+    healthStop = function()
+        setHealth(false)
+    end
+
+    safeCall(Tabs.Pro, "Section", { Title = "Health" })
+    safeCall(Tabs.Pro, "Toggle", {
+        Title = "Health Max",
+        Value = healthOn,
+        Callback = function(state)
+            setHealth(state == true)
+        end
+    })
+    safeCall(Tabs.Pro, "Slider", {
+        Title = "Máu tối đa",
+        Value = { Min = 100, Max = 1000000, Default = healthMax },
+        Step = 100,
+        Callback = function(val)
+            healthMax = math.clamp(tonumber(val) or healthMax, 100, 1000000)
+        end
+    })
+end
+
 local treeAuraStop = function() end
 local treeAuraApi = { get = function() return false end, set = function() end }
 local treeHpApi = { get = function() return false end, set = function() end }
@@ -2782,6 +2854,7 @@ local function turnOffAllFeaturesOnExit()
     treeAuraStop()
     autoFruitStop()
     proStop()
+    healthStop()
     for k in pairs(EspCfg) do EspCfg[k] = false end
     espUpdateConn()
     for flagName, _ in pairs(KhacState.Flags) do
