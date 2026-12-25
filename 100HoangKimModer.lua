@@ -1723,7 +1723,7 @@ do
         local hrp = char:FindFirstChild("HumanoidRootPart")
         if not hrp then return end
         for _, v in pairs(Workspace:GetDescendants()) do
-            if v:IsA("Model") and v:FindFirstChild("Humanoid") and v:FindFirstChild("HumanoidRootPart") and v ~= char then
+            if v:IsA("Model") and v:FindFirstChild("Humanoid") and v:FindFirstChild("HumanoidRootPart") and v ~= char and not Players:GetPlayerFromCharacter(v) then
                 if bringOn then
                     v.HumanoidRootPart.CFrame = hrp.CFrame * CFrame.new(0, 0, -3)
                 end
