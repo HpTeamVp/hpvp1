@@ -1979,12 +1979,16 @@ do
         local npcs = debris and debris:FindFirstChild("NPCs")
         if not (hrp and npcs) then return nil end
         local bestRoot, bestDist = nil, math.huge
+        local losParams = RaycastParams.new()
+        losParams.FilterType = Enum.RaycastFilterType.Exclude
+        losParams.FilterDescendantsInstances = { LocalPlayer.Character, npcs }
+        losParams.RespectCanCollide = true
         for _, model in ipairs(npcs:GetDescendants()) do
             if model:IsA("Model") and model:FindFirstChildOfClass("Humanoid") then
                 local _, root = ModScanner.validate(model)
                 if root then
                     local dist = (root.Position - hrp.Position).Magnitude
-                    if dist < bestDist then
+                    if dist < bestDist and not Workspace:Raycast(hrp.Position, root.Position - hrp.Position, losParams) then
                         bestRoot, bestDist = root, dist
                     end
                 end
