@@ -200,6 +200,7 @@ end
 local Tabs = {
     TeleFarm = safeCreateTab("Tele Farm", "map-pin"),
     Main = safeCreateTab("Main", "star"),
+    Pro = safeCreateTab("Pro", "zap"),
     Esp = safeCreateTab("Esp", "eye"),
     Khac = safeCreateTab("Khác", "sliders"),
     OnOff = safeCreateTab("floating", "toggle-right"),
@@ -1707,6 +1708,86 @@ safeCall(Tabs.Main, "Slider", {
     end
 })
 
+local proStop = function() end
+local bringApi = { get = function() return false end, set = function() end }
+local killApi = { get = function() return false end, set = function() end }
+
+do
+    local bringOn = false
+    local killOn = false
+    local proConn = nil
+
+    local function proTick()
+        local char = LocalPlayer.Character
+        if not char then return end
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        if not hrp then return end
+        for _, v in pairs(Workspace:GetDescendants()) do
+            if v:IsA("Model") and v:FindFirstChild("Humanoid") and v:FindFirstChild("HumanoidRootPart") and v ~= char then
+                if bringOn then
+                    v.HumanoidRootPart.CFrame = hrp.CFrame * CFrame.new(0, 0, -3)
+                end
+                if killOn then
+                    v.Humanoid.Health = 0
+                end
+            end
+        end
+    end
+
+    local function proUpdateConn()
+        if (bringOn or killOn) and not proConn then
+            proConn = RunService.Heartbeat:Connect(function()
+                pcall(proTick)
+            end)
+        elseif not (bringOn or killOn) and proConn then
+            proConn:Disconnect()
+            proConn = nil
+        end
+    end
+
+    local function setBringHumanoid(state)
+        bringOn = state == true
+        proUpdateConn()
+    end
+
+    local function setAutoKill(state)
+        killOn = state == true
+        proUpdateConn()
+    end
+
+    bringApi.get = function() return bringOn end
+    bringApi.set = setBringHumanoid
+    killApi.get = function() return killOn end
+    killApi.set = setAutoKill
+
+    proStop = function()
+        setBringHumanoid(false)
+        setAutoKill(false)
+    end
+
+    -- Tab Pro: Bring Humanoid
+    safeCall(Tabs.Pro, "Section", { Title = "Bring Humanoid" })
+    safeCall(Tabs.Pro, "Toggle", {
+        Title = "Bring Humanoid",
+        Value = bringOn,
+        Callback = function(state)
+            setBringHumanoid(state == true)
+            refreshAllFloatingButtons()
+        end
+    })
+
+    -- Tab Main: Auto Kill, đặt ngay dưới Kill Aura
+    safeCall(Tabs.Main, "Section", { Title = "Auto Kill" })
+    safeCall(Tabs.Main, "Toggle", {
+        Title = "Auto Kill",
+        Value = killOn,
+        Callback = function(state)
+            setAutoKill(state == true)
+            refreshAllFloatingButtons()
+        end
+    })
+end
+
 local treeAuraStop = function() end
 local treeAuraApi = { get = function() return false end, set = function() end }
 local treeHpApi = { get = function() return false end, set = function() end }
@@ -2461,6 +2542,20 @@ safeCall(Tabs.Esp, "Toggle", {
 -- =========================================================
 local floatDefinitions = {
     {
+        id = "AutoKill",
+        label = "Auto Kill",
+        defaultPos = UDim2.fromOffset(890, 520),
+        getState = function() return killApi.get() end,
+        setState = function(state) killApi.set(state == true); refreshAllFloatingButtons() end
+    },
+    {
+        id = "BringHumanoid",
+        label = "Bring Humanoid",
+        defaultPos = UDim2.fromOffset(890, 570),
+        getState = function() return bringApi.get() end,
+        setState = function(state) bringApi.set(state == true); refreshAllFloatingButtons() end
+    },
+    {
         id = "SeaShellFarm",
         label = "Tele Farm SeaShell",
         oneShot = true,
@@ -2650,6 +2745,7 @@ safeCall(Tabs.OnOff, "Section", { Title = "Bật / Tắt Nút Nổi Từng Chứ
 
 local floatDefaultVisible = {
     SeaShellFarm = true, TreeAura = true, NoClip = true, FlyAir = true,
+    AutoKill = true, BringHumanoid = true,
     TeleFarmLua = true, TeleFarmNen = true, AutoKhoQua = true, KillAura = true,
 }
 
@@ -2685,6 +2781,7 @@ local function turnOffAllFeaturesOnExit()
     setKhoQua(false)
     treeAuraStop()
     autoFruitStop()
+    proStop()
     for k in pairs(EspCfg) do EspCfg[k] = false end
     espUpdateConn()
     for flagName, _ in pairs(KhacState.Flags) do
