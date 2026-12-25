@@ -199,6 +199,7 @@ end
 
 local Tabs = {
     TeleFarm = safeCreateTab("Tele Farm", "map-pin"),
+    Auto = safeCreateTab("Auto", "repeat"),
     Main = safeCreateTab("Main", "star"),
     Esp = safeCreateTab("Esp", "eye"),
     Khac = safeCreateTab("Khác", "sliders"),
@@ -1942,6 +1943,52 @@ safeCall(Tabs.TeleFarm, "Slider", {
     end
 })
 
+local autoRowStop = function() end
+local autoRowApi = { get = function() return false end, set = function() end }
+
+do
+    local autoRowOn = false
+    local autoRowRunning = false
+
+    local function setAutoRow(state)
+        autoRowOn = state == true
+        if autoRowOn and not autoRowRunning then
+            autoRowRunning = true
+            task.spawn(function()
+                while autoRowOn do
+                    pcall(function()
+                        local character = game:GetService("Players").LocalPlayer.Character
+                        local oar = character and character:FindFirstChild("Oar")
+                        if oar then
+                            game:GetService("ReplicatedStorage").Events.Gameplay.RowBoat:FireServer()
+                            oar.RemoteEvent:FireServer()
+                        end
+                    end)
+                    task.wait(0.1)
+                end
+                autoRowRunning = false
+            end)
+        end
+    end
+
+    autoRowApi.get = function() return autoRowOn end
+    autoRowApi.set = setAutoRow
+
+    autoRowStop = function()
+        setAutoRow(false)
+    end
+
+    safeCall(Tabs.Auto, "Section", { Title = "Auto Chèo" })
+    safeCall(Tabs.Auto, "Toggle", {
+        Title = "Auto Chèo",
+        Default = false,
+        Callback = function(state)
+            setAutoRow(state == true)
+            refreshAllFloatingButtons()
+        end
+    })
+end
+
 -- AUTO KHO QUẢ: nhặt Mushroom / Blueberry / Watermelon trong _Carryables, gửi PickUpCarryable(vật thể, vị trí)
 local KhoQuaCfg = { Range = 50, Delay = 0.2 }
 local KHO_QUA_ITEMS = {
@@ -1994,15 +2041,15 @@ local function setKhoQua(state)
     end
 end
 
-safeCall(Tabs.TeleFarm, "Section", { Title = "Auto Kho Quả - Thịt" })
-safeCall(Tabs.TeleFarm, "Toggle", {
+safeCall(Tabs.Auto, "Section", { Title = "Auto Kho Quả - Thịt" })
+safeCall(Tabs.Auto, "Toggle", {
     Title = "Auto Kho Quả - Thịt",
     Default = false,
     Callback = function(state)
         setKhoQua(state == true)
     end
 })
-safeCall(Tabs.TeleFarm, "Slider", {
+safeCall(Tabs.Auto, "Slider", {
     Title = "Phạm vi Auto Kho Quả - Thịt",
     Value = { Min = 1, Max = 80, Default = 50 },
     Step = 1,
@@ -2073,8 +2120,8 @@ do
         setAutoFruit(false)
     end
 
-    safeCall(Tabs.TeleFarm, "Section", { Title = "Auto Ăn Quả" })
-    safeCall(Tabs.TeleFarm, "Toggle", {
+    safeCall(Tabs.Auto, "Section", { Title = "Auto Ăn Quả" })
+    safeCall(Tabs.Auto, "Toggle", {
         Title = "Auto Ăn Quả",
         Value = autoFruitOn,
         Callback = function(state)
@@ -2082,7 +2129,7 @@ do
             refreshAllFloatingButtons()
         end
     })
-    safeCall(Tabs.TeleFarm, "Slider", {
+    safeCall(Tabs.Auto, "Slider", {
         Title = "Phạm vi Auto Ăn Quả",
         Value = { Min = 1, Max = 150, Default = 100 },
         Step = 1,
@@ -2461,6 +2508,13 @@ safeCall(Tabs.Esp, "Toggle", {
 -- =========================================================
 local floatDefinitions = {
     {
+        id = "AutoRow",
+        label = "Auto Chèo",
+        defaultPos = UDim2.fromOffset(755, 120),
+        getState = function() return autoRowApi.get() end,
+        setState = function(state) autoRowApi.set(state == true); refreshAllFloatingButtons() end
+    },
+    {
         id = "SeaShellFarm",
         label = "Tele Farm SeaShell",
         oneShot = true,
@@ -2685,6 +2739,7 @@ local function turnOffAllFeaturesOnExit()
     setKhoQua(false)
     treeAuraStop()
     autoFruitStop()
+    autoRowStop()
     for k in pairs(EspCfg) do EspCfg[k] = false end
     espUpdateConn()
     for flagName, _ in pairs(KhacState.Flags) do
