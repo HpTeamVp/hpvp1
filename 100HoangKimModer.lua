@@ -1965,6 +1965,95 @@ safeCall(Tabs.TeleFarm, "Slider", {
     end
 })
 
+local autoShootStop = function() end
+
+do
+    local AUTO_SHOOT_WEAPONS = { "Snowball Launcher", "Crossbow" }
+    local autoShootOn = false
+    local autoShootRunning = false
+    local autoShootCounter = 1
+
+    local function autoShootTarget()
+        local hrp = teleFarmGetHrp()
+        local debris = Workspace:FindFirstChild("_Debris")
+        local npcs = debris and debris:FindFirstChild("NPCs")
+        if not (hrp and npcs) then return nil end
+        local bestRoot, bestDist = nil, math.huge
+        for _, model in ipairs(npcs:GetDescendants()) do
+            if model:IsA("Model") and model:FindFirstChildOfClass("Humanoid") then
+                local _, root = ModScanner.validate(model)
+                if root then
+                    local dist = (root.Position - hrp.Position).Magnitude
+                    if dist < bestDist then
+                        bestRoot, bestDist = root, dist
+                    end
+                end
+            end
+        end
+        return bestRoot
+    end
+
+    local function autoShootStep()
+        local character = LocalPlayer.Character
+        local hum = character and character:FindFirstChildOfClass("Humanoid")
+        local backpack = LocalPlayer:FindFirstChild("Backpack")
+        if not (hum and hum.Health > 0 and backpack) then return end
+
+        local weapons = {}
+        for _, name in ipairs(AUTO_SHOOT_WEAPONS) do
+            local tool = character:FindFirstChild(name)
+            if not tool then
+                tool = backpack:FindFirstChild(name)
+                if tool then tool.Parent = character end
+            end
+            if tool then table.insert(weapons, tool) end
+        end
+
+        local target = #weapons > 0 and autoShootTarget()
+        if not target then return end
+        for _, weapon in ipairs(weapons) do
+            local remote = weapon:FindFirstChild("MouseEvent")
+            if remote then
+                local args = {
+                    [1] = target.Position,
+                    [2] = autoShootCounter,
+                }
+                autoShootCounter += 1
+                pcall(function()
+                    remote:FireServer(table.unpack(args))
+                end)
+            end
+        end
+    end
+
+    local function setAutoShoot(state)
+        autoShootOn = state == true
+        if autoShootOn and not autoShootRunning then
+            autoShootRunning = true
+            task.spawn(function()
+                while autoShootOn do
+                    pcall(autoShootStep)
+                    task.wait(0.2)
+                end
+                autoShootRunning = false
+            end)
+        end
+    end
+
+    autoShootStop = function()
+        setAutoShoot(false)
+    end
+
+    safeCall(Tabs.Auto, "Section", { Title = "Auto Bắn" })
+    safeCall(Tabs.Auto, "Toggle", {
+        Title = "Auto Bắn",
+        Default = false,
+        Callback = function(state)
+            setAutoShoot(state == true)
+        end
+    })
+end
+
 local autoEquipStop = function() end
 
 do
@@ -2825,6 +2914,7 @@ local function turnOffAllFeaturesOnExit()
     autoFruitStop()
     autoRowStop()
     autoEquipStop()
+    autoShootStop()
     for k in pairs(EspCfg) do EspCfg[k] = false end
     espUpdateConn()
     for flagName, _ in pairs(KhacState.Flags) do
