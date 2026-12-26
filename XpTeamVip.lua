@@ -36,12 +36,12 @@ do
     title.Position = UDim2.new(0.5, 0, 0, 6)
     title.Size = UDim2.fromOffset(300, 30)
     title.Font = Enum.Font.GothamBlack
-    title.TextSize = 24
+    title.TextSize = 16
     title.TextStrokeTransparency = 0
     title.RichText = true
     title.Parent = titleGui
 
-    local TITLE_TEXT = "Xp Team Vip"
+    local TITLE_TEXT = "ˣᵖ ᵀᵉᵃᵐ ⱽᵖ"
     local COLORS = { "#FF0000", "#FF7F00", "#FFFF00", "#00FF00", "#00FFFF", "#0000FF", "#8B00FF" }
     local lastShift = -1
     RunService.RenderStepped:Connect(function()
@@ -49,9 +49,11 @@ do
         if shift == lastShift then return end
         lastShift = shift
         local parts = {}
-        for i = 1, #TITLE_TEXT do
+        local i = 0
+        for _, code in utf8.codes(TITLE_TEXT) do
+            i += 1
             local color = COLORS[(i - shift) % #COLORS + 1]
-            parts[i] = '<font color="' .. color .. '">' .. string.sub(TITLE_TEXT, i, i) .. '</font>'
+            parts[i] = '<font color="' .. color .. '">' .. utf8.char(code) .. '</font>'
         end
         title.Text = table.concat(parts)
     end)
@@ -210,7 +212,6 @@ end
 
 do
     local ESP_GREEN = Color3.fromRGB(0, 255, 0)
-    local ESP_PURPLE = Color3.fromRGB(170, 0, 255)
     local espLines = {}
     local espHolo = {}
     local espGui = nil
@@ -247,8 +248,8 @@ do
             if not h or h.Parent ~= model then
                 h = Instance.new("Highlight")
                 h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-                h.FillColor = ESP_PURPLE
-                h.OutlineColor = ESP_PURPLE
+                h.FillColor = ESP_GREEN
+                h.OutlineColor = ESP_GREEN
                 h.FillTransparency = 0.6
                 h.Adornee = model
                 h.Parent = model
