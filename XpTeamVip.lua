@@ -128,7 +128,7 @@ do
         end)
     end
 
-    local function addFloatingButton(label, position, getState, setState)
+    local function addFloatingButton(label, position, getState, setState, oneShot)
         local btn = Instance.new("TextButton")
         btn.Size = UDim2.fromOffset(124, 42)
         btn.Position = position
@@ -151,7 +151,7 @@ do
 
         local function refreshBtn()
             local active = getState() == true
-            btn.Text = label .. "\n" .. (active and "[ ON ]" or "[ OFF ]")
+            btn.Text = oneShot and label or (label .. "\n" .. (active and "[ ON ]" or "[ OFF ]"))
             btn.BackgroundColor3 = active and Color3.fromRGB(34, 132, 78) or Color3.fromRGB(36, 39, 52)
         end
 
@@ -524,6 +524,55 @@ do
     addFloatingButton("Tele Farm Lửa", UDim2.fromOffset(8, 63), function() return teleFarmOn end, setTeleFarm)
     addFloatingButton("Tele Farm Nén", UDim2.fromOffset(8, 109), function() return teleFarmNenOn end, setTeleFarmNen)
     addFloatingButton("Fly Air + No Clip", UDim2.fromOffset(8, 155), function() return flyOn end, setFlyNoClip)
+
+    local seaShellRunning = false
+    local SEASHELL_RANGE = 300
+
+    local function seaShellRun()
+        if seaShellRunning then return end
+        local startHrp = hrpOfMe()
+        if not startHrp then
+            warn("[XpTeamVip] Chưa có nhân vật")
+            return
+        end
+        seaShellRunning = true
+        local origin = startHrp.CFrame
+        task.spawn(function()
+            local visited = {}
+            while true do
+                local hrp = hrpOfMe()
+                if not hrp then break end
+                local bestCF, bestD, bestObj = nil, SEASHELL_RANGE, nil
+                for _, obj in ipairs(Workspace:GetDescendants()) do
+                    if not visited[obj] and (obj:IsA("Model") or obj:IsA("BasePart"))
+                        and string.find(string.lower(obj.Name), "seashell", 1, true) then
+                        local cf = getCFrameOf(obj)
+                        if cf then
+                            local d = (cf.Position - hrp.Position).Magnitude
+                            if d <= bestD then
+                                bestD = d
+                                bestCF = cf
+                                bestObj = obj
+                            end
+                        end
+                    end
+                end
+                if not bestObj then break end
+                visited[bestObj] = true
+                teleFarmTo(bestCF)
+                task.wait(0.15)
+            end
+            local hrpEnd = hrpOfMe()
+            if hrpEnd then
+                pcall(function()
+                    hrpEnd.CFrame = origin
+                end)
+            end
+            seaShellRunning = false
+        end)
+    end
+
+    addFloatingButton("Farm Seashell", UDim2.fromOffset(8, 201), function() return false end, seaShellRun, true)
 end
 
 do
@@ -897,6 +946,52 @@ do
             h:ChangeState(Enum.HumanoidStateType.Jumping)
             local v = r.AssemblyLinearVelocity
             r.AssemblyLinearVelocity = Vector3.new(v.X, math.max(power, 30), v.Z)
+        end
+    end)
+end
+
+do
+    local CHEST_RED = Color3.fromRGB(255, 0, 0)
+    local chestHolo = {}
+
+    local function isChest(obj)
+        return (obj:IsA("Model") or obj:IsA("BasePart")) and string.find(string.lower(obj.Name), "chest", 1, true) ~= nil
+    end
+
+    local function hasChestParent(obj)
+        local p = obj.Parent
+        while p and p ~= Workspace do
+            if isChest(p) or p:FindFirstChildOfClass("Humanoid") then return true end
+            p = p.Parent
+        end
+        return false
+    end
+
+    local function chestStep()
+        for _, obj in ipairs(Workspace:GetDescendants()) do
+            if isChest(obj) and not hasChestParent(obj) then
+                local h = chestHolo[obj]
+                if not h or h.Parent ~= obj then
+                    h = Instance.new("Highlight")
+                    h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                    h.FillColor = CHEST_RED
+                    h.OutlineColor = CHEST_RED
+                    h.FillTransparency = 0.6
+                    h.Adornee = obj
+                    h.Parent = obj
+                    chestHolo[obj] = h
+                end
+            end
+        end
+        for obj in pairs(chestHolo) do
+            if not obj:IsDescendantOf(Workspace) then chestHolo[obj] = nil end
+        end
+    end
+
+    task.spawn(function()
+        while true do
+            pcall(chestStep)
+            task.wait(2)
         end
     end)
 end
