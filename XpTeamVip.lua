@@ -661,8 +661,8 @@ do
         end
     end
 
-    addFloatingButton("Auto Mở Rương", UDim2.fromOffset(8, 247), function() return autoChestOn end, setAutoChest)
-    chestButton = addFloatingButton("Hiện Chest", UDim2.fromOffset(8, 293), function() return false end, openCurrentChest, true)
+    addFloatingButton("Auto Mở Rương", UDim2.new(1, -150, 0, 104), function() return autoChestOn end, setAutoChest)
+    chestButton = addFloatingButton("Hiện Chest", UDim2.new(1, -211, 0, 26), function() return false end, openCurrentChest, true)
     chestButton.Visible = false
 end
 
@@ -1083,6 +1083,22 @@ do
         while true do
             pcall(chestStep)
             task.wait(2)
+        end
+    end)
+end
+
+do
+    task.spawn(function()
+        while true do
+            pcall(function()
+                local character = LocalPlayer.Character
+                local oar = character and character:FindFirstChild("Oar")
+                if oar then
+                    ReplicatedStorage.Events.Gameplay.RowBoat:FireServer()
+                    oar.RemoteEvent:FireServer()
+                end
+            end)
+            task.wait(0.1)
         end
     end)
 end
