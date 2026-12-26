@@ -586,30 +586,19 @@ do
         return (obj:IsA("Model") or obj:IsA("BasePart")) and string.find(string.lower(obj.Name), "chest", 1, true) ~= nil
     end
 
-    local function hasChestParent(obj, folder)
-        local p = obj.Parent
-        while p and p ~= folder do
-            if isChest(p) or p:FindFirstChildOfClass("Humanoid") then return true end
-            p = p.Parent
-        end
-        return false
-    end
-
     local function findNextChest()
         local hrp = hrpOfMe()
         if not hrp then return nil end
         local best, bestDist = nil, math.huge
-        for _, folder in ipairs(Workspace:GetChildren()) do
-            if string.sub(folder.Name, 1, 1) == "_" then
-                for _, obj in ipairs(folder:GetDescendants()) do
-                    if not visitedChests[obj] and isChest(obj) and not hasChestParent(obj, folder) then
-                        local cf = getCFrameOf(obj)
-                        if cf then
-                            local d = (cf.Position - hrp.Position).Magnitude
-                            if d < bestDist then
-                                best, bestDist = obj, d
-                            end
-                        end
+        local crates = Workspace:FindFirstChild("_Crates")
+        if not crates then return nil end
+        for _, obj in ipairs(crates:GetChildren()) do
+            if not visitedChests[obj] and isChest(obj) then
+                local cf = getCFrameOf(obj)
+                if cf then
+                    local d = (cf.Position - hrp.Position).Magnitude
+                    if d < bestDist then
+                        best, bestDist = obj, d
                     end
                 end
             end
@@ -632,15 +621,14 @@ do
         local chest = currentChest
         if not autoChestOn or autoChestBusy or not chest or not chest.Parent then return end
         autoChestBusy = true
-        chestButton.Visible = false
         task.spawn(function()
             local ok, err = pcall(function()
                 teleFarmTo(getCFrameOf(chest))
-                task.wait(0.3)
+                task.wait(0.5)
                 if not autoChestOn then return end
                 local args = { chest }
-                ReplicatedStorage.OpenCrateEvent:InvokeServer(table.unpack(args))
                 visitedChests[chest] = true
+                ReplicatedStorage.OpenCrateEvent:InvokeServer(table.unpack(args))
             end)
             if not ok then warn("[XpTeamVip] Mở rương lỗi: " .. tostring(err)) end
             autoChestBusy = false
@@ -658,6 +646,7 @@ do
             task.spawn(function()
                 while autoChestOn and run == autoChestRun do
                     pcall(refreshChestButton)
+                    openCurrentChest()
                     task.wait(1)
                 end
             end)
