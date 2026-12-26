@@ -578,7 +578,6 @@ do
     local autoChestOn = false
     local autoChestBusy = false
     local autoChestRun = 0
-    local autoChestOrigin = nil
     local visitedChests = setmetatable({}, { __mode = "k" })
     local currentChest = nil
     local chestButton = nil
@@ -655,9 +654,7 @@ do
         autoChestOn = state
         autoChestRun += 1
         local run = autoChestRun
-        local hrp = hrpOfMe()
         if state then
-            autoChestOrigin = hrp and hrp.CFrame
             task.spawn(function()
                 while autoChestOn and run == autoChestRun do
                     pcall(refreshChestButton)
@@ -666,8 +663,7 @@ do
             end)
         else
             chestButton.Visible = false
-            if hrp and autoChestOrigin then hrp.CFrame = autoChestOrigin end
-            autoChestOrigin = nil
+            teleFarmTo(getCFrameOf(Workspace:FindFirstChild("_Raft")))
         end
     end
 
