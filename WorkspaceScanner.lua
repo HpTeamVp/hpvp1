@@ -142,6 +142,63 @@ local results = {}
 local mode = "Tất cả"
 local page = 1
 
+local MAX_LABELS = 200
+local espEnabled = false
+local oldFolder = gui.Parent:FindFirstChild("WorkspaceScannerESP")
+if oldFolder then
+    oldFolder:Destroy()
+end
+local espFolder = make("Folder", {Name = "WorkspaceScannerESP"}, gui.Parent)
+local espButton = button("Tên: TẮT", UDim2.new(1, -124, 0, 3), UDim2.new(0, 86, 0, 24), main)
+
+local function getAdornee(obj)
+    if obj:IsA("BasePart") or obj:IsA("Attachment") then
+        return obj
+    elseif obj:IsA("Model") or obj:IsA("Tool") then
+        return obj:FindFirstChildWhichIsA("BasePart", true)
+    elseif obj:IsA("Decal") or obj:IsA("BillboardGui") or obj:IsA("SurfaceGui") then
+        local parent = obj.Parent
+        if parent and (parent:IsA("BasePart") or parent:IsA("Attachment")) then
+            return parent
+        end
+    end
+    return nil
+end
+
+local function updateLabels()
+    espFolder:ClearAllChildren()
+    if not espEnabled then
+        return
+    end
+
+    local count = 0
+    for _, item in ipairs(results) do
+        local adornee = getAdornee(item.object)
+        if adornee then
+            local billboard = make("BillboardGui", {
+                Adornee = adornee,
+                AlwaysOnTop = true,
+                ResetOnSpawn = false,
+                Size = UDim2.new(0, 150, 0, 20),
+            }, espFolder)
+            make("TextLabel", {
+                Text = item.name,
+                Size = UDim2.new(1, 0, 1, 0),
+                BackgroundTransparency = 1,
+                TextColor3 = item.hidden and Color3.fromRGB(255, 90, 90) or Color3.new(1, 1, 1),
+                TextStrokeTransparency = 0,
+                Font = Enum.Font.GothamBold,
+                TextSize = 12,
+            }, billboard)
+            count = count + 1
+            if count >= MAX_LABELS then
+                break
+            end
+        end
+    end
+    status.Text = status.Text .. " | " .. count .. " tên"
+end
+
 local function showPage()
     for _, child in ipairs(list:GetChildren()) do
         if child:IsA("TextButton") then
@@ -189,12 +246,14 @@ local function applyFilter()
     end
     page = 1
     showPage()
+    updateLabels()
 end
 
 local function scan()
     items = {}
     for _, obj in ipairs(workspace:GetDescendants()) do
         table.insert(items, {
+            object = obj,
             name = obj.Name,
             class = obj.ClassName,
             path = getPath(obj),
@@ -213,6 +272,13 @@ for name, modeButton in pairs(modeButtons) do
 end
 
 searchBox.FocusLost:Connect(applyFilter)
+
+espButton.MouseButton1Click:Connect(function()
+    espEnabled = not espEnabled
+    espButton.Text = espEnabled and "Tên: BẬT" or "Tên: TẮT"
+    showPage()
+    updateLabels()
+end)
 refreshButton.MouseButton1Click:Connect(scan)
 
 prevButton.MouseButton1Click:Connect(function()
