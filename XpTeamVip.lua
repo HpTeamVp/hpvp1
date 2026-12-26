@@ -652,7 +652,6 @@ do
             task.spawn(function()
                 while autoChestOn and run == autoChestRun do
                     pcall(refreshChestButton)
-                    openCurrentChest()
                     task.wait(1)
                 end
             end)
