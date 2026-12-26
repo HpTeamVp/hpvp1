@@ -318,3 +318,98 @@ do
         end
     end)
 end
+
+do
+    local KILL_AURA_LOOP_DELAY = 0.1
+    local killAuraRadius = 150
+    local killAuraHitCounter = 1
+    local killAuraMaxTargets = 5
+
+    local function killAuraWeaponRemote()
+        local names, seen = {}, {}
+        local character = LocalPlayer.Character
+        if character then
+            for _, child in ipairs(character:GetChildren()) do
+                if child:IsA("Tool") then
+                    local name = nil
+                    if string.find(child.Name, "Spear", 1, true) then
+                        name = "SpearHit"
+                    elseif string.find(child.Name, "Sword", 1, true) or string.find(child.Name, "Scythe", 1, true) or string.find(child.Name, "Trident", 1, true) or string.find(child.Name, "Cutlass", 1, true) or string.find(child.Name, "Monk Staff", 1, true) then
+                        name = "SwordHit"
+                    elseif string.find(child.Name, "Axe", 1, true) then
+                        name = "AxeHit"
+                    end
+                    if name and not seen[name] then
+                        seen[name] = true
+                        table.insert(names, name)
+                    end
+                end
+            end
+        end
+        return names
+    end
+
+    local function killAuraStep()
+        local character = LocalPlayer.Character
+        local hrp = character and character:FindFirstChild("HumanoidRootPart")
+        if not hrp then return end
+        local remotes = {}
+        local holdingSword = false
+        for _, remoteName in ipairs(killAuraWeaponRemote()) do
+            local remote = ReplicatedStorage:FindFirstChild(remoteName)
+            if remote and remote:IsA("RemoteEvent") then
+                table.insert(remotes, remote)
+                if remoteName == "SwordHit" then holdingSword = true end
+            end
+        end
+        local debris = Workspace:FindFirstChild("_Debris")
+        local npcs = debris and debris:FindFirstChild("NPCs")
+        if not (#remotes > 0 and npcs) then return end
+        if holdingSword then
+            for _, swordTool in ipairs(character:GetChildren()) do
+                local swordRemote = swordTool:IsA("Tool") and swordTool:FindFirstChild("Remote")
+                if swordRemote and swordRemote:IsA("RemoteEvent") and (string.find(swordTool.Name, "Sword", 1, true) or string.find(swordTool.Name, "Scythe", 1, true) or string.find(swordTool.Name, "Trident", 1, true) or string.find(swordTool.Name, "Cutlass", 1, true) or string.find(swordTool.Name, "Monk Staff", 1, true)) then
+                    pcall(function()
+                        swordRemote:FireServer("Attack")
+                    end)
+                end
+            end
+        end
+        local maxHits = killAuraMaxTargets
+        local candidates = {}
+        for _, mob in ipairs(npcs:GetChildren()) do
+            if mob:IsA("Model") then
+                local hum = mob:FindFirstChildOfClass("Humanoid")
+                local part = mob:FindFirstChild("HumanoidRootPart") or mob:FindFirstChildWhichIsA("BasePart")
+                if part and (not hum or hum.Health > 0) then
+                    local dist = (part.Position - hrp.Position).Magnitude
+                    if dist <= killAuraRadius then
+                        table.insert(candidates, { mob = mob, hum = hum, dist = dist })
+                    end
+                end
+            end
+        end
+        table.sort(candidates, function(a, b) return a.dist < b.dist end)
+        local hitCount = 0
+        for _, c in ipairs(candidates) do
+            if hitCount >= maxHits then break end
+            -- Mob có Humanoid dùng "npc_humanoid", mob còn lại dùng "npc_attribute" (quy tắc tạm, cần kiểm tra)
+            local attackKind = c.hum and "npc_humanoid" or "npc_attribute"
+            for _, hitRemote in ipairs(remotes) do
+                local counter = killAuraHitCounter
+                killAuraHitCounter += 1
+                pcall(function()
+                    hitRemote:FireServer(c.mob, attackKind, counter)
+                end)
+            end
+            hitCount += 1
+        end
+    end
+
+    task.spawn(function()
+        while true do
+            pcall(killAuraStep)
+            task.wait(KILL_AURA_LOOP_DELAY)
+        end
+    end)
+end
