@@ -623,12 +623,18 @@ do
         autoChestBusy = true
         task.spawn(function()
             local ok, err = pcall(function()
-                teleFarmTo(getCFrameOf(chest))
+                local prompt = chest:FindFirstChild("OpenCrate", true)
+                if not (prompt and prompt:IsA("ProximityPrompt")) then
+                    visitedChests[chest] = true
+                    return
+                end
+                teleFarmTo(getCFrameOf(prompt.Parent) or getCFrameOf(chest))
                 task.wait(0.5)
                 if not autoChestOn then return end
-                local args = { chest }
                 visitedChests[chest] = true
-                ReplicatedStorage.OpenCrateEvent:InvokeServer(table.unpack(args))
+                prompt.HoldDuration = 0
+                fireproximityprompt(prompt)
+                task.wait(1)
             end)
             if not ok then warn("[XpTeamVip] Mở rương lỗi: " .. tostring(err)) end
             autoChestBusy = false
