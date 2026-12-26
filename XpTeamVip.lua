@@ -172,6 +172,7 @@ do
         end)
 
         refreshBtn()
+        return btn
     end
 
     local TeleFarmCfg = {
@@ -573,6 +574,106 @@ do
     end
 
     addFloatingButton("Farm Seashell", UDim2.fromOffset(8, 201), function() return false end, seaShellRun, true)
+
+    local autoChestOn = false
+    local autoChestBusy = false
+    local autoChestRun = 0
+    local autoChestOrigin = nil
+    local visitedChests = setmetatable({}, { __mode = "k" })
+    local currentChest = nil
+    local chestButton = nil
+
+    local function isChest(obj)
+        return (obj:IsA("Model") or obj:IsA("BasePart")) and string.find(string.lower(obj.Name), "chest", 1, true) ~= nil
+    end
+
+    local function hasChestParent(obj, folder)
+        local p = obj.Parent
+        while p and p ~= folder do
+            if isChest(p) or p:FindFirstChildOfClass("Humanoid") then return true end
+            p = p.Parent
+        end
+        return false
+    end
+
+    local function findNextChest()
+        local hrp = hrpOfMe()
+        if not hrp then return nil end
+        local best, bestDist = nil, math.huge
+        for _, folder in ipairs(Workspace:GetChildren()) do
+            if string.sub(folder.Name, 1, 1) == "_" then
+                for _, obj in ipairs(folder:GetDescendants()) do
+                    if not visitedChests[obj] and isChest(obj) and not hasChestParent(obj, folder) then
+                        local cf = getCFrameOf(obj)
+                        if cf then
+                            local d = (cf.Position - hrp.Position).Magnitude
+                            if d < bestDist then
+                                best, bestDist = obj, d
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return best, bestDist
+    end
+
+    local function refreshChestButton()
+        if autoChestBusy then return end
+        local chest, dist = nil, nil
+        if autoChestOn then chest, dist = findNextChest() end
+        currentChest = chest
+        chestButton.Visible = chest ~= nil
+        if chest then
+            chestButton.Text = "Hiện Chest\n" .. chest.Name .. " (" .. math.floor(dist) .. ")"
+        end
+    end
+
+    local function openCurrentChest()
+        local chest = currentChest
+        if not autoChestOn or autoChestBusy or not chest or not chest.Parent then return end
+        autoChestBusy = true
+        chestButton.Visible = false
+        task.spawn(function()
+            local ok, err = pcall(function()
+                teleFarmTo(getCFrameOf(chest))
+                task.wait(0.3)
+                if not autoChestOn then return end
+                local args = { chest }
+                ReplicatedStorage.OpenCrateEvent:InvokeServer(table.unpack(args))
+                visitedChests[chest] = true
+            end)
+            if not ok then warn("[XpTeamVip] Mở rương lỗi: " .. tostring(err)) end
+            autoChestBusy = false
+            refreshChestButton()
+        end)
+    end
+
+    local function setAutoChest(state)
+        state = state == true
+        if state == autoChestOn then return end
+        autoChestOn = state
+        autoChestRun += 1
+        local run = autoChestRun
+        local hrp = hrpOfMe()
+        if state then
+            autoChestOrigin = hrp and hrp.CFrame
+            task.spawn(function()
+                while autoChestOn and run == autoChestRun do
+                    pcall(refreshChestButton)
+                    task.wait(1)
+                end
+            end)
+        else
+            chestButton.Visible = false
+            if hrp and autoChestOrigin then hrp.CFrame = autoChestOrigin end
+            autoChestOrigin = nil
+        end
+    end
+
+    addFloatingButton("Auto Mở Rương", UDim2.fromOffset(8, 247), function() return autoChestOn end, setAutoChest)
+    chestButton = addFloatingButton("Hiện Chest", UDim2.fromOffset(8, 293), function() return false end, openCurrentChest, true)
+    chestButton.Visible = false
 end
 
 do
