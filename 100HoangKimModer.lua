@@ -1963,7 +1963,7 @@ local autoShootStop = function() end
 local autoGunApi = { get = function() return false end, set = function() end }
 
 do
-    local AUTO_SHOOT_WEAPONS = { "Snowball Launcher", "Crossbow", "Flintlock", "Ghost Blaster", "Bone Rifle" }
+    local AUTO_SHOOT_WEAPONS = { "Snowball Launcher", "Crossbow", "Flintlock", "Ghost Blaster", "Bone Rifle", "Rifle" }
     local autoShootOn = false
     local autoShootRunning = false
     local autoShootCounter = 1
