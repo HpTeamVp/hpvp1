@@ -413,3 +413,490 @@ do
         end
     end)
 end
+
+do
+    local UIS = game:GetService("UserInputService")
+    local last = 0
+    UIS.JumpRequest:Connect(function()
+        local c = LocalPlayer.Character
+        local r = c and c:FindFirstChild("HumanoidRootPart")
+        local h = c and c:FindFirstChildOfClass("Humanoid")
+        if not h or not r or h.Health <= 0 then return end
+        if os.clock() - last < 0.12 then return end
+        last = os.clock()
+        local st = h:GetState()
+        if st == Enum.HumanoidStateType.Freefall or st == Enum.HumanoidStateType.Jumping then
+            local power = h.UseJumpPower and h.JumpPower or math.sqrt(2 * Workspace.Gravity * h.JumpHeight)
+            h:ChangeState(Enum.HumanoidStateType.Jumping)
+            local v = r.AssemblyLinearVelocity
+            r.AssemblyLinearVelocity = Vector3.new(v.X, math.max(power, 30), v.Z)
+        end
+    end)
+end
+
+do
+    local UIS = game:GetService("UserInputService")
+
+    local floatGui = Instance.new("ScreenGui")
+    floatGui.Name = "XpTeamVipButtons"
+    floatGui.ResetOnSpawn = false
+    floatGui.IgnoreGuiInset = true
+    floatGui.DisplayOrder = 9999
+    floatGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    floatGui.Parent = PlayerGui
+
+    local function makeFreeDraggable(guiObject, onFinishDrag)
+        local dragging = false
+        local moved = false
+        local activeInput = nil
+        local dragEndConn = nil
+        local dragStart = Vector2.zero
+        local startPos = UDim2.new()
+
+        guiObject.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                dragging = true
+                moved = false
+                activeInput = input
+                dragStart = input.Position
+                startPos = guiObject.Position
+
+                if dragEndConn then dragEndConn:Disconnect() end
+                dragEndConn = input.Changed:Connect(function()
+                    if input.UserInputState == Enum.UserInputState.End then
+                        if dragEndConn then dragEndConn:Disconnect() dragEndConn = nil end
+                        local wasMoved = moved
+                        dragging = false
+                        moved = false
+                        if activeInput == input then
+                            activeInput = nil
+                        end
+                        if onFinishDrag then
+                            onFinishDrag(wasMoved)
+                        end
+                    end
+                end)
+            end
+        end)
+
+        guiObject.InputChanged:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+                if dragging and (activeInput == nil or activeInput == input) then
+                    activeInput = input
+                end
+            end
+        end)
+
+        UIS.InputChanged:Connect(function(input)
+            if dragging and input == activeInput then
+                local delta = input.Position - dragStart
+                if delta.Magnitude > 5 then
+                    moved = true
+                end
+                guiObject.Position = UDim2.new(
+                    startPos.X.Scale,
+                    startPos.X.Offset + delta.X,
+                    startPos.Y.Scale,
+                    startPos.Y.Offset + delta.Y
+                )
+            end
+        end)
+    end
+
+    local function addFloatingButton(label, position, getState, setState)
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.fromOffset(124, 42)
+        btn.Position = position
+        btn.BackgroundTransparency = 0.08
+        btn.Font = Enum.Font.GothamBold
+        btn.TextSize = 11
+        btn.TextColor3 = Color3.fromRGB(245, 247, 255)
+        btn.TextWrapped = true
+        btn.Active = true
+        btn.Parent = floatGui
+
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, 10)
+        corner.Parent = btn
+
+        local stroke = Instance.new("UIStroke")
+        stroke.Thickness = 1.6
+        stroke.Color = Color3.fromRGB(0, 0, 0)
+        stroke.Parent = btn
+
+        local function refreshBtn()
+            local active = getState() == true
+            btn.Text = label .. "\n" .. (active and "[ ON ]" or "[ OFF ]")
+            btn.BackgroundColor3 = active and Color3.fromRGB(34, 132, 78) or Color3.fromRGB(36, 39, 52)
+        end
+
+        local blockClick = false
+        makeFreeDraggable(btn, function(wasMoved)
+            if wasMoved then
+                blockClick = true
+                task.delay(0.06, function()
+                    blockClick = false
+                end)
+            end
+        end)
+
+        btn.MouseButton1Click:Connect(function()
+            if blockClick then return end
+            setState(not getState())
+            refreshBtn()
+        end)
+
+        refreshBtn()
+    end
+
+    local TeleFarmCfg = {
+        Range = 400,
+        Delay = 0.14,
+        OffsetY = 3,
+    }
+    local TELE_FARM_ITEMS = {
+        ["Bamboo"] = true,
+        ["Chair"] = true,
+        ["table"] = true,
+        ["Wooden Pallete"] = true,
+        ["Wooden Plank"] = true,
+        ["Wooden"] = true,
+        ["Log"] = true,
+        ["Bench"] = true,
+    }
+    local teleFarmOn = false
+    local teleFarmRunning = false
+
+    local function teleFarmTo(cf)
+        local hrp = hrpOfMe()
+        if hrp and cf then
+            pcall(function()
+                hrp.CFrame = cf + Vector3.new(0, TeleFarmCfg.OffsetY, 0)
+            end)
+        end
+    end
+
+    local function teleFarmGetRemote(name)
+        local events = ReplicatedStorage:FindFirstChild("Events")
+        local gameplay = events and events:FindFirstChild("Gameplay")
+        return gameplay and gameplay:FindFirstChild(name)
+    end
+
+    local function teleFarmStep()
+        local hrp = hrpOfMe()
+        if not hrp then return end
+        local carryables = Workspace:FindFirstChild("_Carryables")
+        local raft = Workspace:FindFirstChild("_Raft")
+        if not (carryables and raft) then return end
+        local pickRemote = teleFarmGetRemote("PickUpCarryable")
+        local dropRemote = teleFarmGetRemote("DropCarryable")
+        if not (pickRemote and dropRemote) then return end
+
+        local origin = hrp.Position
+        for _, item in ipairs(carryables:GetChildren()) do
+            if not teleFarmOn then break end
+            if TELE_FARM_ITEMS[item.Name] then
+                local itemCF = getCFrameOf(item)
+                if itemCF and (itemCF.Position - (hrpOfMe() or hrp).Position).Magnitude <= TeleFarmCfg.Range then
+                    teleFarmTo(itemCF)
+                    task.wait(TeleFarmCfg.Delay)
+                    local args = { item }
+                    pcall(function()
+                        pickRemote:FireServer(table.unpack(args))
+                    end)
+                    task.wait(TeleFarmCfg.Delay)
+
+                    teleFarmTo(getCFrameOf(raft))
+                    task.wait(TeleFarmCfg.Delay)
+                    pcall(function()
+                        dropRemote:FireServer()
+                    end)
+                    task.wait(TeleFarmCfg.Delay)
+                end
+            end
+        end
+    end
+
+    local function setTeleFarm(state)
+        teleFarmOn = (state == true)
+        if teleFarmOn and not teleFarmRunning then
+            teleFarmRunning = true
+            task.spawn(function()
+                while teleFarmOn do
+                    pcall(teleFarmStep)
+                    task.wait(0.1)
+                end
+                teleFarmRunning = false
+            end)
+        end
+    end
+
+    local TeleFarmNenCfg = {
+        Range = 400,
+        Delay = 0.14,
+    }
+    local TELE_FARM_NEN_ITEMS = {
+        "Bamboo",
+        "Chair",
+        "Table",
+        "Wooden Pallete",
+        "Wooden Plank",
+        "Wooden",
+        "Log",
+        "Metal",
+        "Sheet",
+        "Barrel",
+        "Military",
+        "Shell",
+        "Rusty",
+        "Anchor",
+        "Pipe",
+        "Bench",
+        "Steel",
+        "Bar",
+    }
+
+    local function teleFarmNenMatch(name)
+        if string.find(name, "Spear", 1, true) then return false end
+        for _, keyword in ipairs(TELE_FARM_NEN_ITEMS) do
+            if string.find(name, keyword, 1, true) then
+                return true
+            end
+        end
+        return false
+    end
+    local teleFarmNenOn = false
+    local teleFarmNenRunning = false
+    local teleFarmNenDone = setmetatable({}, { __mode = "k" })
+
+    local nenPartTargetCache = nil
+    local function teleFarmNenGetTargetCF()
+        if not (nenPartTargetCache and nenPartTargetCache.Parent) then
+            nenPartTargetCache = Workspace:FindFirstChild("PartTarget", true)
+        end
+        return getCFrameOf(nenPartTargetCache)
+    end
+
+    local function teleFarmNenWaitArrive()
+        for _ = 1, 30 do
+            local cf = teleFarmNenGetTargetCF()
+            local hrp = hrpOfMe()
+            if not (cf and hrp) then return end
+            if (hrp.Position - cf.Position).Magnitude < 8 then return end
+            teleFarmTo(cf)
+            task.wait(0.05)
+        end
+    end
+
+    local function teleFarmNenAtTarget(item)
+        local targetCF = teleFarmNenGetTargetCF()
+        if not targetCF then
+            return teleFarmNenDone[item] == true
+        end
+        local itemCF = getCFrameOf(item)
+        if not itemCF then return false end
+        return (itemCF.Position - targetCF.Position).Magnitude < 20
+    end
+
+    local function teleFarmNenStep()
+        local hrp = hrpOfMe()
+        if not hrp then return end
+        local carryables = Workspace:FindFirstChild("_Carryables")
+        if not carryables then return end
+        local pickRemote = teleFarmGetRemote("PickUpCarryable")
+        local dropRemote = teleFarmGetRemote("DropCarryable")
+        if not (pickRemote and dropRemote) then return end
+
+        local origin = hrp.Position
+        for _, item in ipairs(carryables:GetChildren()) do
+            if not teleFarmNenOn then break end
+            if teleFarmNenMatch(item.Name) and not teleFarmNenAtTarget(item) then
+                local itemCF = getCFrameOf(item)
+                if itemCF and (itemCF.Position - (hrpOfMe() or hrp).Position).Magnitude <= TeleFarmNenCfg.Range then
+                    teleFarmTo(itemCF)
+                    task.wait(TeleFarmNenCfg.Delay)
+                    local args = { item }
+                    pcall(function()
+                        pickRemote:FireServer(table.unpack(args))
+                    end)
+                    task.wait(TeleFarmNenCfg.Delay)
+
+                    local targetCF = teleFarmNenGetTargetCF()
+                    if not targetCF then
+                        teleFarmNenDone[item] = true
+                    end
+                    if targetCF then
+                        teleFarmTo(targetCF)
+                        teleFarmNenWaitArrive()
+                    end
+                    task.wait(TeleFarmNenCfg.Delay)
+                    pcall(function()
+                        dropRemote:FireServer()
+                    end)
+                    task.wait(TeleFarmNenCfg.Delay)
+                end
+            end
+        end
+    end
+
+    local function setTeleFarmNen(state)
+        teleFarmNenOn = (state == true)
+        if teleFarmNenOn then
+            for k in pairs(teleFarmNenDone) do
+                teleFarmNenDone[k] = nil
+            end
+        end
+        if teleFarmNenOn and not teleFarmNenRunning then
+            teleFarmNenRunning = true
+            task.spawn(function()
+                while teleFarmNenOn do
+                    pcall(teleFarmNenStep)
+                    task.wait(0.1)
+                end
+                teleFarmNenRunning = false
+            end)
+        end
+    end
+
+    local FLY_SPEED = 150
+    local flyOn = false
+    local flyUp, flyDown = false, false
+    local flyObjects = {}
+    local noClipSnap = {}
+    local noClipConn = nil
+    local oldPlatformStand = nil
+
+    local function setNoClip(on)
+        if on then
+            if noClipConn then return end
+            noClipConn = RunService.Stepped:Connect(function()
+                local c = LocalPlayer.Character
+                if not c then return end
+                for _, p in ipairs(c:GetDescendants()) do
+                    if p:IsA("BasePart") then
+                        if noClipSnap[p] == nil then noClipSnap[p] = p.CanCollide end
+                        if p.CanCollide then p.CanCollide = false end
+                    end
+                end
+            end)
+        elseif noClipConn then
+            noClipConn:Disconnect()
+            noClipConn = nil
+            for p, v in pairs(noClipSnap) do
+                if p.Parent then p.CanCollide = v end
+            end
+            table.clear(noClipSnap)
+        end
+    end
+
+    local upButton, downButton
+
+    local function makeArrowButton(text, offsetY)
+        local b = Instance.new("TextButton")
+        b.Size = UDim2.fromOffset(46, 46)
+        b.AnchorPoint = Vector2.new(1, 0.5)
+        b.Position = UDim2.new(1, -18, 0.5, offsetY)
+        b.BackgroundColor3 = Color3.fromRGB(24, 27, 38)
+        b.BackgroundTransparency = 0.05
+        b.Font = Enum.Font.GothamBold
+        b.TextSize = 16
+        b.TextColor3 = Color3.fromRGB(245, 247, 255)
+        b.Text = text
+        b.Visible = false
+        b.Active = true
+        b.Parent = floatGui
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, 10)
+        corner.Parent = b
+        return b
+    end
+
+    upButton = makeArrowButton("▲", -26)
+    downButton = makeArrowButton("▼", 26)
+
+    local function isPress(input)
+        return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
+    end
+
+    upButton.InputBegan:Connect(function(input) if isPress(input) then flyUp = true end end)
+    upButton.InputEnded:Connect(function(input) if isPress(input) then flyUp = false end end)
+    downButton.InputBegan:Connect(function(input) if isPress(input) then flyDown = true end end)
+    downButton.InputEnded:Connect(function(input) if isPress(input) then flyDown = false end end)
+
+    UIS.InputBegan:Connect(function(i, gp)
+        if gp then return end
+        if i.KeyCode == Enum.KeyCode.E then flyUp = true end
+        if i.KeyCode == Enum.KeyCode.Q then flyDown = true end
+    end)
+    UIS.InputEnded:Connect(function(i)
+        if i.KeyCode == Enum.KeyCode.E then flyUp = false end
+        if i.KeyCode == Enum.KeyCode.Q then flyDown = false end
+    end)
+
+    local function stopFlight()
+        for _, x in ipairs(flyObjects) do
+            if typeof(x) == "RBXScriptConnection" then x:Disconnect() else x:Destroy() end
+        end
+        table.clear(flyObjects)
+        local c = LocalPlayer.Character
+        local h = c and c:FindFirstChildOfClass("Humanoid")
+        if h and oldPlatformStand ~= nil then h.PlatformStand = oldPlatformStand end
+        oldPlatformStand = nil
+    end
+
+    local function startFlight()
+        local c = LocalPlayer.Character
+        local hrp = c and c:FindFirstChild("HumanoidRootPart")
+        local hum = c and c:FindFirstChildOfClass("Humanoid")
+        if not hrp or not hum then return false end
+
+        local bv = Instance.new("BodyVelocity")
+        bv.MaxForce = Vector3.one * 1e9
+        bv.Velocity = Vector3.zero
+        bv.Parent = hrp
+        local bg = Instance.new("BodyGyro")
+        bg.MaxTorque = Vector3.one * 1e9
+        bg.P = 20000
+        bg.D = 1000
+        bg.CFrame = hrp.CFrame
+        bg.Parent = hrp
+        table.insert(flyObjects, bv)
+        table.insert(flyObjects, bg)
+
+        oldPlatformStand = hum.PlatformStand
+        hum.PlatformStand = true
+
+        table.insert(flyObjects, RunService.Heartbeat:Connect(function()
+            local cam = Workspace.CurrentCamera
+            if not hrp.Parent or not cam or hum.Health <= 0 then return end
+            local look = cam.CFrame.LookVector
+            bg.CFrame = CFrame.Angles(0, math.atan2(-look.X, -look.Z), 0)
+            local inp = (flyUp and 1 or 0) - (flyDown and 1 or 0)
+            local dir = hum.MoveDirection
+            bv.Velocity = Vector3.new(dir.X * FLY_SPEED, inp * math.min(FLY_SPEED, 30), dir.Z * FLY_SPEED)
+        end))
+        return true
+    end
+
+    local function setFlyNoClip(on)
+        stopFlight()
+        flyOn = on == true and startFlight()
+        setNoClip(flyOn)
+        flyUp, flyDown = false, false
+        upButton.Visible = flyOn
+        downButton.Visible = flyOn
+    end
+
+    LocalPlayer.CharacterAdded:Connect(function(char)
+        table.clear(noClipSnap)
+        oldPlatformStand = nil
+        char:WaitForChild("HumanoidRootPart", 10)
+        char:WaitForChild("Humanoid", 10)
+        task.wait(0.3)
+        if flyOn then setFlyNoClip(true) end
+    end)
+
+    addFloatingButton("Tele Farm Lửa", UDim2.fromOffset(8, 63), function() return teleFarmOn end, setTeleFarm)
+    addFloatingButton("Tele Farm Nén", UDim2.fromOffset(8, 109), function() return teleFarmNenOn end, setTeleFarmNen)
+    addFloatingButton("Fly Air + No Clip", UDim2.fromOffset(8, 155), function() return flyOn end, setFlyNoClip)
+end
