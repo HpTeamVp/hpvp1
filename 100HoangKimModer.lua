@@ -1334,58 +1334,52 @@ local function killAuraHoldingSpear()
 end
 
 local function killAuraWeaponRemote()
+    local names, seen = {}, {}
     local character = LocalPlayer.Character
     if character then
         for _, child in ipairs(character:GetChildren()) do
             if child:IsA("Tool") then
+                local name = nil
                 if string.find(child.Name, "Spear", 1, true) then
-                    return "SpearHit"
+                    name = "SpearHit"
+                elseif string.find(child.Name, "Sword", 1, true) or string.find(child.Name, "Scythe", 1, true) or string.find(child.Name, "Trident", 1, true) or string.find(child.Name, "Cutlass", 1, true) or string.find(child.Name, "Monk Staff", 1, true) then
+                    name = "SwordHit"
+                elseif string.find(child.Name, "Axe", 1, true) then
+                    name = "AxeHit"
                 end
-                if string.find(child.Name, "Sword", 1, true) or string.find(child.Name, "Scythe", 1, true) or string.find(child.Name, "Trident", 1, true) or string.find(child.Name, "Cutlass", 1, true) or string.find(child.Name, "Monk Staff", 1, true) then
-                    return "SwordHit"
+                if name and not seen[name] then
+                    seen[name] = true
+                    table.insert(names, name)
                 end
             end
         end
     end
-    return "AxeHit"
+    return names
 end
 
 local function killAuraStep()
     local character = LocalPlayer.Character
     local hrp = character and character:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
-    local remoteName = killAuraWeaponRemote()
-    local remote = ReplicatedStorage:FindFirstChild(remoteName)
+    local remotes = {}
+    local holdingSword = false
+    for _, remoteName in ipairs(killAuraWeaponRemote()) do
+        local remote = ReplicatedStorage:FindFirstChild(remoteName)
+        if remote and remote:IsA("RemoteEvent") then
+            table.insert(remotes, remote)
+            if remoteName == "SwordHit" then holdingSword = true end
+        end
+    end
     local debris = Workspace:FindFirstChild("_Debris")
     local npcs = debris and debris:FindFirstChild("NPCs")
-    if not (remote and remote:IsA("RemoteEvent") and npcs) then return end
-    local attackTool = character:FindFirstChild("Ice Sword") or character:FindFirstChild("Ghost Scythe") or character:FindFirstChild("Coral Trident") or character:FindFirstChild("Cutlass") or character:FindFirstChild("Cyber Sword") or character:FindFirstChild("Samurai Long Sword") or character:FindFirstChild("Monk Staff")
-    local hasAxe, hasSpear, hasSword = false, false, false
-    for _, child in ipairs(character:GetChildren()) do
-        if child:IsA("Tool") then
-            if string.find(child.Name, "Axe", 1, true) then hasAxe = true end
-            if string.find(child.Name, "Spear", 1, true) then hasSpear = true end
-            if string.find(child.Name, "Sword", 1, true) or string.find(child.Name, "Cutlass", 1, true) or string.find(child.Name, "Trident", 1, true) then hasSword = true end
-        end
-    end
-    if (remoteName == "SwordHit" or (hasAxe and hasSpear and hasSword)) and attackTool then
-        local swordTool = attackTool
-        local swordRemote = swordTool and swordTool:FindFirstChild("Remote")
-        if swordRemote and swordRemote:IsA("RemoteEvent") then
-            pcall(function()
-                swordRemote:FireServer("Attack")
-            end)
-        end
-    end
-    local remotes = { remote }
-    if hasAxe and hasSpear then
-        local axeRemote = ReplicatedStorage:FindFirstChild("AxeHit")
-        local spearRemote = ReplicatedStorage:FindFirstChild("SpearHit")
-        if axeRemote and axeRemote:IsA("RemoteEvent") and spearRemote and spearRemote:IsA("RemoteEvent") then
-            remotes = { spearRemote, axeRemote }
-            local swordHitRemote = ReplicatedStorage:FindFirstChild("SwordHit")
-            if hasSword and swordHitRemote and swordHitRemote:IsA("RemoteEvent") then
-                table.insert(remotes, swordHitRemote)
+    if not (#remotes > 0 and npcs) then return end
+    if holdingSword then
+        for _, swordTool in ipairs(character:GetChildren()) do
+            local swordRemote = swordTool:IsA("Tool") and swordTool:FindFirstChild("Remote")
+            if swordRemote and swordRemote:IsA("RemoteEvent") and (string.find(swordTool.Name, "Sword", 1, true) or string.find(swordTool.Name, "Scythe", 1, true) or string.find(swordTool.Name, "Trident", 1, true) or string.find(swordTool.Name, "Cutlass", 1, true) or string.find(swordTool.Name, "Monk Staff", 1, true)) then
+                pcall(function()
+                    swordRemote:FireServer("Attack")
+                end)
             end
         end
     end
@@ -2093,68 +2087,6 @@ do
             refreshAllFloatingButtons()
         end
     })
-end
-
-local autoEquipStop = function() end
-
-do
-    local autoEquipOn = { Axe = false, Spear = false, Sword = false }
-    local autoEquipRunning = { Axe = false, Spear = false, Sword = false }
-    local autoEquipTool = {}
-
-    local function autoEquipStep(kind)
-        local character = LocalPlayer.Character
-        local hum = character and character:FindFirstChildOfClass("Humanoid")
-        local backpack = LocalPlayer:FindFirstChild("Backpack")
-        if not (hum and hum.Health > 0 and backpack) then return end
-        local tool = autoEquipTool[kind]
-        if not tool or (tool.Parent ~= character and tool.Parent ~= backpack) then
-            tool = nil
-            for _, container in ipairs({ character, backpack }) do
-                for _, item in ipairs(container:GetChildren()) do
-                    if not tool and item:IsA("Tool") and string.find(item.Name, kind, 1, true) then
-                        tool = item
-                    end
-                end
-            end
-            autoEquipTool[kind] = tool
-        end
-        if tool and tool.Parent == backpack then
-            tool.Parent = character
-        end
-    end
-
-    local function setAutoEquip(kind, state)
-        autoEquipOn[kind] = state == true
-        if not autoEquipOn[kind] then autoEquipTool[kind] = nil end
-        if autoEquipOn[kind] and not autoEquipRunning[kind] then
-            autoEquipRunning[kind] = true
-            task.spawn(function()
-                while autoEquipOn[kind] do
-                    pcall(autoEquipStep, kind)
-                    task.wait(0.2)
-                end
-                autoEquipRunning[kind] = false
-            end)
-        end
-    end
-
-    autoEquipStop = function()
-        setAutoEquip("Axe", false)
-        setAutoEquip("Spear", false)
-        setAutoEquip("Sword", false)
-    end
-
-    safeCall(Tabs.Auto, "Section", { Title = "Cầm 2 Vũ Khí" })
-    for _, kind in ipairs({ "Axe", "Spear", "Sword" }) do
-        safeCall(Tabs.Auto, "Toggle", {
-            Title = "Trang Bị " .. kind,
-            Default = false,
-            Callback = function(state)
-                setAutoEquip(kind, state == true)
-            end
-        })
-    end
 end
 
 local autoRowStop = function() end
@@ -2961,7 +2893,6 @@ local function turnOffAllFeaturesOnExit()
     treeAuraStop()
     autoFruitStop()
     autoRowStop()
-    autoEquipStop()
     autoShootStop()
     for k in pairs(EspCfg) do EspCfg[k] = false end
     espUpdateConn()
