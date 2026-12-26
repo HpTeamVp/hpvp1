@@ -1981,7 +1981,7 @@ do
         losParams.FilterDescendantsInstances = { LocalPlayer.Character, npcs }
         losParams.RespectCanCollide = true
         for _, model in ipairs(npcs:GetDescendants()) do
-            if model:IsA("Model") and model:FindFirstChildOfClass("Humanoid") then
+            if model:IsA("Model") and (model:FindFirstChildOfClass("Humanoid") or model.Parent == npcs) then
                 local _, root = ModScanner.validate(model)
                 if root then
                     local dist = (root.Position - hrp.Position).Magnitude
