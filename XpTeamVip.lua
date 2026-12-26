@@ -36,7 +36,7 @@ do
     title.Position = UDim2.new(0.5, 0, 0, 6)
     title.Size = UDim2.fromOffset(300, 30)
     title.Font = Enum.Font.GothamBlack
-    title.TextSize = 16
+    title.TextSize = 20
     title.TextStrokeTransparency = 0
     title.RichText = true
     title.Parent = titleGui
