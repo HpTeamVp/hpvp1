@@ -2029,7 +2029,7 @@ do
             task.spawn(function()
                 while autoShootOn do
                     pcall(autoShootStep)
-                    task.wait(0.2)
+                    task.wait()
                 end
                 autoShootRunning = false
             end)
